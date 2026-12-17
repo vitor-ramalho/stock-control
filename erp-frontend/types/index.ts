@@ -213,6 +213,12 @@ export interface AuthResponse {
   user: User;
 }
 
+export interface RegisterResponse {
+  user: User;
+  tenant: { id: string; name?: string; slug?: string };
+  status: 'pending_activation';
+}
+
 // API Response wrapper
 export interface ApiResponse<T> {
   data: T;

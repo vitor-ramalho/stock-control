@@ -41,11 +41,7 @@ export function useBackofficeTenantFiscalQueue(tenantId: string) {
   return useQuery<FiscalQueueItem[]>({
     queryKey: ['backoffice-fiscal-queue', tenantId],
     queryFn: async () => {
-      const response = await api.get('/fiscal/documents/queue/pending', {
-        headers: {
-          'X-Tenant-ID': tenantId,
-        },
-      });
+      const response = await api.get(`/backoffice/fiscal/tenants/${tenantId}/queue/pending`);
       return response.data;
     },
     enabled: !!tenantId,
@@ -56,11 +52,8 @@ export function useBackofficeTenantFiscalDocuments(tenantId: string, limit = 20)
   return useQuery<FiscalDocument[]>({
     queryKey: ['backoffice-fiscal-documents', tenantId, limit],
     queryFn: async () => {
-      const response = await api.get('/fiscal/documents', {
+      const response = await api.get(`/backoffice/fiscal/tenants/${tenantId}/documents`, {
         params: { limit },
-        headers: {
-          'X-Tenant-ID': tenantId,
-        },
       });
       return response.data;
     },
@@ -73,11 +66,7 @@ export function useBackofficeFiscalTransmissionMode(tenantId: string) {
   return useQuery<{ mode: FiscalTransmissionMode }>({
     queryKey: ['backoffice-fiscal-transmission-mode', tenantId],
     queryFn: async () => {
-      const response = await api.get('/fiscal/documents/transmission-mode', {
-        headers: {
-          'X-Tenant-ID': tenantId,
-        },
-      });
+      const response = await api.get('/fiscal/documents/transmission-mode');
       return response.data;
     },
     enabled: !!tenantId,
@@ -96,11 +85,6 @@ export function useSetBackofficeFiscalTransmissionMode() {
       const response = await api.post(
         '/fiscal/documents/transmission-mode',
         { mode: payload.mode },
-        {
-          headers: {
-            'X-Tenant-ID': payload.tenantId,
-          },
-        },
       );
       return response.data as { mode: FiscalTransmissionMode };
     },
@@ -125,20 +109,10 @@ export function useRecoverBackofficeStuckEmissions() {
       tenantId: string;
       dryRun: boolean;
       limit?: number;
-      transmissionMode?: FiscalTransmissionMode;
     }) => {
       const response = await api.post(
-        '/fiscal/documents/recovery/stuck-emissions',
-        {
-          dryRun: payload.dryRun,
-          limit: payload.limit,
-          transmissionMode: payload.transmissionMode,
-        },
-        {
-          headers: {
-            'X-Tenant-ID': payload.tenantId,
-          },
-        },
+        `/backoffice/fiscal/tenants/${payload.tenantId}/recovery/stuck-emissions`,
+        { dryRun: payload.dryRun, limit: payload.limit },
       );
       return response.data as FiscalRecoveryResult;
     },
@@ -170,11 +144,9 @@ export function useRecoverBackofficeStuckEmissions() {
 export function useBackofficeDownloadAuthorizedXmlFile() {
   return useMutation({
     mutationFn: async (payload: { tenantId: string; documentId: string }) => {
-      const response = await api.get(`/fiscal/documents/${payload.documentId}/xml/download`, {
+      const response = await api.get(
+        `/backoffice/fiscal/tenants/${payload.tenantId}/documents/${payload.documentId}/xml/download`, {
         responseType: 'blob',
-        headers: {
-          'X-Tenant-ID': payload.tenantId,
-        },
       });
 
       const disposition = response.headers['content-disposition'] as string | undefined;
@@ -194,11 +166,9 @@ export function useBackofficeDownloadAuthorizedXmlFile() {
 export function useBackofficeGetDanfeHtml() {
   return useMutation({
     mutationFn: async (payload: { tenantId: string; documentId: string }) => {
-      const response = await api.get(`/fiscal/documents/${payload.documentId}/danfe`, {
+      const response = await api.get(
+        `/backoffice/fiscal/tenants/${payload.tenantId}/documents/${payload.documentId}/danfe`, {
         responseType: 'text',
-        headers: {
-          'X-Tenant-ID': payload.tenantId,
-        },
       });
       return response.data as string;
     },

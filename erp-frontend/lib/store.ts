@@ -1,14 +1,15 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { User } from '@/types';
-import { clearTenantId } from './tenant';
 
 const normalizeRole = (role: string) => role.toLowerCase();
 
 interface AuthState {
   user: User | null;
   token: string | null;
-  setAuth: (user: User, token: string) => void;
+  refreshToken: string | null;
+  setAuth: (user: User, token: string, refreshToken: string) => void;
+  setTokens: (token: string, refreshToken: string) => void;
   logout: () => void;
   isAuthenticated: () => boolean;
   hasRole: (roles: User['role'][]) => boolean;
@@ -19,19 +20,25 @@ export const useAuthStore = create<AuthState>()(
     (set, get) => ({
       user: null,
       token: null,
-      setAuth: (user, token) => {
-        set({ user, token });
+      refreshToken: null,
+      setAuth: (user, token, refreshToken) => {
+        set({ user, token, refreshToken });
         if (typeof window !== 'undefined') {
           localStorage.setItem('token', token);
           localStorage.setItem('user', JSON.stringify(user));
         }
       },
+      setTokens: (token, refreshToken) => {
+        set({ token, refreshToken });
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('token', token);
+        }
+      },
       logout: () => {
-        set({ user: null, token: null });
+        set({ user: null, token: null, refreshToken: null });
         if (typeof window !== 'undefined') {
           localStorage.removeItem('token');
           localStorage.removeItem('user');
-          clearTenantId();
         }
       },
       isAuthenticated: () => {

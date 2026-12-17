@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -32,7 +31,6 @@ const registerSchema = z.object({
 type RegisterFormData = z.infer<typeof registerSchema>;
 
 export default function RegisterPage() {
-  const router = useRouter();
   const registerMutation = useRegister();
 
   const form = useForm<RegisterFormData>({
@@ -61,7 +59,6 @@ export default function RegisterPage() {
         password: data.password,
       },
     });
-    router.push('/dashboard');
   };
 
   return (

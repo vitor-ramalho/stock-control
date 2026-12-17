@@ -1,4 +1,4 @@
-import { Module, MiddlewareConsumer, NestModule, RequestMethod } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
@@ -16,7 +16,8 @@ import { CustomersModule } from './modules/customers/customers.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { FiscalConfigModule } from './modules/fiscal-config/fiscal-config.module';
 import { FiscalDocumentsModule } from './modules/fiscal-documents/fiscal-documents.module';
-import { TenantMiddleware } from './common/middleware/tenant.middleware';
+
+import { validateEnv } from './config/env.validation';
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const envFilePath = [`.env.${nodeEnv}.local`, `.env.${nodeEnv}`, '.env.local', '.env'];
@@ -26,6 +27,7 @@ const envFilePath = [`.env.${nodeEnv}.local`, `.env.${nodeEnv}`, '.env.local', '
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath,
+      validate: validateEnv,
     }),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
@@ -59,17 +61,4 @@ const envFilePath = [`.env.${nodeEnv}.local`, `.env.${nodeEnv}`, '.env.local', '
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule implements NestModule {
-  configure(consumer: MiddlewareConsumer) {
-    // Apply tenant middleware to all routes except auth endpoints
-    consumer
-      .apply(TenantMiddleware)
-      .exclude(
-        { path: 'auth/login', method: RequestMethod.POST },
-        { path: 'auth/register', method: RequestMethod.POST },
-        { path: 'auth/refresh', method: RequestMethod.POST },
-        { path: 'backoffice/(.*)', method: RequestMethod.ALL },
-      )
-      .forRoutes('*');
-  }
-}
+export class AppModule {}

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 
 export enum FiscalTransmissionMode {
   SEFAZ = 'SEFAZ',
@@ -10,7 +10,9 @@ export class FiscalTransmissionModeService {
   private mode: FiscalTransmissionMode;
 
   constructor() {
-    const envMode = String(process.env.FISCAL_TRANSMISSION_MODE || '').toUpperCase();
+    const envMode = String(
+      process.env.FISCAL_TRANSMISSION_MODE || '',
+    ).toUpperCase();
 
     if (process.env.NODE_ENV === 'test') {
       this.mode = FiscalTransmissionMode.MOCK;
@@ -28,6 +30,14 @@ export class FiscalTransmissionModeService {
   }
 
   setMode(mode: FiscalTransmissionMode): FiscalTransmissionMode {
+    if (
+      mode === FiscalTransmissionMode.MOCK &&
+      process.env.NODE_ENV === 'production'
+    ) {
+      throw new BadRequestException(
+        'MOCK transmission mode is not allowed in production',
+      );
+    }
     this.mode = mode;
     return this.mode;
   }

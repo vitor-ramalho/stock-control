@@ -8,6 +8,7 @@ import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { Tenant } from '../tenant/entities/tenant.entity';
 import { User } from '../users/entities/user.entity';
+import { revokesSessions } from '../users/session-revocation';
 import { CreateTenantUserDto } from './dto/create-tenant-user.dto';
 import { UpdateTenantUserDto } from './dto/update-tenant-user.dto';
 
@@ -122,6 +123,10 @@ export class BackofficeService {
           'User with this email already exists in this tenant',
         );
       }
+    }
+
+    if (revokesSessions(user, dto)) {
+      user.tokenVersion += 1;
     }
 
     if (dto.password) {

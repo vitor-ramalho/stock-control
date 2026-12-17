@@ -1,5 +1,6 @@
 'use client';
 
+import { openDanfe } from '@/lib/open-danfe';
 import { useMemo, useState } from 'react';
 import { Building2, FileDown, FileText, PlusCircle } from 'lucide-react';
 import { withAuth } from '@/components/auth/with-auth';
@@ -249,33 +250,7 @@ function FiscalPage() {
                       variant="outline"
                       disabled={getDanfeHtml.isPending}
                       onClick={async () => {
-                        const win = window.open('', '_blank');
-                        if (!win) {
-                          return;
-                        }
-
-                        win.opener = null;
-                        win.document.write(
-                          '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>DANFE</title></head><body><p>Carregando DANFE...</p></body></html>',
-                        );
-                        win.document.close();
-
-                        try {
-                          const html = await getDanfeHtml.mutateAsync(doc.id);
-                          win.document.open();
-                          win.document.write(html);
-                          win.document.close();
-                        } catch (error) {
-                          const message =
-                            error instanceof Error
-                              ? error.message
-                              : 'Falha ao carregar DANFE';
-                          win.document.open();
-                          win.document.write(
-                            `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Erro ao abrir DANFE</title></head><body><h1>Falha ao abrir DANFE</h1><p>${message}</p></body></html>`,
-                          );
-                          win.document.close();
-                        }
+                        await openDanfe(() => getDanfeHtml.mutateAsync(doc.id));
                       }}
                     >
                       <FileText className="mr-2 h-4 w-4" />

@@ -1,5 +1,5 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { UsersService } from '../users/users.service';
@@ -9,7 +9,7 @@ import { RegisterDto } from './dto/register.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { User, UserRole } from '../users/entities/user.entity';
 import { CreateUserDto } from '../users/dto/create-user.dto';
-import { AccessTokenPayload } from '../../common/interfaces/acess-token.interface';
+import { JwtPayload } from '../../common/interfaces/jwt-payload.interface';
 
 @Injectable()
 export class AuthService {
@@ -40,9 +40,11 @@ export class AuthService {
     };
 
     // Create admin user for the tenant
-    const user = await this.usersService.create(createUserDto, tenant.id);
-
-    const tokens = this.generateTokens(user);
+    // Unauthenticated self-registration: non-privileged system actor (dto role is fixed to ADMIN).
+    const user = await this.usersService.create(createUserDto, tenant.id, {
+      userId: 'system:public-register',
+      role: UserRole.ADMIN,
+    });
 
     return {
       user: {
@@ -57,7 +59,7 @@ export class AuthService {
         name: tenant.name,
         slug: tenant.slug,
       },
-      ...tokens,
+      status: 'pending_activation' as const,
     };
   }
 
@@ -124,21 +126,15 @@ export class AuthService {
 
   async refreshToken(refreshTokenDto: RefreshTokenDto) {
     try {
-      const payload = this.jwtService.verify<AccessTokenPayload>(
+      const payload = this.jwtService.verify<JwtPayload>(
         refreshTokenDto.refresh_token,
         {
-          secret: this.configService.get('JWT_SECRET'),
+          secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
         },
       );
 
-      const user = await this.usersService.findOne(
-        payload.sub,
-        payload.tenantId,
-      );
-
-      if (!user || !user.isActive) {
-        throw new UnauthorizedException('Invalid refresh token');
-      }
+      // shortcut: rotated-out refresh tokens stay valid until expiry or a tokenVersion bump; upgrade to a server-side refresh-token family store if reuse detection is needed.
+      const user = await this.assertActiveSession(payload, 'refresh');
 
       return this.generateTokens(user);
     } catch {
@@ -146,23 +142,36 @@ export class AuthService {
     }
   }
 
-  async validateUser(userId: string, tenantId: string): Promise<User | null> {
-    try {
-      return await this.usersService.findOne(userId, tenantId);
-    } catch {
-      return null;
+  /** Single rule set for access (JwtStrategy) and refresh: returns the DB user or throws 401. */
+  async assertActiveSession(
+    payload: JwtPayload,
+    expectedTyp: JwtPayload['typ'],
+  ): Promise<User> {
+    if (payload.typ !== expectedTyp) {
+      throw new UnauthorizedException();
     }
+
+    const user = await this.usersService.findActiveAuthContext(
+      payload.sub,
+      payload.tenantId,
+    );
+
+    if (
+      !user ||
+      !user.isActive ||
+      user.tokenVersion !== payload.tv ||
+      (user.role !== UserRole.SUPERADMIN && !user.tenant?.isActive)
+    ) {
+      throw new UnauthorizedException();
+    }
+
+    return user;
   }
 
-  private generateToken(user: User): string {
-    const payload = {
-      sub: user.id,
-      email: user.email,
-      role: user.role,
-      tenantId: user.tenantId,
-    };
-
-    return this.jwtService.sign(payload);
+  private ttl(name: string, fallback: string): JwtSignOptions['expiresIn'] {
+    // Config strings like '15m' are valid ms-format values; the lib type is a template literal.
+    return (this.configService.get<string>(name) ??
+      fallback) as JwtSignOptions['expiresIn'];
   }
 
   private generateTokens(user: User): {
@@ -174,16 +183,24 @@ export class AuthService {
       email: user.email,
       role: user.role,
       tenantId: user.tenantId,
+      tv: user.tokenVersion,
     };
 
-    const access_token = this.jwtService.sign(payload);
-    const refresh_token = this.jwtService.sign(payload, {
-      expiresIn: '30d',
-    });
+    const access_token = this.jwtService.sign(
+      { ...payload, typ: 'access' as const },
+      {
+        secret: this.configService.getOrThrow<string>('JWT_SECRET'),
+        expiresIn: this.ttl('JWT_EXPIRATION', '15m'),
+      },
+    );
+    const refresh_token = this.jwtService.sign(
+      { ...payload, typ: 'refresh' as const },
+      {
+        secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
+        expiresIn: this.ttl('JWT_REFRESH_EXPIRATION', '30d'),
+      },
+    );
 
-    return {
-      access_token,
-      refresh_token,
-    };
+    return { access_token, refresh_token };
   }
 }

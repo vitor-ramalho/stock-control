@@ -3,13 +3,20 @@ import {
   ConflictException,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
-import { User } from './entities/user.entity';
+import { User, UserRole } from './entities/user.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { revokesSessions } from './session-revocation';
+
+export interface Actor {
+  userId: string;
+  role: UserRole;
+}
 
 @Injectable()
 export class UsersService {
@@ -18,10 +25,40 @@ export class UsersService {
     private readonly userRepository: Repository<User>,
   ) {}
 
-  async create(createUserDto: CreateUserDto, tenantId: string): Promise<User> {
+  /** Privilege checks; must run before any write. `target` is set for update/remove. */
+  private assertCanManage(
+    actor: Actor,
+    target?: User,
+    requestedRole?: UserRole,
+  ): void {
+    const isSuper = actor.role === UserRole.SUPERADMIN;
+    if (requestedRole === UserRole.SUPERADMIN && !isSuper) {
+      throw new ForbiddenException(
+        'Only a superadmin can assign the superadmin role',
+      );
+    }
+    if (!target) return;
+    if (target.role === UserRole.SUPERADMIN && !isSuper) {
+      throw new ForbiddenException('Only a superadmin can manage a superadmin');
+    }
+    if (
+      target.id === actor.userId &&
+      requestedRole !== undefined &&
+      requestedRole !== target.role
+    ) {
+      throw new ForbiddenException('You cannot change your own role');
+    }
+  }
+
+  async create(
+    createUserDto: CreateUserDto,
+    tenantId: string,
+    actor: Actor,
+  ): Promise<User> {
     if (!tenantId) {
       throw new BadRequestException('TenantId is required');
     }
+    this.assertCanManage(actor, undefined, createUserDto.role);
 
     const existingUser = await this.userRepository.findOne({
       where: { email: createUserDto.email, tenantId },
@@ -62,6 +99,23 @@ export class UsersService {
     return user;
   }
 
+  /** Auth-only lookup: includes tokenVersion and the tenant's active flag. */
+  async findActiveAuthContext(id: string, tenantId: string): Promise<User | null> {
+    return this.userRepository.findOne({
+      where: { id, tenantId },
+      select: {
+        id: true,
+        tenantId: true,
+        email: true,
+        role: true,
+        isActive: true,
+        tokenVersion: true,
+        tenant: { id: true, isActive: true },
+      },
+      relations: { tenant: true },
+    });
+  }
+
   async findByEmail(email: string, tenantId: string): Promise<User | null> {
     return this.userRepository.findOne({
       where: { email, tenantId },
@@ -84,20 +138,29 @@ export class UsersService {
     id: string,
     updateUserDto: UpdateUserDto,
     tenantId: string,
+    actor: Actor,
   ): Promise<User> {
     const user = await this.findOne(id, tenantId);
+    this.assertCanManage(actor, user, updateUserDto.role);
 
-    const updateData: any = { ...updateUserDto };
+    const updateData: UpdateUserDto = { ...updateUserDto };
     if (updateData.password) {
       updateData.password = await bcrypt.hash(updateData.password, 10);
     }
 
+    const revoke = revokesSessions(user, updateData);
     Object.assign(user, updateData);
-    return this.userRepository.save(user);
+    const saved = await this.userRepository.save(user);
+    if (revoke) {
+      // findOne does not select tokenVersion, so bump atomically in SQL.
+      await this.userRepository.increment({ id, tenantId }, 'tokenVersion', 1);
+    }
+    return saved;
   }
 
-  async remove(id: string, tenantId: string): Promise<void> {
+  async remove(id: string, tenantId: string, actor: Actor): Promise<void> {
     const user = await this.findOne(id, tenantId);
+    this.assertCanManage(actor, user);
     await this.userRepository.remove(user);
   }
 }
