@@ -89,14 +89,19 @@ jobs:
       - name: Deploy API (pull, migrate, restart)
         run: |
           ssh "$VPS" "IMAGE_TAG=${{ github.sha }} flock /tmp/vps-deploy.lock bash -s" <<'EOF'
+          # wrapped in a function so bash parses it all first: children that read stdin
+          # (compose run/exec) would otherwise eat the rest of the script
           set -euo pipefail
-          cd /opt/stock-control
-          git pull -q --ff-only origin master
-          dc() { docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env "$@"; }
-          dc pull -q api
-          dc run --rm --no-deps -T api node_modules/.bin/typeorm migration:run -d dist/config/typeorm.config.js
-          dc up -d --no-build
-          docker image prune -af --filter until=168h >/dev/null
+          main() {
+            cd /opt/stock-control
+            git pull -q --ff-only origin master
+            dc() { docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env "$@"; }
+            dc pull -q api
+            dc run --rm --no-deps -T api node_modules/.bin/typeorm migration:run -d dist/config/typeorm.config.js
+            dc up -d --no-build
+            docker image prune -af --filter until=168h >/dev/null
+          }
+          main </dev/null
           EOF
 
       # rsync updates files inside out/ (not the dir itself), so Caddy's bind mount keeps working
