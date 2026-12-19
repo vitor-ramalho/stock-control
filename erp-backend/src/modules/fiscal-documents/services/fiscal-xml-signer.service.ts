@@ -55,7 +55,10 @@ export class FiscalXmlSignerService implements FiscalXmlSigner {
 
     signed.computeSignature(xml, {
       location: {
-        reference: "//*[local-name()='infNFe']",
+        // NFe layout: infNFe, infNFeSupl, Signature - so sign after infNFeSupl when present
+        reference: xml.includes('<infNFeSupl>')
+          ? "//*[local-name()='infNFeSupl']"
+          : "//*[local-name()='infNFe']",
         action: 'after',
       },
     });

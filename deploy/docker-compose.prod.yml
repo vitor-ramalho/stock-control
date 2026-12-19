@@ -1,0 +1,66 @@
+services:
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USERNAME:-erp}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      POSTGRES_DB: ${DB_DATABASE:-erp_saas}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  api:
+    build: ../erp-backend
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USERNAME: ${DB_USERNAME:-erp}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      DB_DATABASE: ${DB_DATABASE:-erp_saas}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      JWT_EXPIRATION: ${JWT_EXPIRATION:-7d}
+      SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:?SECRET_ENCRYPTION_KEY is required}
+      FRONTEND_URL: ${FRONTEND_URL:?FRONTEND_URL is required}
+      FISCAL_TRANSMISSION_MODE: ${FISCAL_TRANSMISSION_MODE:?FISCAL_TRANSMISSION_MODE is required}
+      SECURE_FILES_ROOT: /data/secure-files
+    volumes:
+      - securefiles:/data/secure-files
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN is required}
+      API_DOMAIN: ${API_DOMAIN:?API_DOMAIN is required}
+      # .localhost default keeps this compose usable without the scheduler (Caddy uses a local cert)
+      SCHEDULER_DOMAIN: ${SCHEDULER_DOMAIN:-scheduler.localhost}
+      SCHEDULER_API_DOMAIN: ${SCHEDULER_API_DOMAIN:-api.scheduler.localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../erp-frontend/out:/srv/app:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - default
+      - edge
+
+networks:
+  # Shared with the scheduler stack. Create once on the host: docker network create edge
+  edge:
+    external: true
+
+volumes:
+  pgdata:
+  securefiles:
+  caddy_data:
+  caddy_config:

@@ -14,6 +14,11 @@ export class SeedCommand extends CommandRunner {
   }
 
   async run(): Promise<void> {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(
+        'seed is disabled in production (creates a default admin with a known password). Use create-superadmin.',
+      );
+    }
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();

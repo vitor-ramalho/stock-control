@@ -22,6 +22,7 @@ import { FiscalXmlValidatorService } from './services/fiscal-xml-validator.servi
 import { FiscalTransmissionModeService } from './services/fiscal-transmission-mode.service';
 import { DigitalCertificate } from '../fiscal-config/entities/digital-certificate.entity';
 import { EstablishmentFiscalProfile } from '../fiscal-config/entities/establishment-fiscal-profile.entity';
+import { NfceCscConfig } from '../fiscal-config/entities/nfce-csc-config.entity';
 import { SecretCipherService } from '../../common/services/secret-cipher.service';
 import { LocalSecretCipherService } from '../../common/services/local-secret-cipher.service';
 import { Product } from '../products/entities/product.entity';
@@ -43,6 +44,7 @@ import { Product } from '../products/entities/product.entity';
       FiscalSchemaVersion,
       DigitalCertificate,
       EstablishmentFiscalProfile,
+      NfceCscConfig,
       Product,
     ]),
   ],

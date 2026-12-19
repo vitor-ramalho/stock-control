@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>PDV — estados da impressão do cupom</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+</style>
+</helmet>
+<div style="width: 1440px; min-height: 1120px; box-sizing: border-box; padding: 40px; background: #f1f5f9; font-family: Geist, system-ui, sans-serif; color: #0f172a; display: flex; flex-direction: column; gap: 24px">
+  <div>
+    <h1 style="margin: 0; font-size: 24px; font-weight: 600">Diálogo de venda concluída — matriz de estados</h1>
+    <p style="margin: 6px 0 0; font-size: 15px; line-height: 1.5; color: #334155">Abre ao finalizar a venda. A venda já está salva em todos os estados; só a nota e a impressão variam. Imprime só o cupom (iframe oculto), nunca a tela do PDV.</p>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px">
+    <sc-for list="{{states}}" as="s" hint-placeholder-count="6">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <p style="margin: 0; font-size: 13px; font-weight: 600; color: #334155">{{s.tag}}</p>
+        <div style="background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; padding: 24px; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 8px 24px rgba(15,23,42,0.08)">
+          <div style="display: flex; gap: 14px; align-items: flex-start">
+            <span style="flex: 0 0 auto; width: 40px; height: 40px; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; background: {{s.iconBg}}; color: {{s.iconFg}}" aria-hidden="true">{{s.icon}}</span>
+            <div style="min-width: 0">
+              <h2 style="margin: 0; font-size: 18px; font-weight: 600">{{s.title}}</h2>
+              <p style="margin: 6px 0 0; font-size: 14px; line-height: 1.55; color: #475569">{{s.body}}</p>
+            </div>
+          </div>
+          <div style="background: #f8fafc; border-radius: 8px; padding: 12px 14px; display: flex; justify-content: space-between; font-size: 14px"><span>Venda #1042 · Dinheiro</span><span style="font-weight: 700">R$ 56,80</span></div>
+          <div style="display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap">
+            <sc-if value="{{s.secondary}}" hint-placeholder-val="{{ true }}">
+              <button type="button" style="min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; font: inherit; font-size: 14px; font-weight: 500">{{s.secondary}}</button>
+            </sc-if>
+            <button type="button" style="min-height: 44px; padding: 0 18px; border-radius: 8px; border: 0; background: #2563eb; color: #ffffff; font: inherit; font-size: 14px; font-weight: 600">{{s.primary}}</button>
+          </div>
+        </div>
+        <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #475569">{{s.rule}}</p>
+      </div>
+    </sc-for>
+  </div>
+  <div style="background: #ffffff; border-radius: 10px; padding: 16px 20px; font-size: 14px; line-height: 1.6">
+    <p style="margin: 0; font-weight: 600">Comportamento</p>
+    <p style="margin: 4px 0 0">Enter = ação principal (Nova venda), para o caixa não tirar a mão do teclado. Consulta o status a cada 2 s por até 30 s. Impressão automática só uma vez por nota; reimprimir é sempre manual. Com o Chrome em --kiosk-printing não abre o diálogo de impressão; sem ele, abre o diálogo do navegador com a térmica selecionada. O navegador não informa se o papel acabou: falha física de impressão não é um estado detectável.</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const ok = { iconBg: '#dcfce7', iconFg: '#166534' };
+    const wait = { iconBg: '#dbeafe', iconFg: '#1e40af' };
+    const warn = { iconBg: '#ffedd5', iconFg: '#9a3412' };
+    const bad = { iconBg: '#fee2e2', iconFg: '#991b1b' };
+    return {
+      states: [
+        { tag: '1 · Emitindo', icon: '…', ...wait, title: 'Venda concluída. Emitindo NFC-e…', body: 'Aguardando a autorização da SEFAZ. O cupom imprime sozinho quando sair.', primary: 'Nova venda', secondary: '', rule: 'Estado inicial. Nova venda já liberada; a impressão continua em segundo plano até fechar o diálogo.' },
+        { tag: '2 · Autorizada e impressa', icon: '✓', ...ok, title: 'NFC-e autorizada', body: 'Cupom enviado para a impressora. Nº 1042, série 1.', primary: 'Nova venda', secondary: 'Reimprimir', rule: 'Impressão automática ao autorizar. Reimprimir manda o mesmo cupom de novo.' },
+        { tag: '3 · Demorando', icon: '!', ...warn, title: 'A SEFAZ está demorando', body: 'A venda está salva e a nota segue na fila. Você pode imprimir depois em Fiscal.', primary: 'Nova venda', secondary: 'Continuar esperando', rule: 'Após 30 s sem resposta. Continuar esperando reinicia os 30 s.' },
+        { tag: '4 · Rejeitada', icon: '×', ...bad, title: 'NFC-e rejeitada', body: 'SEFAZ: [código e motivo da rejeição]. A venda está salva; corrija em Fiscal e reenvie.', primary: 'Nova venda', secondary: 'Abrir em Fiscal', rule: 'Mostra o motivo exato devolvido pela SEFAZ. Não imprime nada.' },
+        { tag: '5 · Sem emissão fiscal', icon: 'i', ...wait, title: 'Venda concluída', body: 'Esta loja ainda não emite NFC-e. Você pode imprimir um comprovante sem valor fiscal.', primary: 'Nova venda', secondary: 'Imprimir comprovante', rule: 'Quando o estabelecimento não tem configuração fiscal ativa. Comprovante marcado “SEM VALOR FISCAL”.' },
+        { tag: '6 · Erro de conexão', icon: '!', ...bad, title: 'Sem conexão com o servidor', body: 'Não foi possível consultar a nota. Verifique a internet; a venda já foi registrada.', primary: 'Nova venda', secondary: 'Tentar de novo', rule: 'Falha de rede ao consultar status ou buscar o DANFE.' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

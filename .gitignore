@@ -1,0 +1,15 @@
+# Secrets and fiscal certificates (never commit)
+.env
+.env.*
+!.env.example
+.secure-files/
+.secure-files-test/
+*.p12
+*.pfx
+*.pem
+fiscal-mock/
+
+# Build output and logs
+dist/
+out/
+*.log

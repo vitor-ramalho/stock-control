@@ -61,7 +61,9 @@ function ProductsPage() {
     },
   });
 
-  const onSubmit = async (data: ProductFormData) => {
+  const onSubmit = async (formData: ProductFormData) => {
+    // backend validates categoryId as UUID, so "no category" must be omitted, not ''
+    const data = { ...formData, categoryId: formData.categoryId || undefined };
     if (editingProduct) {
       await updateMutation.mutateAsync({ id: editingProduct.id, data });
       setEditingProduct(null);

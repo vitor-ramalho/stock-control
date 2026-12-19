@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule } from '@nestjs/config';
 import { SeedCommand } from './seed.command';
+import { CreateSuperadminCommand } from './create-superadmin.command';
 import { Tenant } from '../modules/tenant/entities/tenant.entity';
 import { User } from '../modules/users/entities/user.entity';
 
@@ -21,6 +22,6 @@ import { User } from '../modules/users/entities/user.entity';
       synchronize: false,
     }),
   ],
-  providers: [SeedCommand],
+  providers: [SeedCommand, CreateSuperadminCommand],
 })
 export class CommandModule {}

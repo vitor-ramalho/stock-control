@@ -1,0 +1,25 @@
+{$APP_DOMAIN} {
+	root * /srv/app
+	encode zstd gzip
+	@static path /_next/static/*
+	header @static Cache-Control "public, max-age=31536000, immutable"
+	@nocache not path /_next/static/*  # html (extensionless URLs too) + sw.js
+	header @nocache Cache-Control "no-cache"
+	try_files {path} {path}.html {path}/index.html
+	file_server
+}
+
+{$API_DOMAIN} {
+	reverse_proxy api:3000
+}
+
+# Scheduler (repo scheduler, docker-compose.prod.yml) shares this Caddy: its containers join the
+# external "edge" network, so Caddy reaches them by container name. Domains come from deploy/.env.
+{$SCHEDULER_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy scheduler-client-prod:3001
+}
+
+{$SCHEDULER_API_DOMAIN} {
+	reverse_proxy scheduler-api-prod:3000
+}

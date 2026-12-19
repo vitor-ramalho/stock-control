@@ -62,7 +62,8 @@ describe('FiscalXmlBuilderService', () => {
       cityIbgeCode: '3106200',
     } as unknown as EstablishmentFiscalProfile;
 
-    const xml = service.buildEmissionXml(doc, items, establishment, profile);
+    const csc = { cscId: '000001', csc: 'ABC123SECRETCSC0001' };
+    const xml = service.buildEmissionXml(doc, items, establishment, profile, csc);
 
     expect(xml).toContain('<NCM>22030000</NCM>');
     expect(xml).toContain('<CFOP>5102</CFOP>');
@@ -71,6 +72,21 @@ describe('FiscalXmlBuilderService', () => {
     expect(xml).toContain('<COFINSOutr>');
     expect(xml).toContain('<cUF>31</cUF>');
     expect(xml).toContain('<cMunFG>3106200</cMunFG>');
+
+    // model 65: infNFeSupl sits after </infNFe>
+    const iInf = xml.indexOf('</infNFe>');
+    const iSupl = xml.indexOf('<infNFeSupl>');
+    expect(iSupl).toBeGreaterThan(iInf);
+    expect(xml.indexOf('</NFe>')).toBeGreaterThan(xml.indexOf('</infNFeSupl>'));
+    expect(xml).toContain('<qrCode><![CDATA[https://hnfce.fazenda.mg.gov.br/portalnfce/sistema/qrcode.xhtml?p=');
+    expect(xml).toContain('<urlChave>https://hnfce.fazenda.mg.gov.br/portalnfce</urlChave>');
+
+    // model 55: no infNFeSupl, no CSC needed
+    const xml55 = service.buildEmissionXml({ ...doc, documentModel: 'NFE_55' } as unknown as FiscalDocument, items, establishment, profile);
+    expect(xml55).not.toContain('infNFeSupl');
+
+    // model 65 without CSC fails clearly
+    expect(() => service.buildEmissionXml(doc, items, establishment, profile)).toThrow(/NFCE-CONFIG.*CSC/);
   });
 
   it('builds query XML with access key', () => {

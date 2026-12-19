@@ -4,6 +4,7 @@ import { FiscalDocumentItem } from '../entities/fiscal-document-item.entity';
 import { FiscalOperationType } from '../fiscal-documents.enums';
 import { Establishment } from '../../fiscal-config/entities/establishment.entity';
 import { EstablishmentFiscalProfile } from '../../fiscal-config/entities/establishment-fiscal-profile.entity';
+import { buildNfceSupl, NfceConfigError } from './nfce-qrcode';
 
 @Injectable()
 export class FiscalXmlBuilderService {
@@ -12,6 +13,7 @@ export class FiscalXmlBuilderService {
     items: FiscalDocumentItem[],
     establishment: Establishment,
     profile: EstablishmentFiscalProfile | null,
+    csc?: { cscId: string; csc: string } | null,
   ): string {
     const now = new Date().toISOString();
     const accessKeySeed = (doc.accessKey || `${doc.tenantId}${doc.id}`)
@@ -27,6 +29,24 @@ export class FiscalXmlBuilderService {
     const stateNumericCode = this.resolveUfCode(stateCode);
     const zipCode = establishment.zipCode?.replace(/\D/g, '') || '30000000';
     const crt = profile?.taxRegime === 'NORMAL_REGIME' ? '3' : '1';
+
+    const tpAmb = doc.environment === 'HOMOLOGATION' ? '2' : '1';
+    let suplXml = '';
+    if (doc.documentModel === 'NFCE_65') {
+      if (!csc) {
+        throw new NfceConfigError('active CSC is required to build NFC-e QR Code');
+      }
+      const supl = buildNfceSupl({
+        uf: stateCode,
+        chave: infNFeId.slice(3),
+        tpAmb,
+        tpEmis: '1',
+        cscId: csc.cscId,
+        csc: csc.csc,
+      });
+      suplXml = `
+    <infNFeSupl><qrCode><![CDATA[${supl.qrCode}]]></qrCode><urlChave>${this.escape(supl.urlChave)}</urlChave></infNFeSupl>`;
+    }
 
     const detXml = items
       .map((item) => {
@@ -111,7 +131,7 @@ export class FiscalXmlBuilderService {
         <cMunFG>${cityCode}</cMunFG>
         <tpImp>${doc.documentModel === 'NFCE_65' ? '4' : '1'}</tpImp>
         <tpEmis>1</tpEmis>
-        <tpAmb>${doc.environment === 'HOMOLOGATION' ? '2' : '1'}</tpAmb>
+        <tpAmb>${tpAmb}</tpAmb>
         <finNFe>1</finNFe>
         <indFinal>1</indFinal>
         <indPres>1</indPres>
@@ -151,7 +171,7 @@ export class FiscalXmlBuilderService {
           <vPag>${Number(doc.totalsSnapshot?.total || 0).toFixed(2)}</vPag>
         </detPag>
       </pag>
-    </infNFe>
+    </infNFe>${suplXml}
   </NFe>
 </enviNFe>`;
   }

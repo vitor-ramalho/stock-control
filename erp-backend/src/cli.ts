@@ -5,4 +5,7 @@ async function bootstrap() {
   await CommandFactory.run(CommandModule);
 }
 
-bootstrap();
+bootstrap().catch((e) => {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+});

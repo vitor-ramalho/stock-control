@@ -1,0 +1,5 @@
+{
+  "env": {
+    "SDLC_TEST_CMD": "cd erp-backend && npm test"
+  }
+}

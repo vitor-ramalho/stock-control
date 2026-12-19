@@ -1,277 +1,112 @@
-import { Metadata } from 'next';
+import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Package, Wallet, ShoppingCart, Users, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { Mail, MessageCircle } from 'lucide-react';
 import { LandingNavbar } from '@/components/landing/navbar';
 import { LandingFooter } from '@/components/landing/footer';
+import { CONTACT_EMAIL, MAILTO_URL, WHATSAPP_URL } from '@/lib/contact';
 
 export const metadata: Metadata = {
-  title: 'Sistema ERP SaaS | Gestão Completa para seu Negócio',
-  description: 'Sistema ERP multi-tenant completo para pequenas e médias empresas. Gerencie estoque, vendas, caixa e PDV em uma única plataforma.',
-  keywords: ['ERP', 'SaaS', 'Gestão', 'Estoque', 'PDV', 'Vendas', 'Multi-tenant'],
+  title: 'Estoque, PDV, caixa e NFC-e no mesmo sistema',
+  description:
+    'Sistema para o varejo: venda no caixa, emita a NFC-e na impressora térmica e acompanhe o estoque direto no navegador.',
+  keywords: ['estoque', 'PDV', 'caixa', 'NFC-e', 'cupom fiscal', 'impressora térmica', 'varejo'],
 };
 
 const features = [
-  {
-    icon: Package,
-    title: 'Controle de Estoque',
-    description: 'Gerencie produtos, categorias e movimentações de estoque em tempo real com alertas de estoque baixo.',
-  },
-  {
-    icon: Wallet,
-    title: 'Gestão Financeira',
-    description: 'Controle completo de caixa com abertura/fechamento de sessões e lançamentos financeiros detalhados.',
-  },
-  {
-    icon: ShoppingCart,
-    title: 'PDV Completo',
-    description: 'Sistema de ponto de venda rápido e intuitivo com suporte a múltiplos métodos de pagamento.',
-  },
-  {
-    icon: Users,
-    title: 'Multi-Tenant',
-    description: 'Arquitetura SaaS com isolamento completo de dados por empresa. Seguro, escalável e confiável.',
-  },
+  { n: '01', t: 'Estoque', d: 'Produtos, categorias, entradas e saídas, com o saldo atualizado a cada venda.' },
+  { n: '02', t: 'PDV', d: 'Venda rápida no caixa, com várias formas de pagamento e código de barras.' },
+  { n: '03', t: 'NFC-e', d: 'Cupom fiscal emitido na venda e impresso na impressora térmica do caixa.' },
+  { n: '04', t: 'Caixa e financeiro', d: 'Abertura e fechamento do caixa, sangrias e lançamentos.' },
+  { n: '05', t: 'Clientes', d: 'Cadastro de clientes e histórico de compras.' },
+  { n: '06', t: 'Relatórios e usuários', d: 'Vendas por período e acesso por perfil para cada funcionário.' },
 ];
 
-const benefits = [
-  'Interface moderna e intuitiva',
-  'Relatórios em tempo real',
-  'Suporte a código de barras',
-  'Gestão de múltiplos usuários',
-  'Backup automático de dados',
-  'Atualizações constantes',
+const steps = [
+  { n: '1', t: 'Fale com a gente', d: 'Pelo WhatsApp ou e-mail. Entendemos a sua loja e a sua NFC-e.' },
+  { n: '2', t: 'Crie a conta', d: 'Cadastre a empresa. Nós conferimos e liberamos o acesso.' },
+  { n: '3', t: 'Instale no navegador', d: 'Abra o sistema no Chrome ou Edge e clique em Instalar. Pronto para vender.' },
 ];
+
+const btn = 'inline-flex items-center gap-2.5 rounded-[10px] px-7 py-4 text-[17px] font-semibold';
 
 export default function Home() {
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="bg-white text-slate-900">
       <LandingNavbar />
 
-      {/* Hero Section */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-gray-50 to-white pt-24 pb-20">
-        <div className="container mx-auto px-4">
-          <div className="mx-auto max-w-4xl text-center">
-            <h1 className="text-5xl font-bold tracking-tight text-gray-900 sm:text-6xl md:text-7xl">
-              Gerencie Estoque, Caixa, Vendas & PDV —{' '}
-              <span className="text-blue-600">Tudo em Um ERP SaaS</span>
-            </h1>
-            <p className="mt-6 text-lg leading-8 text-gray-600 sm:text-xl">
-              Um poderoso sistema ERP multi-tenant para pequenas e médias empresas.
-              Simplifique sua gestão e impulsione seus resultados.
-            </p>
-            <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-              <Link href="/register">
-                <Button size="lg" className="text-lg px-8 py-6 w-full sm:w-auto">
-                  Criar Sua Conta
-                  <ArrowRight className="ml-2 h-5 w-5" />
-                </Button>
-              </Link>
-              <Link href="/login">
-                <Button size="lg" variant="outline" className="text-lg px-8 py-6 w-full sm:w-auto">
-                  Fazer Login
-                </Button>
-              </Link>
-            </div>
-            <p className="mt-6 text-sm text-gray-500">
-              Teste grátis por 14 dias • Sem cartão de crédito
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Features Section */}
-      <section id="features" className="py-20 bg-white">
-        <div className="container mx-auto px-4">
-          <div className="text-center mb-16">
-            <h2 className="text-3xl font-bold text-gray-900 sm:text-4xl">
-              Funcionalidades Completas
-            </h2>
-            <p className="mt-4 text-lg text-gray-600">
-              Tudo que você precisa para gerenciar seu negócio em uma única plataforma
-            </p>
-          </div>
-
-          <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-4">
-            {features.map((feature) => {
-              const Icon = feature.icon;
-              return (
-                <Card key={feature.title} className="border-2 hover:border-blue-200 transition-colors">
-                  <CardHeader>
-                    <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-lg bg-blue-100">
-                      <Icon className="h-6 w-6 text-blue-600" />
-                    </div>
-                    <CardTitle className="text-xl">{feature.title}</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <CardDescription className="text-base">
-                      {feature.description}
-                    </CardDescription>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* Benefits Section */}
-      <section className="py-20 bg-gray-50">
-        <div className="container mx-auto px-4">
-          <div className="mx-auto max-w-3xl">
-            <div className="text-center mb-12">
-              <h2 className="text-3xl font-bold text-gray-900 sm:text-4xl">
-                Por que escolher nosso ERP?
-              </h2>
-              <p className="mt-4 text-lg text-gray-600">
-                Desenvolvido pensando na sua experiência e produtividade
-              </p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              {benefits.map((benefit) => (
-                <div key={benefit} className="flex items-center gap-3 bg-white p-4 rounded-lg border">
-                  <CheckCircle2 className="h-5 w-5 text-green-600 flex-shrink-0" />
-                  <span className="text-gray-700">{benefit}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Pricing Section */}
-      <section id="pricing" className="py-20 bg-white">
-        <div className="container mx-auto px-4">
-          <div className="text-center mb-16">
-            <h2 className="text-3xl font-bold text-gray-900 sm:text-4xl">
-              Planos e Preços
-            </h2>
-            <p className="mt-4 text-lg text-gray-600">
-              Escolha o plano ideal para o seu negócio
-            </p>
-          </div>
-
-          <div className="mx-auto max-w-5xl grid gap-8 lg:grid-cols-3">
-            {/* Starter Plan */}
-            <Card className="border-2">
-              <CardHeader>
-                <CardTitle className="text-2xl">Básico</CardTitle>
-                <CardDescription>Para pequenos negócios</CardDescription>
-                <div className="mt-4">
-                  <span className="text-4xl font-bold">R$ 99</span>
-                  <span className="text-gray-600">/mês</span>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <ul className="space-y-3">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>Até 1.000 produtos</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>2 usuários</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>Suporte por email</span>
-                  </li>
-                </ul>
-                <Button className="w-full" variant="outline">Em Breve</Button>
-              </CardContent>
-            </Card>
-
-            {/* Professional Plan */}
-            <Card className="border-2 border-blue-600 relative">
-              <div className="absolute -top-4 left-1/2 -translate-x-1/2">
-                <span className="bg-blue-600 text-white px-4 py-1 rounded-full text-sm font-medium">
-                  Mais Popular
-                </span>
-              </div>
-              <CardHeader>
-                <CardTitle className="text-2xl">Profissional</CardTitle>
-                <CardDescription>Para empresas em crescimento</CardDescription>
-                <div className="mt-4">
-                  <span className="text-4xl font-bold">R$ 199</span>
-                  <span className="text-gray-600">/mês</span>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <ul className="space-y-3">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>Produtos ilimitados</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>5 usuários</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>Suporte prioritário</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>Relatórios avançados</span>
-                  </li>
-                </ul>
-                <Button className="w-full" variant="default">Em Breve</Button>
-              </CardContent>
-            </Card>
-
-            {/* Enterprise Plan */}
-            <Card className="border-2">
-              <CardHeader>
-                <CardTitle className="text-2xl">Enterprise</CardTitle>
-                <CardDescription>Para grandes operações</CardDescription>
-                <div className="mt-4">
-                  <span className="text-4xl font-bold">Customizado</span>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <ul className="space-y-3">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>Tudo do Profissional</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>Usuários ilimitados</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>Suporte 24/7</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>Integrações customizadas</span>
-                  </li>
-                </ul>
-                <Button className="w-full" variant="outline">Fale Conosco</Button>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      </section>
-
-      {/* CTA Section */}
-      <section className="py-20 bg-blue-600 text-white">
-        <div className="container mx-auto px-4 text-center">
-          <h2 className="text-3xl font-bold sm:text-4xl">
-            Pronto para transformar sua gestão?
-          </h2>
-          <p className="mt-4 text-lg text-blue-100">
-            Comece agora mesmo e veja a diferença em seu negócio
+      <section className="bg-slate-50 px-6 pb-[88px] pt-24">
+        <div className="mx-auto max-w-[880px] text-center">
+          <p className="mb-4 text-sm font-semibold uppercase tracking-wider text-blue-700">ERP para o varejo</p>
+          <h1 className="text-4xl font-bold leading-[1.08] tracking-tight sm:text-5xl md:text-[56px]">
+            Estoque, PDV, caixa e NFC-e no mesmo sistema
+          </h1>
+          <p className="mx-auto mt-6 max-w-[640px] text-[19px] leading-[1.6] text-slate-600">
+            Venda no caixa, emita o cupom fiscal na impressora térmica e acompanhe o estoque sem instalar nada: abre no navegador do seu computador.
           </p>
-          <div className="mt-8">
-            <Link href="/register">
-              <Button size="lg" variant="secondary" className="text-lg px-8 py-6">
-                Criar Conta Gratuita
-                <ArrowRight className="ml-2 h-5 w-5" />
-              </Button>
-            </Link>
+          <div className="mt-10 flex flex-wrap justify-center gap-3">
+            <a href={WHATSAPP_URL} className={`${btn} bg-blue-600 text-white hover:bg-blue-700`}>
+              <MessageCircle className="h-5 w-5" aria-hidden="true" />
+              Falar no WhatsApp
+            </a>
+            <a href={MAILTO_URL} className={`${btn} border border-slate-300 bg-white text-slate-900 hover:bg-slate-50`}>
+              <Mail className="h-5 w-5" aria-hidden="true" />
+              Enviar e-mail
+            </a>
+          </div>
+          <p className="mt-5 text-[15px] text-slate-600">
+            Já conversou com a gente?{' '}
+            <Link href="/register" className="text-blue-700 underline hover:text-blue-900">Crie sua conta</Link>{' '}
+            e nós liberamos o acesso.
+          </p>
+        </div>
+      </section>
+
+      <section id="recursos" className="px-6 py-[88px]">
+        <div className="mx-auto max-w-[1120px]">
+          <h2 className="text-center text-4xl font-bold">O que o sistema faz</h2>
+          <p className="mx-auto mb-12 mt-3 max-w-[560px] text-center text-[17px] text-slate-600">
+            O dia a dia da loja, do cadastro do produto ao fechamento do caixa.
+          </p>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {features.map((f) => (
+              <div key={f.n} className="rounded-xl border border-slate-200 bg-white p-6">
+                <div className="flex h-11 w-11 items-center justify-center rounded-[10px] bg-blue-50 text-[15px] font-bold text-blue-700">{f.n}</div>
+                <h3 className="mb-2 mt-4 text-[19px] font-semibold">{f.t}</h3>
+                <p className="text-[15px] leading-[1.6] text-slate-600">{f.d}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="como-funciona" className="bg-slate-50 px-6 py-[88px]">
+        <div className="mx-auto max-w-[1120px]">
+          <h2 className="mb-12 text-center text-4xl font-bold">Como começar</h2>
+          <div className="grid gap-5 md:grid-cols-3">
+            {steps.map((s) => (
+              <div key={s.n} className="rounded-xl border border-slate-200 bg-white p-6">
+                <p className="text-sm font-semibold text-blue-700">Passo {s.n}</p>
+                <h3 className="my-2 text-[19px] font-semibold">{s.t}</h3>
+                <p className="text-[15px] leading-[1.6] text-slate-600">{s.d}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="contato" className="bg-blue-900 px-6 py-[88px] text-white">
+        <div className="mx-auto max-w-[760px] text-center">
+          <h2 className="text-4xl font-bold">Quer ver funcionando na sua loja?</h2>
+          <p className="mt-4 text-lg leading-[1.6] text-blue-100">
+            Fale com a gente. Explicamos o sistema, a configuração da NFC-e e os valores.
+          </p>
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <a href={WHATSAPP_URL} className="rounded-[10px] bg-white px-7 py-4 text-[17px] font-semibold text-blue-900 hover:bg-blue-50">
+              Falar no WhatsApp
+            </a>
+            <a href={MAILTO_URL} className="rounded-[10px] border border-blue-300 px-7 py-4 text-[17px] font-semibold text-white hover:bg-blue-800">
+              {CONTACT_EMAIL}
+            </a>
           </div>
         </div>
       </section>

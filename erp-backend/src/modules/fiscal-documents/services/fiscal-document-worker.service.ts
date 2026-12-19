@@ -18,6 +18,10 @@ import {
   FiscalOperationType,
   FiscalProcessingStatus,
 } from '../fiscal-documents.enums';
+import { NfceCscConfig } from '../../fiscal-config/entities/nfce-csc-config.entity';
+import { CredentialStatus } from '../../fiscal-config/enums/fiscal.enums';
+import { SecretCipherService } from '../../../common/services/secret-cipher.service';
+import { extractQrCodeUrl, NfceConfigError } from './nfce-qrcode';
 import { FiscalXmlBuilderService } from './fiscal-xml-builder.service';
 import { FiscalXmlSignerService } from './fiscal-xml-signer.service';
 import { FiscalSefazAdapterService } from './fiscal-sefaz-adapter.service';
@@ -46,6 +50,9 @@ export class FiscalDocumentWorkerService
     private readonly establishmentRepository: Repository<Establishment>,
     @InjectRepository(EstablishmentFiscalProfile)
     private readonly profileRepository: Repository<EstablishmentFiscalProfile>,
+    @InjectRepository(NfceCscConfig)
+    private readonly cscRepository: Repository<NfceCscConfig>,
+    private readonly secretCipher: SecretCipherService,
     private readonly xmlBuilder: FiscalXmlBuilderService,
     private readonly xmlValidator: FiscalXmlValidatorService,
     private readonly xmlSigner: FiscalXmlSignerService,
@@ -222,11 +229,13 @@ export class FiscalDocumentWorkerService
       );
     }
 
+    const csc = await this.loadCsc(doc);
     const generatedXml = this.xmlBuilder.buildEmissionXml(
       doc,
       items,
       establishment,
       profile,
+      csc,
     );
     await this.xmlValidator.validate(generatedXml);
     const signedXml = await this.xmlSigner.sign(
@@ -258,6 +267,11 @@ export class FiscalDocumentWorkerService
       }),
     );
 
+    const qrCodeUrl = extractQrCodeUrl(generatedXml);
+    if (qrCodeUrl) {
+      // exposed for the DANFE; kept in the jsonb snapshot to avoid a migration
+      doc.totalsSnapshot = { ...(doc.totalsSnapshot ?? {}), qrCodeUrl };
+    }
     doc.generatedXml = generatedXml;
     doc.signedXml = signedXml;
     doc.responseAt = new Date();
@@ -576,8 +590,34 @@ export class FiscalDocumentWorkerService
     );
   }
 
+  private async loadCsc(
+    doc: FiscalDocument,
+  ): Promise<{ cscId: string; csc: string } | null> {
+    if (doc.documentModel !== 'NFCE_65') {
+      return null;
+    }
+    const row = await this.cscRepository.findOne({
+      where: {
+        tenantId: doc.tenantId,
+        establishmentId: doc.establishmentId,
+        environment: doc.environment,
+        isCurrent: true,
+      },
+      order: { createdAt: 'DESC' },
+    });
+    if (
+      !row ||
+      [CredentialStatus.INVALID, CredentialStatus.REPLACED, CredentialStatus.NOT_CONFIGURED].includes(row.status)
+    ) {
+      throw new NfceConfigError(
+        `no active CSC for establishment ${doc.establishmentId} (${doc.environment})`,
+      );
+    }
+    return { cscId: row.cscId, csc: this.secretCipher.decrypt(row.encryptedCsc) };
+  }
+
   private isRetryableError(message: string): boolean {
-    const nonRetryTerms = ['rejeicao', 'invalid', 'rejected', 'nao permitida'];
+    const nonRetryTerms = ['rejeicao', 'invalid', 'rejected', 'nao permitida', 'nfce-config'];
     const normalized = message.toLowerCase();
     return !nonRetryTerms.some((term) => normalized.includes(term));
   }
