@@ -1,5 +1,5 @@
 {
   "env": {
-    "SDLC_TEST_CMD": "cd erp-backend && npm test"
+    "SDLC_TEST_CMD": "npm --prefix erp-backend test"
   }
 }

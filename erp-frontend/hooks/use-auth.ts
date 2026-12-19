@@ -1,9 +1,9 @@
 import { useAuthStore } from '@/lib/store';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
-import { AuthResponse, LoginCredentials, User } from '@/types';
-import { setTenantId } from '@/lib/tenant';
+import { AuthResponse, LoginCredentials, RegisterResponse, User } from '@/types';
 import { toast } from 'sonner';
+import { useRouter } from 'next/navigation';
 
 export function useAuth() {
   const { user, token, setAuth, logout, isAuthenticated, hasRole } = useAuthStore();
@@ -29,11 +29,7 @@ export function useLogin() {
       return response.data;
     },
     onSuccess: (data) => {
-      setAuth(data.user, data.access_token);
-      // Store tenantId from user object for subsequent requests
-      if (data.user.tenantId) {
-        setTenantId(data.user.tenantId);
-      }
+      setAuth(data.user, data.access_token, data.refresh_token);
       toast.success('Login realizado com sucesso!');
     },
     onError: (error) => {
@@ -57,20 +53,17 @@ export interface RegisterData {
 }
 
 export function useRegister() {
-  const { setAuth } = useAuthStore();
+  const router = useRouter();
 
-  return useMutation<AuthResponse, Error, RegisterData>({
+  return useMutation<RegisterResponse, Error, RegisterData>({
     mutationFn: async (data) => {
       const response = await api.post('/auth/register', data);
       return response.data;
     },
-    onSuccess: (data) => {
-      setAuth(data.user, data.access_token);
-      // Store tenantId from user object for subsequent requests
-      if (data.user.tenantId) {
-        setTenantId(data.user.tenantId);
-      }
-      toast.success('Conta criada com sucesso!');
+    onSuccess: () => {
+      // No tokens: the account stays pending until a superadmin activates it.
+      toast.success('Conta criada! Aguarde a ativação pela nossa equipe para entrar.');
+      router.push('/login');
     },
     onError: (error) => {
       const err = error as { response?: { data?: { message?: string } } };

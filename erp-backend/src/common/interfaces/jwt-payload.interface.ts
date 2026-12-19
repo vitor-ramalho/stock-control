@@ -5,4 +5,7 @@ export interface JwtPayload {
   email: string;
   role: UserRole;
   tenantId: string;
+  typ: 'access' | 'refresh';
+  /** User.tokenVersion at issue time; a mismatch revokes the token. */
+  tv: number;
 }

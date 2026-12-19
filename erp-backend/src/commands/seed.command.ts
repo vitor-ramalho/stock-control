@@ -72,7 +72,7 @@ export class SeedCommand extends CommandRunner {
       await queryRunner.commitTransaction();
       console.log('\n🎉 Seeding completed successfully!');
       console.log(`\n📋 Tenant ID: ${tenant.id}`);
-      console.log('   Use this ID in the X-Tenant-ID header\n');
+      console.log('   Log in with the seeded credentials; tenant comes from the JWT\n');
     } catch (error) {
       await queryRunner.rollbackTransaction();
       console.error('❌ Error seeding database:', error);

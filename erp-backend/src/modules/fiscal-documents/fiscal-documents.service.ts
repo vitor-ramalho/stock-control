@@ -77,10 +77,6 @@ export class FiscalDocumentsService {
     queueItemsReset: number;
     documentIds: string[];
   }> {
-    if (dto.transmissionMode) {
-      this.transmissionModeService.setMode(dto.transmissionMode);
-    }
-
     const dryRun = dto.dryRun ?? false;
     const limit = dto.limit ?? 100;
 
@@ -634,8 +630,8 @@ export class FiscalDocumentsService {
       .map(
         (item) => `
         <tr>
-          <td>${item.lineNumber}</td>
-          <td>${item.description}</td>
+          <td>${this.escapeXml(String(item.lineNumber))}</td>
+          <td>${this.escapeXml(String(item.description))}</td>
           <td>${Number(item.quantity).toFixed(2)}</td>
           <td>R$ ${Number(item.unitPrice).toFixed(2)}</td>
           <td>R$ ${Number(item.grossTotal).toFixed(2)}</td>
@@ -648,7 +644,7 @@ export class FiscalDocumentsService {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DANFE ${doc.number}</title>
+    <title>DANFE ${this.escapeXml(String(doc.number))}</title>
     <style>
       body { font-family: Arial, sans-serif; margin: 24px; color: #1f2937; }
       .title { font-size: 20px; font-weight: 700; margin-bottom: 8px; }
@@ -663,13 +659,13 @@ export class FiscalDocumentsService {
     <div class="title">DANFE Simplificado</div>
     <div class="subtitle">Documento Auxiliar da Nota Fiscal Eletrônica</div>
     <div class="card">
-      <div><strong>Emitente:</strong> ${establishment.legalName}</div>
-      <div><strong>CNPJ:</strong> ${establishment.cnpj}</div>
-      <div><strong>Modelo:</strong> ${doc.documentModel}</div>
-      <div><strong>Série/Número:</strong> ${doc.series}/${doc.number}</div>
-      <div><strong>Status:</strong> ${doc.state}</div>
-      <div><strong>Chave:</strong> ${doc.accessKey || '-'}</div>
-      <div><strong>Protocolo:</strong> ${doc.protocolNumber || '-'}</div>
+      <div><strong>Emitente:</strong> ${this.escapeXml(String(establishment.legalName))}</div>
+      <div><strong>CNPJ:</strong> ${this.escapeXml(String(establishment.cnpj))}</div>
+      <div><strong>Modelo:</strong> ${this.escapeXml(String(doc.documentModel))}</div>
+      <div><strong>Série/Número:</strong> ${this.escapeXml(String(doc.series))}/${this.escapeXml(String(doc.number))}</div>
+      <div><strong>Status:</strong> ${this.escapeXml(String(doc.state))}</div>
+      <div><strong>Chave:</strong> ${this.escapeXml(String(doc.accessKey || '-'))}</div>
+      <div><strong>Protocolo:</strong> ${this.escapeXml(String(doc.protocolNumber || '-'))}</div>
     </div>
     <table>
       <thead>

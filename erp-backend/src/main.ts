@@ -1,7 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
-import { TenantInterceptor } from './common/interceptors/tenant.interceptor';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -20,9 +19,6 @@ async function bootstrap() {
       transform: true,
     }),
   );
-
-  // Global tenant interceptor
-  app.useGlobalInterceptors(new TenantInterceptor());
 
   // Global prefix
   app.setGlobalPrefix('api');

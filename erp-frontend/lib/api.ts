@@ -1,24 +1,18 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
-import { getTenantId, clearTenantId } from './tenant';
+import { useAuthStore } from './store';
+
+const baseURL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
 
 const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api',
+  baseURL,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-// Request interceptor to add tenant ID and auth token
+// Request interceptor to add auth token (tenant comes from the JWT server-side)
 api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    // Add tenant ID header (only if available)
-    // For login endpoint, backend will get it from user after authentication
-    const tenantId = getTenantId();
-    if (tenantId) {
-      config.headers['X-Tenant-ID'] = tenantId;
-    }
-
-    // Add auth token
     if (typeof window !== 'undefined') {
       const token = localStorage.getItem('token');
       if (token) {
@@ -33,21 +27,57 @@ api.interceptors.request.use(
   }
 );
 
+const AUTH_PATHS = ['/auth/login', '/auth/refresh', '/auth/register'];
+
+type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
+
+// Single-flight: concurrent 401s share one refresh call (refresh tokens rotate).
+let refreshInFlight: Promise<string> | null = null;
+
+function refreshAccessToken(): Promise<string> {
+  refreshInFlight ??= (async () => {
+    const { refreshToken, setTokens } = useAuthStore.getState();
+    if (!refreshToken) throw new Error('No refresh token');
+    // Bare axios: must not go through this instance's interceptors.
+    const { data } = await axios.post<{ access_token: string; refresh_token: string }>(
+      `${baseURL}/auth/refresh`,
+      { refresh_token: refreshToken },
+    );
+    setTokens(data.access_token, data.refresh_token);
+    return data.access_token;
+  })().finally(() => {
+    refreshInFlight = null;
+  });
+  return refreshInFlight;
+}
+
+function forceLogout() {
+  if (typeof window === 'undefined') return;
+  useAuthStore.getState().logout();
+  // Only redirect if not already on login page
+  if (window.location.pathname !== '/login') {
+    window.location.href = '/login';
+  }
+}
+
 // Response interceptor for error handling
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
-    if (error.response?.status === 401) {
-      // Unauthorized - redirect to login
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-        clearTenantId();
-        
-        // Only redirect if not already on login page
-        if (window.location.pathname !== '/login') {
-          window.location.href = '/login';
+    const original = error.config as RetriableConfig | undefined;
+    if (error.response?.status === 401 && original) {
+      const isAuthCall = AUTH_PATHS.some((p) => original.url?.includes(p));
+      if (!isAuthCall && !original._retried) {
+        original._retried = true;
+        try {
+          const token = await refreshAccessToken();
+          original.headers.Authorization = `Bearer ${token}`;
+          return api(original);
+        } catch {
+          forceLogout();
         }
+      } else if (!isAuthCall) {
+        forceLogout();
       }
     }
     return Promise.reject(error);

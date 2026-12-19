@@ -56,6 +56,7 @@ export class FiscalDocumentsController {
   }
 
   @Post('transmission-mode')
+  @Roles(UserRole.SUPERADMIN)
   setTransmissionMode(@Body() dto: SetFiscalTransmissionModeDto) {
     return this.fiscalDocumentsService.setTransmissionMode(dto.mode);
   }

@@ -25,7 +25,7 @@ sign-off); everything else runs agent-to-agent. A verify-before-commit hook bloc
   the subsystem (`/intake` + `/techplan`), don't chase the next symptom.
 
 <!-- Project-specific (fill in):
-- Test command: cd erp-backend && npm test ; typecheck/lint: <...>
+- Test command: (cd erp-backend && npm test) ; typecheck/lint: <...>
 - Reuse-these helpers the dev/TL should grep for first: <names>
 - Design tool + repo for /design-brief: <...>
 - Screenshot/visual-diff harness: <e.g. Playwright spec + compare-gallery script>

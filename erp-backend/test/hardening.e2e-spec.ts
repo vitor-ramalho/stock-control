@@ -47,10 +47,9 @@ describe('Hardening E2E Tests (Phase 3)', () => {
       expect([401, 403, 400]).toContain(response.status);
     });
 
-    it('should reject GET / without proper tenant context (middleware validation)', async () => {
-      // The middleware should require tenantId for most routes
+    it('should not require tenant context on public GET / (tenant middleware removed; tenant comes from JWT)', async () => {
       const response = await request(app.getHttpServer()).get('/');
-      expect([400, 403]).toContain(response.status);
+      expect(response.status).toBe(200);
     });
   });
 
