@@ -11,6 +11,8 @@ services:
 
   api:
     build: ../erp-backend
+    # CI (.github/workflows/ci-cd.yml) builds and pushes this image; "up -d --build" on the VPS still works as a fallback.
+    image: ghcr.io/vitor-ramalho/stock-control-api:${IMAGE_TAG:-latest}
     restart: unless-stopped
     depends_on:
       - db

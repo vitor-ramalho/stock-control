@@ -1,0 +1,116 @@
+# CI on every PR and push; on push to master it also deploys to the VPS.
+# Everything heavy (tests, API image, static frontend) is built here, so the 1-vCPU VPS only pulls and restarts.
+# Secret required: VPS_SSH_KEY (private key whose public half is in deploy@VPS ~/.ssh/authorized_keys).
+name: ci-cd
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+env:
+  VPS: deploy@189.12.85.39
+  VPS_HOST_KEY: 189.12.85.39 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEPFLsBiFhojIuQBiH31nkgQv9dw7aT6gVGeQR9JBNEq
+  API_IMAGE: ghcr.io/vitor-ramalho/stock-control-api
+  NEXT_PUBLIC_API_URL: https://api.erp.softv.cloud/api
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            erp-backend/package-lock.json
+            erp-frontend/package-lock.json
+      - name: Backend tests + build
+        working-directory: erp-backend
+        run: npm ci && npm test && npm run build
+      - name: Frontend build (static export)
+        working-directory: erp-frontend
+        run: npm ci && npm run build
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-out
+          path: erp-frontend/out
+          retention-days: 7
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    # one deploy at a time; a newer push waits instead of cancelling a half-done deploy
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: erp-backend
+          push: true
+          tags: ${{ env.API_IMAGE }}:${{ github.sha }},${{ env.API_IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-out
+          path: out
+
+      - name: SSH setup
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo "$VPS_HOST_KEY" > ~/.ssh/known_hosts
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+
+      # job token (expires with the job) lets the VPS pull the private image; logged out at the end
+      - name: Registry login on VPS
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | ssh "$VPS" docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Deploy API (pull, migrate, restart)
+        run: |
+          ssh "$VPS" "IMAGE_TAG=${{ github.sha }} flock /tmp/vps-deploy.lock bash -s" <<'EOF'
+          set -euo pipefail
+          cd /opt/stock-control
+          git pull -q --ff-only origin master
+          dc() { docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env "$@"; }
+          dc pull -q api
+          dc run --rm --no-deps -T api node_modules/.bin/typeorm migration:run -d dist/config/typeorm.config.js
+          dc up -d --no-build
+          docker image prune -af --filter until=168h >/dev/null
+          EOF
+
+      # rsync updates files inside out/ (not the dir itself), so Caddy's bind mount keeps working
+      - name: Deploy frontend
+        run: rsync -az --delete out/ "$VPS:/opt/stock-control/erp-frontend/out/"
+
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 20); do
+            curl -fsS -o /dev/null https://api.erp.softv.cloud/api && curl -fsS -o /dev/null https://erp.softv.cloud && exit 0
+            sleep 3
+          done
+          echo "smoke test failed" >&2; exit 1
+
+      - name: Registry logout on VPS
+        if: always()
+        run: ssh "$VPS" docker logout ghcr.io || true
