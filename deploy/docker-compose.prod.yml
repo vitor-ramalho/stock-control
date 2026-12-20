@@ -46,12 +46,14 @@ services:
       # .localhost default keeps this compose usable without the scheduler (Caddy uses a local cert)
       SCHEDULER_DOMAIN: ${SCHEDULER_DOMAIN:-scheduler.localhost}
       SCHEDULER_API_DOMAIN: ${SCHEDULER_API_DOMAIN:-api.scheduler.localhost}
+      SITE_DOMAIN: ${SITE_DOMAIN:-site.localhost}
     ports:
       - "80:80"
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ../erp-frontend/out:/srv/app:ro
+      - /opt/softv-site:/srv/site:ro
       - caddy_data:/data
       - caddy_config:/config
     networks:

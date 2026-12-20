@@ -23,3 +23,15 @@
 {$SCHEDULER_API_DOMAIN} {
 	reverse_proxy scheduler-api-prod:3000
 }
+
+# softV landing page: static files rsync'd to /opt/softv-site on the host (source: softv-instagram/site).
+{$SITE_DOMAIN} {
+	root * /srv/site
+	encode zstd gzip
+	header Cache-Control "public, max-age=3600"
+	file_server
+}
+
+www.{$SITE_DOMAIN} {
+	redir https://{$SITE_DOMAIN}{uri} permanent
+}
