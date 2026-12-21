@@ -20,7 +20,7 @@ export default function PrivacidadePage() {
   return (
     <LegalPage
       title="Política de privacidade"
-      intro="Modelo de estrutura. O texto final precisa ser revisado por um advogado antes do lançamento. A página de Termos de uso usa o mesmo layout."
+      intro="Como o softV Caixa trata os seus dados e os dos seus clientes."
       sections={sections}
     />
   );

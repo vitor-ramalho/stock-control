@@ -22,7 +22,7 @@ export default function TermosPage() {
   return (
     <LegalPage
       title="Termos de uso"
-      intro="Modelo de estrutura. O texto final precisa ser revisado por um advogado antes do lançamento. A página de Política de privacidade usa o mesmo layout."
+      intro="As regras de uso do softV Caixa."
       sections={sections}
     />
   );
