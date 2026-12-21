@@ -72,7 +72,8 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
   if (isLoading || !sale) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-[700px]">
+        <DialogContent className="sm:max-w-[700px]" aria-describedby={undefined}>
+          <DialogTitle className="sr-only">Detalhes da venda</DialogTitle>
           <div className="flex items-center justify-center py-8">
             <LoadingSpinner size="lg" />
           </div>
