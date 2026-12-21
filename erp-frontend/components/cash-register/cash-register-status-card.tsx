@@ -1,22 +1,20 @@
 'use client';
 
-import { CashRegister } from '@/types';
+import { CurrentCashRegister } from '@/types';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { DollarSign, Clock, TrendingUp, Calendar } from 'lucide-react';
-import { format } from 'date-fns';
+import { DollarSign, Clock, TrendingUp, Calendar, Receipt } from 'lucide-react';
 import { formatCurrency } from '@/lib/currency';
+import { formatDateTime, paymentMethodLabel } from '@/lib/labels';
+import { salesByMethodEntries } from './cash-summary-breakdown';
 
 interface CashRegisterStatusCardProps {
-  cashRegister: CashRegister;
-  currentBalance: number;
+  cashRegister: CurrentCashRegister;
 }
 
-export function CashRegisterStatusCard({ cashRegister, currentBalance }: CashRegisterStatusCardProps) {
-  const initialBalance = Number(cashRegister.initialBalance) || 0;
-  const safeCurrentBalance = Number(currentBalance) || 0;
-  const difference = safeCurrentBalance - initialBalance;
-  const isPositive = difference >= 0;
+export function CashRegisterStatusCard({ cashRegister }: CashRegisterStatusCardProps) {
+  const { summary } = cashRegister;
+  const byMethod = salesByMethodEntries(summary);
 
   return (
     <Card className="border-2 border-green-200 bg-green-50">
@@ -31,55 +29,54 @@ export function CashRegisterStatusCard({ cashRegister, currentBalance }: CashReg
           </Badge>
         </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-4">
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {/* Opening Balance */}
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Calendar className="h-4 w-4" />
               Saldo Inicial
             </div>
-            <div className="text-2xl font-bold">
-              {formatCurrency(initialBalance)}
-            </div>
+            <div className="text-2xl font-bold">{formatCurrency(summary.initialBalance)}</div>
           </div>
 
-          {/* Current Balance */}
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <TrendingUp className="h-4 w-4" />
-              Saldo Atual
+              Dinheiro em Caixa
             </div>
-            <div className="text-2xl font-bold text-green-600">
-              {formatCurrency(safeCurrentBalance)}
-            </div>
+            <div className="text-2xl font-bold text-green-600">{formatCurrency(summary.expectedCash)}</div>
+            <div className="text-xs text-muted-foreground">Só dinheiro físico (sem PIX/cartão)</div>
           </div>
 
-          {/* Difference */}
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <TrendingUp className="h-4 w-4" />
-              Diferença
+              <Receipt className="h-4 w-4" />
+              Vendas
             </div>
-            <div className={`text-2xl font-bold ${isPositive ? 'text-green-600' : 'text-red-600'}`}>
-              {isPositive ? '+' : ''}{formatCurrency(Math.abs(difference))}
+            <div className="text-2xl font-bold">{formatCurrency(summary.salesTotal)}</div>
+            <div className="text-xs text-muted-foreground">
+              {summary.salesCount} {summary.salesCount === 1 ? 'venda' : 'vendas'}
             </div>
           </div>
 
-          {/* Opened At */}
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Clock className="h-4 w-4" />
               Aberto Em
             </div>
-            <div className="text-lg font-semibold">
-              {format(new Date(cashRegister.openedAt), 'dd/MM, HH:mm')}
-            </div>
-            <div className="text-xs text-muted-foreground">
-              {format(new Date(cashRegister.openedAt), 'yyyy')}
-            </div>
+            <div className="text-lg font-semibold">{formatDateTime(cashRegister.openedAt)}</div>
           </div>
         </div>
+
+        {byMethod.length > 0 && (
+          <div className="flex flex-wrap gap-2 border-t pt-3">
+            {byMethod.map(([method, value]) => (
+              <Badge key={method} variant="outline" className="bg-white">
+                {paymentMethodLabel(method)}: {formatCurrency(value)}
+              </Badge>
+            ))}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

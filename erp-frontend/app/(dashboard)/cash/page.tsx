@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { useCurrentCashRegister, useCashRegisterMovements, computeCashBalance } from '@/hooks/use-cash-register';
+import { useCurrentCashRegister, useCashRegisterMovements } from '@/hooks/use-cash-register';
+import { ClosedCashRegister } from '@/types';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PageLoading } from '@/components/ui/loading-spinner';
@@ -10,6 +11,7 @@ import { CashRegisterStatusCard } from '@/components/cash-register/cash-register
 import { OpenCashRegisterDialog } from '@/components/cash-register/open-cash-register-dialog';
 import { RegisterMovementDialog } from '@/components/cash-register/register-movement-dialog';
 import { CloseCashRegisterDialog } from '@/components/cash-register/close-cash-register-dialog';
+import { CloseSummaryDialog } from '@/components/cash-register/close-summary-dialog';
 import { MovementsList } from '@/components/cash-register/movements-list';
 import { Wallet, Plus, Lock, RefreshCw } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -21,6 +23,8 @@ function CashRegisterPage() {
   
   const [isMovementDialogOpen, setIsMovementDialogOpen] = useState(false);
   const [isCloseDialogOpen, setIsCloseDialogOpen] = useState(false);
+  // Lives here: after close the page switches to the "no session" view.
+  const [closedRegister, setClosedRegister] = useState<ClosedCashRegister | null>(null);
 
   if (isLoading) {
     return <PageLoading />;
@@ -30,8 +34,9 @@ function CashRegisterPage() {
     return <ErrorState message="Falha ao carregar caixa. Por favor, tente novamente." />;
   }
 
-  // Calculate current balance from movements
-  const currentBalance = cashRegister ? computeCashBalance(cashRegister, movements) : 0;
+  const closeSummary = (
+    <CloseSummaryDialog closed={closedRegister} onClose={() => setClosedRegister(null)} />
+  );
 
   // No active session - show open button
   if (!cashRegister) {
@@ -66,6 +71,7 @@ function CashRegisterPage() {
             <OpenCashRegisterDialog />
           </CardContent>
         </Card>
+        {closeSummary}
       </div>
     );
   }
@@ -91,10 +97,7 @@ function CashRegisterPage() {
       </div>
 
       {/* Status Card */}
-      <CashRegisterStatusCard 
-        cashRegister={cashRegister} 
-        currentBalance={currentBalance}
-      />
+      <CashRegisterStatusCard cashRegister={cashRegister} />
 
       {/* Action Buttons */}
       <div className="flex gap-3">
@@ -132,13 +135,15 @@ function CashRegisterPage() {
       <RegisterMovementDialog
         open={isMovementDialogOpen}
         onOpenChange={setIsMovementDialogOpen}
-        currentBalance={currentBalance}
+        currentCash={cashRegister.summary.expectedCash}
       />
       <CloseCashRegisterDialog
         open={isCloseDialogOpen}
         onOpenChange={setIsCloseDialogOpen}
-        currentBalance={currentBalance}
+        summary={cashRegister.summary}
+        onClosed={setClosedRegister}
       />
+      {closeSummary}
     </div>
   );
 }

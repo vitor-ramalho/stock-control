@@ -11,8 +11,8 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { TrendingUp, TrendingDown, DollarSign } from 'lucide-react';
-import { format } from 'date-fns';
 import { formatCurrency } from '@/lib/currency';
+import { entryCategoryLabel, entryDescriptionLabel, formatDateTime, paymentMethodLabel } from '@/lib/labels';
 
 interface MovementsListProps {
   movements: FinancialEntry[];
@@ -63,26 +63,24 @@ export function MovementsList({ movements }: MovementsListProps) {
                     </Badge>
                   </div>
                 </TableCell>
-                <TableCell className="capitalize">{movement.category}</TableCell>
+                <TableCell>{entryCategoryLabel(movement.category)}</TableCell>
                 <TableCell>
                   <span className={`font-semibold ${isIncome ? 'text-green-600' : 'text-red-600'}`}>
                     {isIncome ? '+' : '-'}{formatCurrency(amount)}
                   </span>
                 </TableCell>
                 <TableCell className="text-muted-foreground">
-                  {movement.description || '—'}
+                  {entryDescriptionLabel(movement.description)}
                 </TableCell>
                 <TableCell>
                   {movement.paymentMethod ? (
-                    <Badge variant="outline" className="capitalize">
-                      {movement.paymentMethod}
-                    </Badge>
+                    <Badge variant="outline">{paymentMethodLabel(movement.paymentMethod)}</Badge>
                   ) : (
                     '—'
                   )}
                 </TableCell>
                 <TableCell className="text-muted-foreground">
-                  {format(new Date(movement.createdAt), 'dd/MM, HH:mm')}
+                  {formatDateTime(movement.createdAt)}
                 </TableCell>
               </TableRow>
             );

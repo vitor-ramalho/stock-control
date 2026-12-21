@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { PageLoading } from '@/components/ui/loading-spinner';
 import { EmptyState, ErrorState } from '@/components/ui/states';
+import { formatDateTime } from '@/lib/labels';
 import {
   useCertificates,
   useCreateFiscalAttachment,
@@ -221,7 +222,7 @@ function FiscalPage() {
                     Protocolo: {doc.protocolNumber || '-'}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Atualizada em {new Date(doc.updatedAt).toLocaleString('pt-BR')}
+                    Atualizada em {formatDateTime(doc.updatedAt)}
                   </p>
 
                   <div className="flex flex-wrap gap-2 pt-1">
@@ -420,7 +421,7 @@ function FiscalPage() {
                   )}
                   {item.reviewedAt && (
                     <p className="text-xs text-muted-foreground mt-3">
-                      Revisado em {new Date(item.reviewedAt).toLocaleString('pt-BR')}
+                      Revisado em {formatDateTime(item.reviewedAt)}
                       {item.reviewedByUserId ? ` · por ${item.reviewedByUserId}` : ''}
                     </p>
                   )}
@@ -690,7 +691,7 @@ function FiscalPage() {
                       {attachment.description || 'Sem descrição'}
                     </p>
                     <p className="text-xs text-muted-foreground mt-1">
-                      Enviado em {new Date(attachment.uploadedAt).toLocaleString('pt-BR')}
+                      Enviado em {formatDateTime(attachment.uploadedAt)}
                     </p>
                   </div>
                 ))}

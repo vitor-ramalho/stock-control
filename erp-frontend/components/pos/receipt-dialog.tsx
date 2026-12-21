@@ -1,7 +1,7 @@
 'use client';
 
 import { formatCurrency } from '@/lib/currency';
-import { paymentMethodLabel } from '@/lib/labels';
+import { formatDateTime, paymentMethodLabel } from '@/lib/labels';
 import {
   Dialog,
   DialogContent,
@@ -11,7 +11,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { CheckCircle, Printer } from 'lucide-react';
-import { format } from 'date-fns';
 
 interface ReceiptData {
   saleId: string;
@@ -61,7 +60,7 @@ export function ReceiptDialog({ open, onOpenChange, data, onNewSale }: ReceiptDi
             </div>
             <DialogTitle className="text-2xl">Venda concluída!</DialogTitle>
             <p className="text-sm text-muted-foreground">
-              Recibo nº {data.receiptNumber}
+              Recibo #{data.receiptNumber}
             </p>
           </div>
         </DialogHeader>
@@ -73,7 +72,7 @@ export function ReceiptDialog({ open, onOpenChange, data, onNewSale }: ReceiptDi
             <div className="flex justify-between">
               <span className="text-muted-foreground">Data:</span>
               <span className="font-medium">
-                {format(new Date(data.createdAt), 'dd/MM/yyyy HH:mm')}
+                {formatDateTime(data.createdAt)}
               </span>
             </div>
             <div className="flex justify-between">

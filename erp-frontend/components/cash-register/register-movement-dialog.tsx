@@ -28,10 +28,11 @@ type RegisterMovementFormData = z.infer<typeof registerMovementSchema>;
 interface RegisterMovementDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  currentBalance: number;
+  /** Expected drawer cash; only cash movements change it. */
+  currentCash: number;
 }
 
-export function RegisterMovementDialog({ open, onOpenChange, currentBalance }: RegisterMovementDialogProps) {
+export function RegisterMovementDialog({ open, onOpenChange, currentCash }: RegisterMovementDialogProps) {
   const movementMutation = useRegisterMovement();
 
   const form = useForm<RegisterMovementFormData>({
@@ -47,12 +48,13 @@ export function RegisterMovementDialog({ open, onOpenChange, currentBalance }: R
 
   const movementType = form.watch('type');
   const amount = form.watch('value');
+  const isCashMovement = form.watch('paymentMethod') === 'cash';
 
   const handleSubmit = async (data: RegisterMovementFormData) => {
     // Validate negative balance for expenses
-    if (data.type === 'out' && data.value > currentBalance) {
+    if (data.type === 'out' && data.paymentMethod === 'cash' && data.value > currentCash) {
       form.setError('value', {
-        message: 'Saldo insuficiente. Não é possível registrar esta despesa.',
+        message: 'Dinheiro insuficiente na gaveta para esta saída.',
       });
       return;
     }
@@ -71,7 +73,7 @@ export function RegisterMovementDialog({ open, onOpenChange, currentBalance }: R
   const isIncome = movementType === 'in';
   const icon = isIncome ? <Plus className="h-5 w-5" /> : <Minus className="h-5 w-5" />;
   const title = isIncome ? 'Registrar Entrada' : 'Registrar Saída';
-  const newBalance = isIncome ? currentBalance + amount : currentBalance - amount;
+  const newBalance = isCashMovement ? (isIncome ? currentCash + amount : currentCash - amount) : currentCash;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -90,12 +92,12 @@ export function RegisterMovementDialog({ open, onOpenChange, currentBalance }: R
           {/* Current Balance Info */}
           <div className="rounded-lg bg-muted p-4 space-y-2">
             <div className="flex justify-between">
-              <span className="text-sm font-medium">Saldo Atual:</span>
-              <span className="text-sm font-bold">{formatCurrency(currentBalance)}</span>
+              <span className="text-sm font-medium">Dinheiro em caixa:</span>
+              <span className="text-sm font-bold">{formatCurrency(currentCash)}</span>
             </div>
-            {amount > 0 && (
+            {amount > 0 && isCashMovement && (
               <div className="flex justify-between">
-                <span className="text-sm font-medium">Novo Saldo:</span>
+                <span className="text-sm font-medium">Após a movimentação:</span>
                 <span className={`text-sm font-bold ${newBalance < 0 ? 'text-red-600' : 'text-green-600'}`}>
                   {formatCurrency(newBalance)}
                 </span>
@@ -104,10 +106,10 @@ export function RegisterMovementDialog({ open, onOpenChange, currentBalance }: R
           </div>
 
           {/* Warning for negative balance */}
-          {movementType === 'out' && newBalance < 0 && (
+          {movementType === 'out' && isCashMovement && newBalance < 0 && (
             <Alert variant="destructive">
               <AlertDescription>
-                Atenção: Esta despesa resultará em saldo negativo!
+                Atenção: a saída é maior que o dinheiro na gaveta!
               </AlertDescription>
             </Alert>
           )}

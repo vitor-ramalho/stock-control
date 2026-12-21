@@ -10,13 +10,14 @@ import { DollarSign, Package, ShoppingCart } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
-import { useCurrentCashRegister, useCashRegisterMovements, computeCashBalance } from '@/hooks/use-cash-register';
+import { useCurrentCashRegister } from '@/hooks/use-cash-register';
+import { paymentMethodLabel } from '@/lib/labels';
+import { salesByMethodEntries } from '@/components/cash-register/cash-summary-breakdown';
 import { isLowStock } from '@/lib/stock';
 
 export default function DashboardPage() {
-  // Same source and formula as the Caixa page, so both show the same balance.
+  // Same backend summary as the Caixa page, so both show the same drawer cash.
   const { data: cashRegister } = useCurrentCashRegister();
-  const { data: cashMovements = [] } = useCashRegisterMovements(cashRegister?.id);
   const { data: stats, isLoading, error } = useQuery({
     queryKey: ['dashboard'],
     queryFn: async () => {
@@ -94,9 +95,15 @@ export default function DashboardPage() {
             {cashRegister ? (
               <>
                 <div className="text-2xl font-bold">
-                  {formatCurrency(computeCashBalance(cashRegister, cashMovements))}
+                  {formatCurrency(cashRegister.summary.expectedCash)}
                 </div>
-                <Badge variant="outline" className="text-green-600">Aberto</Badge>
+                <p className="text-xs text-muted-foreground">em dinheiro na gaveta</p>
+                {salesByMethodEntries(cashRegister.summary).map(([method, value]) => (
+                  <p key={method} className="text-xs text-muted-foreground">
+                    {paymentMethodLabel(method)}: {formatCurrency(value)}
+                  </p>
+                ))}
+                <Badge variant="outline" className="text-green-600 mt-1">Aberto</Badge>
               </>
             ) : (
               <>

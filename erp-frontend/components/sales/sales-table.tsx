@@ -1,7 +1,7 @@
 'use client';
 
 import { formatCurrency } from '@/lib/currency';
-import { paymentMethodLabel, saleStatusLabel } from '@/lib/labels';
+import { formatDateTime, paymentMethodLabel, saleRef, saleStatusLabel } from '@/lib/labels';
 import { Sale } from '@/types';
 import {
   Table,
@@ -14,7 +14,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Eye, Receipt } from 'lucide-react';
-import { format } from 'date-fns';
 
 interface SalesTableProps {
   sales: Sale[];
@@ -57,10 +56,10 @@ export function SalesTable({ sales, onViewDetails }: SalesTableProps) {
             return (
               <TableRow key={sale.id}>
                 <TableCell className="font-mono text-sm">
-                  #{sale.id.slice(0, 8)}
+                  {saleRef(sale.id)}
                 </TableCell>
                 <TableCell>
-                  {sale.customerName || (
+                  {sale.customer?.name || sale.customerName || (
                     <span className="text-muted-foreground italic">Consumidor final</span>
                   )}
                 </TableCell>
@@ -75,7 +74,7 @@ export function SalesTable({ sales, onViewDetails }: SalesTableProps) {
                   </span>
                 </TableCell>
                 <TableCell>
-                  <Badge variant="secondary" className="capitalize">
+                  <Badge variant="secondary">
                     {paymentMethodLabel(sale.paymentMethod)}
                   </Badge>
                 </TableCell>
@@ -87,7 +86,7 @@ export function SalesTable({ sales, onViewDetails }: SalesTableProps) {
                   </Badge>
                 </TableCell>
                 <TableCell className="text-muted-foreground">
-                  {format(new Date(sale.createdAt), 'dd/MM/yyyy HH:mm')}
+                  {formatDateTime(sale.createdAt)}
                 </TableCell>
                 <TableCell className="text-right">
                   <Button

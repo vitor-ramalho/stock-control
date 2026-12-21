@@ -6,7 +6,14 @@ import { withAuth } from '@/components/auth/with-auth';
 import { useCashReport, useSalesReport, useStockReport } from '@/hooks/use-reports';
 import { useProducts } from '@/hooks/use-products';
 import { formatCurrency } from '@/lib/currency';
-import { paymentMethodLabel } from '@/lib/labels';
+import {
+  entryCategoryLabel,
+  entryDescriptionLabel,
+  formatDateTime,
+  paymentMethodLabel,
+  saleRef,
+  stockOriginLabel,
+} from '@/lib/labels';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -187,8 +194,8 @@ function ReportsPage() {
                   <TableBody>
                     {sales.data.map((sale) => (
                       <TableRow key={sale.id}>
-                        <TableCell className="font-medium">{sale.id.slice(0, 8).toUpperCase()}</TableCell>
-                        <TableCell>{new Date(sale.createdAt).toLocaleString('pt-BR')}</TableCell>
+                        <TableCell className="font-mono text-sm">{saleRef(sale.id)}</TableCell>
+                        <TableCell>{formatDateTime(sale.createdAt)}</TableCell>
                         <TableCell>{paymentMethodLabel(sale.paymentMethod)}</TableCell>
                         <TableCell>{formatCurrency(Number(sale.total))}</TableCell>
                       </TableRow>
@@ -239,16 +246,18 @@ function ReportsPage() {
                       <TableHead>Tipo</TableHead>
                       <TableHead>Quantidade</TableHead>
                       <TableHead>Origem</TableHead>
+                      <TableHead>Observação</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {stock.data.map((movement) => (
                       <TableRow key={movement.id}>
-                        <TableCell>{new Date(movement.createdAt).toLocaleString('pt-BR')}</TableCell>
+                        <TableCell>{formatDateTime(movement.createdAt)}</TableCell>
                         <TableCell>{movement.product?.name || '-'}</TableCell>
                         <TableCell>{movement.type === 'in' ? 'Entrada' : 'Saída'}</TableCell>
                         <TableCell>{movement.quantity}</TableCell>
-                        <TableCell>{movement.origin}</TableCell>
+                        <TableCell>{stockOriginLabel(movement.origin)}</TableCell>
+                        <TableCell className="text-muted-foreground">{movement.reason || '-'}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -263,8 +272,14 @@ function ReportsPage() {
         <>
           <div className="grid gap-4 md:grid-cols-4">
             <Card>
-              <CardHeader className="pb-2"><CardDescription>Caixas Abertos</CardDescription></CardHeader>
-              <CardContent><div className="text-2xl font-bold">{cash.summary.totalRegisters}</div></CardContent>
+              <CardHeader className="pb-2"><CardDescription>Caixas do Dia</CardDescription></CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{cash.summary.totalRegisters}</div>
+                <p className="text-xs text-muted-foreground">
+                  {cash.registers.filter((r) => r.status === 'open').length} aberto(s) ·{' '}
+                  {cash.registers.filter((r) => r.status === 'closed').length} fechado(s)
+                </p>
+              </CardContent>
             </Card>
             <Card>
               <CardHeader className="pb-2"><CardDescription>Total de Entradas</CardDescription></CardHeader>
@@ -302,10 +317,10 @@ function ReportsPage() {
                   <TableBody>
                     {cash.entries.map((entry) => (
                       <TableRow key={entry.id}>
-                        <TableCell>{new Date(entry.createdAt).toLocaleString('pt-BR')}</TableCell>
+                        <TableCell>{formatDateTime(entry.createdAt)}</TableCell>
                         <TableCell>{entry.type === 'in' ? 'Entrada' : 'Saída'}</TableCell>
-                        <TableCell>{entry.category}</TableCell>
-                        <TableCell>{entry.description || '-'}</TableCell>
+                        <TableCell>{entryCategoryLabel(entry.category)}</TableCell>
+                        <TableCell>{entryDescriptionLabel(entry.description)}</TableCell>
                         <TableCell>{formatCurrency(Number(entry.value))}</TableCell>
                       </TableRow>
                     ))}

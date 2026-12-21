@@ -1,7 +1,7 @@
 'use client';
 
 import { formatCurrency } from '@/lib/currency';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -55,6 +55,8 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
   const [change, setChange] = useState(0);
   const [customerSearch, setCustomerSearch] = useState('');
   const [linkedCustomerName, setLinkedCustomerName] = useState('');
+  const [showCustomerResults, setShowCustomerResults] = useState(false);
+  const customerResultsRef = useRef<HTMLDivElement>(null);
   const { data: customerResults = [] } = useSearchCustomers(customerSearch);
 
   const form = useForm<CheckoutFormData>({
@@ -75,6 +77,13 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
   const tax = form.watch('tax') || 0;
   const subtotal = cartSubtotal(items);
   const total = Math.max(0, subtotal - discount + tax);
+
+  const customerResultsOpen = showCustomerResults && customerSearch.trim().length >= 2;
+
+  // The customer field is at the bottom of the scroll area: bring the results into view.
+  useEffect(() => {
+    if (customerResultsOpen) customerResultsRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [customerResultsOpen, customerResults.length]);
 
   // Calculate change for cash payments
   useEffect(() => {
@@ -116,6 +125,7 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
       form.reset();
       setCustomerSearch('');
       setLinkedCustomerName('');
+      setShowCustomerResults(false);
       onOpenChange(false);
     } catch {
       // Error is handled by mutation
@@ -333,11 +343,17 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
                         <Input
                           placeholder="Buscar por nome, e-mail, telefone ou documento"
                           value={customerSearch}
-                          onChange={(e) => setCustomerSearch(e.target.value)}
+                          onChange={(e) => {
+                            setCustomerSearch(e.target.value);
+                            setShowCustomerResults(true);
+                          }}
                         />
 
-                        {customerSearch.trim().length >= 2 && (
-                          <div className="max-h-36 overflow-y-auto rounded-md border p-2 space-y-1">
+                        {customerResultsOpen && (
+                          <div
+                            ref={customerResultsRef}
+                            className="max-h-36 overflow-y-auto rounded-md border p-2 space-y-1"
+                          >
                             {customerResults.length === 0 ? (
                               <p className="text-sm text-muted-foreground px-2 py-1">
                                 Nenhum cliente ativo encontrado
@@ -353,6 +369,7 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
                                     form.setValue('customerName', customer.name);
                                     setLinkedCustomerName(customer.name);
                                     setCustomerSearch(customer.name);
+                                    setShowCustomerResults(false);
                                   }}
                                 >
                                   <div className="font-medium">{customer.name}</div>

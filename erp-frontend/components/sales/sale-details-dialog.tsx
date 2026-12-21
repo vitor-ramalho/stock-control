@@ -1,7 +1,7 @@
 'use client';
 
 import { formatCurrency } from '@/lib/currency';
-import { paymentMethodLabel, saleStatusLabel } from '@/lib/labels';
+import { formatDateTime, paymentMethodLabel, saleRef, saleStatusLabel } from '@/lib/labels';
 import { openDanfe } from '@/lib/open-danfe';
 import { useMemo, useState } from 'react';
 import { useSaleById } from '@/hooks/use-sales';
@@ -34,7 +34,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SaleItemsList } from './sale-items-list';
 import { User, Wallet, CreditCard, Receipt, Calendar } from 'lucide-react';
-import { format } from 'date-fns';
 
 interface SaleDetailsDialogProps {
   saleId: string | null;
@@ -104,7 +103,7 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
                 Detalhes da venda
               </DialogTitle>
               <DialogDescription className="mt-1">
-                Venda nº {sale.id.slice(0, 12)}
+                Venda {saleRef(sale.id)}
               </DialogDescription>
             </div>
             <Badge variant={sale.status === 'closed' ? 'default' : 'secondary'}>
@@ -122,7 +121,7 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
                 Cliente
               </div>
               <div className="font-medium">
-                {sale.customerName || (
+                {sale.customer?.name || sale.customerName || (
                   <span className="text-muted-foreground italic">Consumidor final</span>
                 )}
               </div>
@@ -133,7 +132,7 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
                 <CreditCard className="h-4 w-4" />
                 Forma de pagamento
               </div>
-              <Badge variant="secondary" className="capitalize">
+              <Badge variant="secondary">
                 {paymentMethodLabel(sale.paymentMethod)}
               </Badge>
             </div>
@@ -144,7 +143,7 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
                 Data e hora
               </div>
               <div className="font-medium">
-                {format(new Date(sale.createdAt), 'dd/MM/yyyy HH:mm:ss')}
+                {formatDateTime(sale.createdAt)}
               </div>
             </div>
 
@@ -155,7 +154,7 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
                   Caixa
                 </div>
                 <div className="font-medium text-sm">
-                  #{sale.cashRegister.id.slice(0, 8)}
+                  #{sale.cashRegister.id.slice(0, 8).toUpperCase()}
                 </div>
               </div>
             )}

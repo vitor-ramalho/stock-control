@@ -83,14 +83,28 @@ export interface CashRegister {
   closedAt?: string;
   initialBalance: string | number;
   finalBalance?: string | number;
-  expectedBalance?: string | number;
-  difference?: string | number;
+  expectedBalance?: string | number | null;
   userId: string;
   user?: User;
   tenantId: string;
   createdAt?: string;
   updatedAt?: string;
 }
+
+/** Computed by the backend (computeCashSummary): the one drawer-cash rule. */
+export interface CashSummary {
+  initialBalance: number;
+  salesByMethod: Record<string, number>;
+  salesTotal: number;
+  salesCount: number;
+  cashIn: number;
+  cashOut: number;
+  expectedCash: number;
+}
+
+export type CurrentCashRegister = CashRegister & { summary: CashSummary };
+
+export type ClosedCashRegister = CurrentCashRegister & { difference: number };
 
 export interface FinancialEntry {
   id: string;
@@ -121,7 +135,7 @@ export interface Sale {
   userId: string;
   user?: User;
   customerId?: string;
-  customer?: Customer;
+  customer?: Pick<Customer, 'id' | 'name'> | null;
   items?: SaleItem[];
   tenantId: string;
   createdAt: string;

@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { toast } from 'sonner';
 
@@ -33,12 +33,18 @@ export interface CheckoutResponse {
 
 // Checkout mutation
 export function useCheckout() {
+  const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: async (payload: CheckoutPayload) => {
       const response = await api.post('/pos/checkout', payload);
       return response.data as CheckoutResponse;
     },
     onSuccess: () => {
+      // drawer summary, sales list and stock all change with a sale
+      queryClient.invalidateQueries({ queryKey: ['cash-register'] });
+      queryClient.invalidateQueries({ queryKey: ['sales'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
       toast.success('Venda concluída com sucesso');
     },
     onError: (error) => {

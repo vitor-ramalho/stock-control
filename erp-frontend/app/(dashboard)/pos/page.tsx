@@ -18,6 +18,8 @@ import { withAuth } from '@/components/auth/with-auth';
 
 function POSPage() {
   const [searchQuery, setSearchQuery] = useState('');
+  // Remounts the search bar so its local (debounced) text is cleared too.
+  const [searchResetKey, setSearchResetKey] = useState(0);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
   const [receiptData, setReceiptData] = useState<any>(null); // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -61,6 +63,7 @@ function POSPage() {
   const handleNewSale = () => {
     setReceiptData(null);
     setSearchQuery('');
+    setSearchResetKey((key) => key + 1);
   };
 
   // Check if cash register is open
@@ -111,6 +114,7 @@ function POSPage() {
           {/* Search Bar */}
           <div className="flex-none mb-4">
             <ProductSearchBar
+              key={searchResetKey}
               value={searchQuery}
               onChange={setSearchQuery}
               placeholder="Buscar produtos por nome, SKU ou escanear código de barras..."

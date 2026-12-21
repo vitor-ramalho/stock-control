@@ -53,7 +53,8 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
         const stock = Number(product.quantity);
         const lowStock = isLowStock(stock);
         const isOutOfStock = stock <= 0;
-        const inCart = cartItems.some((item) => item.productId === product.id);
+        const cartQuantity = cartItems.find((item) => item.productId === product.id)?.quantity ?? 0;
+        const inCart = cartQuantity > 0;
 
         return (
           <Card
@@ -67,7 +68,15 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
               {/* Product Image Placeholder */}
               <div className="aspect-square bg-gradient-to-br from-neutral-100 to-neutral-200 rounded-lg mb-3 flex items-center justify-center relative overflow-hidden">
                 <Package className="h-12 w-12 text-neutral-400" />
-                
+
+                {inCart && (
+                  <div className="absolute top-2 left-2">
+                    <Badge variant="default" className="text-xs">
+                      No carrinho: {cartQuantity}
+                    </Badge>
+                  </div>
+                )}
+
                 {/* Stock Badge */}
                 <div className="absolute top-2 right-2">
                   {isOutOfStock ? (
@@ -103,15 +112,10 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
                   {product.name}
                 </h3>
                 <p className="text-xs text-muted-foreground">{product.sku}</p>
-                <div className="flex items-center justify-between pt-1">
+                <div className="pt-1">
                   <span className="text-lg font-bold text-green-600">
                     {formatCurrency(price)}
                   </span>
-                  {inCart && (
-                    <Badge variant="default" className="text-xs">
-                      No carrinho
-                    </Badge>
-                  )}
                 </div>
               </div>
             </CardContent>

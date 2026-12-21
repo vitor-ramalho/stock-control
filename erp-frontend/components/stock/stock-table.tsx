@@ -12,7 +12,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Plus, Minus } from 'lucide-react';
-import { format } from 'date-fns';
+import { formatDateTime } from '@/lib/labels';
 import { isLowStock } from '@/lib/stock';
 
 interface StockTableProps {
@@ -78,7 +78,7 @@ export function StockTable({ products, onStockIn, onStockOut }: StockTableProps)
                   <Badge variant={status.variant}>{status.label}</Badge>
                 </TableCell>
                 <TableCell className="text-muted-foreground">
-                  {format(new Date(product.updatedAt), 'dd/MM/yyyy HH:mm')}
+                  {formatDateTime(product.updatedAt)}
                 </TableCell>
                 <TableCell>
                   <div className="flex justify-end gap-2">

@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
-import { CashRegister, FinancialEntry, OpenCashRegisterFormData, CloseCashRegisterFormData, FinancialEntryFormData } from '@/types';
+import { ClosedCashRegister, CurrentCashRegister, FinancialEntry, OpenCashRegisterFormData, CloseCashRegisterFormData, FinancialEntryFormData } from '@/types';
 import { toast } from 'sonner';
 
 // Get current active cash register session
 export function useCurrentCashRegister() {
-  return useQuery<CashRegister | null>({
+  return useQuery<CurrentCashRegister | null>({
     queryKey: ['cash-register', 'current'],
     queryFn: async () => {
       try {
@@ -23,17 +23,6 @@ export function useCurrentCashRegister() {
     refetchInterval: 30000, // Poll every 30 seconds for real-time updates
     retry: false,
   });
-}
-
-/** Current balance = opening amount + entries in - entries out. Used by Caixa and Painel. */
-export function computeCashBalance(
-  register: Pick<CashRegister, 'initialBalance'>,
-  movements: Pick<FinancialEntry, 'type' | 'value'>[],
-): number {
-  return movements.reduce(
-    (sum, m) => sum + (m.type === 'in' ? Number(m.value) : -Number(m.value)),
-    Number(register.initialBalance),
-  );
 }
 
 // Get cash register entries/movements
@@ -81,7 +70,7 @@ export function useCloseCashRegister() {
       const response = await api.post('/cash/close', {
         finalBalance: data.finalBalance,
       });
-      return response.data;
+      return response.data as ClosedCashRegister;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['cash-register'] });
