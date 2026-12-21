@@ -35,7 +35,7 @@ export class CustomersService {
       });
 
       if (existingEmail) {
-        throw new ConflictException('Customer with this email already exists');
+        throw new ConflictException('Já existe um cliente com este e-mail');
       }
     }
 
@@ -120,7 +120,7 @@ export class CustomersService {
     });
 
     if (!customer) {
-      throw new NotFoundException('Customer not found');
+      throw new NotFoundException('Cliente não encontrado');
     }
 
     return customer;
@@ -142,7 +142,7 @@ export class CustomersService {
       });
 
       if (existingEmail && existingEmail.id !== id) {
-        throw new ConflictException('Customer with this email already exists');
+        throw new ConflictException('Já existe um cliente com este e-mail');
       }
     }
 

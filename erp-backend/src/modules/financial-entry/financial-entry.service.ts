@@ -42,7 +42,7 @@ export class FinancialEntryService {
 
     if (!cashRegister) {
       throw new BadRequestException(
-        'No open cash register found. Please open a cash register first.',
+        'Nenhum caixa aberto. Abra o caixa primeiro.',
       );
     }
 
@@ -77,7 +77,7 @@ export class FinancialEntryService {
     });
 
     if (!cashRegister) {
-      throw new BadRequestException('Cash register not found or is closed.');
+      throw new BadRequestException('Caixa não encontrado ou fechado.');
     }
 
     const entry = this.financialEntryRepository.create({
@@ -110,13 +110,13 @@ export class FinancialEntryService {
     });
 
     if (!cashRegister) {
-      throw new NotFoundException('Cash register not found');
+      throw new NotFoundException('Caixa não encontrado');
     }
 
     // CASHIER can only see entries from their own register
     if (userRole === UserRole.CASHIER && cashRegister.userId !== userId) {
       throw new BadRequestException(
-        'You can only view entries from your own cash register',
+        'Você só pode ver lançamentos do seu próprio caixa',
       );
     }
 

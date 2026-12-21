@@ -72,7 +72,7 @@ export class AuthService {
         const tenant = await this.tenantService.findBySlug(tenantSlug);
         user = await this.usersService.findByEmail(loginDto.email, tenant.id);
       } catch {
-        throw new UnauthorizedException('Invalid credentials');
+        throw new UnauthorizedException('E-mail ou senha inválidos');
       }
     } else {
       const users = await this.usersService.findManyByEmail(loginDto.email);
@@ -84,7 +84,7 @@ export class AuthService {
     }
 
     if (!user) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw new UnauthorizedException('E-mail ou senha inválidos');
     }
 
     const isPasswordValid = await bcrypt.compare(
@@ -93,11 +93,11 @@ export class AuthService {
     );
 
     if (!isPasswordValid) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw new UnauthorizedException('E-mail ou senha inválidos');
     }
 
     if (!user.isActive) {
-      throw new UnauthorizedException('User account is inactive');
+      throw new UnauthorizedException('Usuário inativo');
     }
 
     // Check if tenant is active (skip for superadmin)
@@ -105,7 +105,7 @@ export class AuthService {
       const tenant = await this.tenantService.findOne(user.tenantId);
       if (!tenant.isActive) {
         throw new UnauthorizedException(
-          'Company account is inactive. Please contact support.',
+          'Empresa inativa. Entre em contato com o suporte.',
         );
       }
     }

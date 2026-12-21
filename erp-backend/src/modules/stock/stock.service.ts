@@ -36,7 +36,7 @@ export class StockService {
 
     if (!product) {
       throw new NotFoundException(
-        `Product with ID ${productId} not found in your tenant`,
+        'Produto não encontrado',
       );
     }
 
@@ -76,14 +76,14 @@ export class StockService {
 
     if (!product) {
       throw new NotFoundException(
-        `Product with ID ${productId} not found in your tenant`,
+        'Produto não encontrado',
       );
     }
 
     // Check if there's enough stock
     if (product.quantity < quantity) {
       throw new BadRequestException(
-        `Insufficient stock. Available: ${product.quantity}, Requested: ${quantity}`,
+        `Estoque insuficiente. Disponível: ${product.quantity}, solicitado: ${quantity}`,
       );
     }
 
@@ -98,7 +98,7 @@ export class StockService {
 
     if (!updateResult.affected || updateResult.affected === 0) {
       throw new BadRequestException(
-        `Insufficient stock. Available: ${product.quantity}, Requested: ${quantity}`,
+        `Estoque insuficiente. Disponível: ${product.quantity}, solicitado: ${quantity}`,
       );
     }
 
@@ -132,14 +132,14 @@ export class StockService {
 
     if (!product) {
       throw new NotFoundException(
-        `Product with ID ${productId} not found in your tenant`,
+        'Produto não encontrado',
       );
     }
 
     // Check if there's enough stock
     if (product.quantity < quantity) {
       throw new BadRequestException(
-        `Insufficient stock for ${product.name}. Available: ${product.quantity}, Requested: ${quantity}`,
+        `Estoque insuficiente para ${product.name}. Disponível: ${product.quantity}, solicitado: ${quantity}`,
       );
     }
 
@@ -154,7 +154,7 @@ export class StockService {
 
     if (!updateResult.affected || updateResult.affected === 0) {
       throw new BadRequestException(
-        `Insufficient stock for ${product.name}. Available: ${product.quantity}, Requested: ${quantity}`,
+        `Estoque insuficiente para ${product.name}. Disponível: ${product.quantity}, solicitado: ${quantity}`,
       );
     }
 
@@ -185,7 +185,7 @@ export class StockService {
 
     if (!product) {
       throw new NotFoundException(
-        `Product with ID ${productId} not found in your tenant`,
+        'Produto não encontrado',
       );
     }
 

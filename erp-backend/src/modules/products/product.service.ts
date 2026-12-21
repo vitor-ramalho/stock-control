@@ -32,7 +32,7 @@ export class ProductService {
 
     if (existingProduct) {
       throw new ConflictException(
-        'Product with this SKU already exists in this tenant',
+        'Já existe um produto com este SKU',
       );
     }
 
@@ -59,7 +59,7 @@ export class ProductService {
     });
 
     if (!product) {
-      throw new NotFoundException(`Product with ID ${id} not found`);
+      throw new NotFoundException('Produto não encontrado');
     }
 
     return product;
@@ -80,7 +80,7 @@ export class ProductService {
 
       if (existingProduct) {
         throw new ConflictException(
-          'Product with this SKU already exists in this tenant',
+          'Já existe um produto com este SKU',
         );
       }
     }

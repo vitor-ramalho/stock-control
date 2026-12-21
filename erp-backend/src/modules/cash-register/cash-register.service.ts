@@ -46,7 +46,7 @@ export class CashRegisterService {
 
     if (existingOpenRegister) {
       throw new BadRequestException(
-        'You already have an open cash register. Please close it before opening a new one.',
+        'Você já tem um caixa aberto. Feche-o antes de abrir outro.',
       );
     }
 
@@ -80,7 +80,7 @@ export class CashRegisterService {
 
       if (!cashRegister) {
         throw new NotFoundException(
-          'No open cash register found for this user.',
+          'Nenhum caixa aberto para este usuário.',
         );
       }
 
@@ -206,7 +206,7 @@ export class CashRegisterService {
     });
 
     if (!cashRegister) {
-      throw new NotFoundException('Cash register not found');
+      throw new NotFoundException('Caixa não encontrado');
     }
 
     return cashRegister;

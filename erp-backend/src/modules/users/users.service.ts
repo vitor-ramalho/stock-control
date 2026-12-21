@@ -34,19 +34,19 @@ export class UsersService {
     const isSuper = actor.role === UserRole.SUPERADMIN;
     if (requestedRole === UserRole.SUPERADMIN && !isSuper) {
       throw new ForbiddenException(
-        'Only a superadmin can assign the superadmin role',
+        'Apenas um superadmin pode atribuir o perfil superadmin',
       );
     }
     if (!target) return;
     if (target.role === UserRole.SUPERADMIN && !isSuper) {
-      throw new ForbiddenException('Only a superadmin can manage a superadmin');
+      throw new ForbiddenException('Apenas um superadmin pode gerenciar um superadmin');
     }
     if (
       target.id === actor.userId &&
       requestedRole !== undefined &&
       requestedRole !== target.role
     ) {
-      throw new ForbiddenException('You cannot change your own role');
+      throw new ForbiddenException('Você não pode alterar o seu próprio perfil');
     }
   }
 
@@ -65,7 +65,7 @@ export class UsersService {
     });
 
     if (existingUser) {
-      throw new ConflictException('User with this email already exists in this tenant');
+      throw new ConflictException('Já existe um usuário com este e-mail nesta empresa');
     }
 
     const hashedPassword = await bcrypt.hash(createUserDto.password, 10);
@@ -93,7 +93,7 @@ export class UsersService {
     });
 
     if (!user) {
-      throw new NotFoundException(`User with ID ${id} not found`);
+      throw new NotFoundException('Usuário não encontrado');
     }
 
     return user;

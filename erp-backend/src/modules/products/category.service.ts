@@ -32,7 +32,7 @@ export class CategoryService {
 
     if (existingCategory) {
       throw new ConflictException(
-        'Category with this name already exists in this tenant',
+        'Já existe uma categoria com este nome',
       );
     }
 
@@ -57,7 +57,7 @@ export class CategoryService {
     });
 
     if (!category) {
-      throw new NotFoundException(`Category with ID ${id} not found`);
+      throw new NotFoundException('Categoria não encontrada');
     }
 
     return category;
@@ -78,7 +78,7 @@ export class CategoryService {
 
       if (existingCategory) {
         throw new ConflictException(
-          'Category with this name already exists in this tenant',
+          'Já existe uma categoria com este nome',
         );
       }
     }

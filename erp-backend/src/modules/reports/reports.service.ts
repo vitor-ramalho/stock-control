@@ -116,7 +116,7 @@ export class ReportsService {
       });
 
       if (!product) {
-        throw new NotFoundException('Product not found');
+        throw new NotFoundException('Produto não encontrado');
       }
 
       where.productId = query.productId;
@@ -187,7 +187,7 @@ export class ReportsService {
     const date = dateRaw ? new Date(dateRaw) : new Date();
 
     if (Number.isNaN(date.getTime())) {
-      throw new BadRequestException('Invalid date format');
+      throw new BadRequestException('Formato de data inválido');
     }
 
     const startOfDay = new Date(date);

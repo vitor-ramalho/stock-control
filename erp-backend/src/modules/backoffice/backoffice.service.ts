@@ -79,7 +79,7 @@ export class BackofficeService {
 
     if (existingUser) {
       throw new ConflictException(
-        'User with this email already exists in this tenant',
+        'Já existe um usuário com este e-mail nesta empresa',
       );
     }
 
@@ -110,7 +110,7 @@ export class BackofficeService {
     });
 
     if (!user) {
-      throw new NotFoundException(`User with ID ${userId} not found`);
+      throw new NotFoundException('Usuário não encontrado');
     }
 
     if (dto.email && dto.email.toLowerCase() !== user.email.toLowerCase()) {
@@ -120,7 +120,7 @@ export class BackofficeService {
 
       if (existingEmail && existingEmail.id !== userId) {
         throw new ConflictException(
-          'User with this email already exists in this tenant',
+          'Já existe um usuário com este e-mail nesta empresa',
         );
       }
     }

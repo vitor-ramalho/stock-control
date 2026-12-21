@@ -78,7 +78,7 @@ export class PosService {
 
     if (!cashRegister) {
       throw new BadRequestException(
-        'Cash register not found or is not open. Please open a cash register first.',
+        'Caixa não encontrado ou fechado. Abra o caixa primeiro.',
       );
     }
 
@@ -111,7 +111,7 @@ export class PosService {
     });
 
     if (!sale) {
-      throw new NotFoundException('Sale not found or already closed');
+      throw new NotFoundException('Venda não encontrada ou já concluída');
     }
 
     // Find product and verify it belongs to tenant
@@ -120,18 +120,18 @@ export class PosService {
     });
 
     if (!product) {
-      throw new NotFoundException('Product not found');
+      throw new NotFoundException('Produto não encontrado');
     }
 
     // Check if product is active
     if (!product.isActive) {
-      throw new BadRequestException(`Product "${product.name}" is not active`);
+      throw new BadRequestException(`O produto "${product.name}" está inativo`);
     }
 
     // Validate sufficient stock
     if (product.quantity < quantity) {
       throw new BadRequestException(
-        `Insufficient stock for "${product.name}". Available: ${product.quantity}, Requested: ${quantity}`,
+        `Estoque insuficiente para "${product.name}". Disponível: ${product.quantity}, solicitado: ${quantity}`,
       );
     }
 
@@ -169,7 +169,7 @@ export class PosService {
     });
 
     if (!itemWithProduct) {
-      throw new NotFoundException('Sale item not found');
+      throw new NotFoundException('Item da venda não encontrado');
     }
 
     return itemWithProduct;
@@ -193,12 +193,12 @@ export class PosService {
     });
 
     if (!sale) {
-      throw new NotFoundException('Sale not found or already closed');
+      throw new NotFoundException('Venda não encontrada ou já concluída');
     }
 
     // Validate sale has items
     if (!sale.items || sale.items.length === 0) {
-      throw new BadRequestException('Cannot close sale without items');
+      throw new BadRequestException('Não é possível concluir uma venda sem itens');
     }
 
     // Update sale status and payment method
@@ -232,7 +232,7 @@ export class PosService {
     });
 
     if (!sale) {
-      throw new NotFoundException('Sale not found');
+      throw new NotFoundException('Venda não encontrada');
     }
 
     return sale;
@@ -337,7 +337,7 @@ export class PosService {
 
       if (!cashRegister) {
         throw new BadRequestException(
-          'No open cash register found. Please open a cash register first.',
+          'Nenhum caixa aberto. Abra o caixa primeiro.',
         );
       }
 
@@ -348,7 +348,7 @@ export class PosService {
         });
 
         if (!customer) {
-          throw new NotFoundException('Customer not found');
+          throw new NotFoundException('Cliente não encontrado');
         }
       }
 
@@ -373,12 +373,12 @@ export class PosService {
         });
 
         if (!product) {
-          throw new NotFoundException('Product not found');
+          throw new NotFoundException('Produto não encontrado');
         }
 
         if (!product.isActive) {
           throw new BadRequestException(
-            `Product "${product.name}" is not active`,
+            `O produto "${product.name}" está inativo`,
           );
         }
 
@@ -393,7 +393,7 @@ export class PosService {
 
         if (!updateResult.affected || updateResult.affected === 0) {
           throw new BadRequestException(
-            `Insufficient stock for "${product.name}". Available: ${product.quantity}, Requested: ${item.quantity}`,
+            `Estoque insuficiente para "${product.name}". Disponível: ${product.quantity}, solicitado: ${item.quantity}`,
           );
         }
 
@@ -422,18 +422,18 @@ export class PosService {
       }
 
       if (discount > runningSubtotal) {
-        throw new BadRequestException('Discount cannot exceed subtotal');
+        throw new BadRequestException('O desconto não pode ser maior que o subtotal');
       }
 
       const calculatedTotal = runningSubtotal - discount + tax;
 
       if (calculatedTotal < 0) {
-        throw new BadRequestException('Calculated total cannot be negative');
+        throw new BadRequestException('O total não pode ser negativo');
       }
 
       if (Math.abs(requestedTotal - calculatedTotal) > 0.01) {
         throw new BadRequestException(
-          'Checkout total does not match server calculation',
+          'O total da venda não confere com o cálculo do servidor',
         );
       }
 
