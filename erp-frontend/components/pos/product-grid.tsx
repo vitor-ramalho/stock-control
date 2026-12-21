@@ -9,6 +9,9 @@ import { Package, AlertTriangle, Plus } from 'lucide-react';
 import { usePOSCartStore } from '@/store/pos-cart';
 import { isLowStock } from '@/lib/stock';
 
+// Columns follow the space actually left beside the 400px cart, so cards stay >= 160px (badges/prices never clip)
+const GRID_CLASS = 'grid grid-cols-[repeat(auto-fill,minmax(min(160px,100%),1fr))] gap-4';
+
 interface ProductGridProps {
   products: Product[];
   isLoading?: boolean;
@@ -20,7 +23,7 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
 
   if (isLoading) {
     return (
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+      <div className={GRID_CLASS}>
         {[...Array(8)].map((_, i) => (
           <Card key={i} className="animate-pulse">
             <CardContent className="p-4">
@@ -47,7 +50,7 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
   }
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+    <div className={GRID_CLASS}>
       {products.map((product) => {
         const price = Number(product.price);
         const stock = Number(product.quantity);

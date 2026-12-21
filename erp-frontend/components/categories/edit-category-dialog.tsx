@@ -32,7 +32,7 @@ export function EditCategoryDialog({ category, open, onOpenChange }: EditCategor
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[500px]">
+      <DialogContent className="sm:max-w-[500px]" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Editar categoria</DialogTitle>
         </DialogHeader>

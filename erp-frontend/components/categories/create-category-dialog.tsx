@@ -25,7 +25,7 @@ export function CreateCategoryDialog() {
           Nova categoria
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[500px]">
+      <DialogContent className="sm:max-w-[500px]" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Nova categoria</DialogTitle>
         </DialogHeader>

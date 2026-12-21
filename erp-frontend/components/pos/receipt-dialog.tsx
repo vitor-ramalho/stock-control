@@ -7,6 +7,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -59,9 +60,7 @@ export function ReceiptDialog({ open, onOpenChange, data, onNewSale }: ReceiptDi
               <CheckCircle className="h-6 w-6 text-green-600" />
             </div>
             <DialogTitle className="text-2xl">Venda concluída!</DialogTitle>
-            <p className="text-sm text-muted-foreground">
-              Recibo #{data.receiptNumber}
-            </p>
+            <DialogDescription>Recibo #{data.receiptNumber}</DialogDescription>
           </div>
         </DialogHeader>
 

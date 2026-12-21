@@ -109,7 +109,7 @@ function ProductsPage() {
           <DialogTrigger asChild>
             <Button><Plus className="mr-2 h-4 w-4" />Adicionar Produto</Button>
           </DialogTrigger>
-          <DialogContent className="max-w-2xl">
+          <DialogContent className="max-w-2xl" aria-describedby={undefined}>
             <DialogHeader>
               <DialogTitle>Criar Produto</DialogTitle>
             </DialogHeader>
@@ -303,7 +303,7 @@ function ProductsPage() {
 
       {/* Edit Dialog - Same form as create */}
       <Dialog open={!!editingProduct} onOpenChange={() => setEditingProduct(null)}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl" aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>Editar Produto</DialogTitle>
           </DialogHeader>

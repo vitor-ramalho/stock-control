@@ -108,6 +108,9 @@ export function TenantDetailsDrawer({
       <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
         {isLoading ? (
           <div className="flex items-center justify-center h-full">
+            {/* Radix requires a title/description even while loading */}
+            <SheetTitle className="sr-only">Detalhes da empresa</SheetTitle>
+            <SheetDescription className="sr-only">Carregando detalhes da empresa</SheetDescription>
             <PageLoading />
           </div>
         ) : (
