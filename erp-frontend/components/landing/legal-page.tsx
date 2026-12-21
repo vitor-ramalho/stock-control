@@ -14,7 +14,7 @@ export function LegalPage({ title, intro, sections }: { title: string; intro: st
         </nav>
       </header>
       <main className="mx-auto max-w-[720px] px-6 pb-24 pt-16">
-        <p className="text-sm text-slate-600">Última atualização: [DATA]</p>
+        <p className="text-sm text-slate-600">Última atualização: dezembro de 2026</p>
         <h1 className="mt-2 text-[40px] font-bold tracking-tight">{title}</h1>
         <p className="mt-4 text-[17px] leading-[1.7] text-slate-700">{intro}</p>
         <nav aria-label="Nesta página" className="my-8 rounded-xl border border-slate-200 px-6 py-5">
