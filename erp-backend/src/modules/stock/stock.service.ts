@@ -27,7 +27,7 @@ export class StockService {
     createStockInDto: CreateStockInDto,
     tenantId: string,
   ): Promise<StockMovement> {
-    const { productId, quantity, origin } = createStockInDto;
+    const { productId, quantity, origin, reason } = createStockInDto;
 
     // Verify product exists and belongs to tenant
     const product = await this.productRepository.findOne({
@@ -47,6 +47,7 @@ export class StockService {
       type: MovementType.IN,
       quantity,
       origin: origin || 'manual',
+      reason: reason || null,
     });
 
     const savedMovement = await this.stockMovementRepository.save(movement);
@@ -66,7 +67,7 @@ export class StockService {
     createStockOutDto: CreateStockOutDto,
     tenantId: string,
   ): Promise<StockMovement> {
-    const { productId, quantity, origin } = createStockOutDto;
+    const { productId, quantity, origin, reason } = createStockOutDto;
 
     // Verify product exists and belongs to tenant
     const product = await this.productRepository.findOne({
@@ -108,6 +109,7 @@ export class StockService {
       type: MovementType.OUT,
       quantity,
       origin: origin || 'manual',
+      reason: reason || null,
     });
 
     return this.stockMovementRepository.save(movement);

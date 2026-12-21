@@ -45,6 +45,9 @@ export class StockMovement {
   @Column({ nullable: true })
   origin: string;
 
+  @Column({ type: 'text', nullable: true })
+  reason: string | null;
+
   @CreateDateColumn()
   createdAt: Date;
 }

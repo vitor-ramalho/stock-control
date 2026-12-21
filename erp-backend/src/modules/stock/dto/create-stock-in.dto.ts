@@ -1,4 +1,11 @@
-import { IsUUID, IsInt, Min, IsOptional, IsString } from 'class-validator';
+import {
+  IsUUID,
+  IsInt,
+  Min,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 
 export class CreateStockInDto {
   @IsUUID()
@@ -11,4 +18,10 @@ export class CreateStockInDto {
   @IsOptional()
   @IsString()
   origin?: string;
+
+  /** Free-text note ("Observação" in the UI). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
 }
