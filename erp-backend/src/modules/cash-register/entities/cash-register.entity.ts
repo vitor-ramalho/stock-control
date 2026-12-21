@@ -66,6 +66,10 @@ export class CashRegister {
   @Column('decimal', { precision: 10, scale: 2, nullable: true })
   finalBalance!: number;
 
+  /** Drawer cash expected at close (opening + cash sales + cash in - cash out). */
+  @Column('decimal', { precision: 10, scale: 2, nullable: true })
+  expectedBalance!: number | null;
+
   @Column({
     type: 'enum',
     enum: CashRegisterStatus,

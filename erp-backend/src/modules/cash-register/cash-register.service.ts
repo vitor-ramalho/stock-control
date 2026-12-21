@@ -15,6 +15,12 @@ import {
   FinancialEntry,
   EntryType,
 } from '../financial-entry/entities/financial-entry.entity';
+import { CashSummary, computeCashSummary } from './cash-summary';
+
+export type CashRegisterWithSummary = CashRegister & { summary: CashSummary };
+export type ClosedCashRegister = CashRegisterWithSummary & {
+  difference: number;
+};
 
 @Injectable()
 export class CashRegisterService {
@@ -68,7 +74,7 @@ export class CashRegisterService {
     closeCashRegisterDto: CloseCashRegisterDto,
     userId: string,
     tenantId: string,
-  ): Promise<CashRegister> {
+  ): Promise<ClosedCashRegister> {
     return this.dataSource.transaction(async (manager) => {
       const cashRegister = await manager.findOne(CashRegister, {
         where: {
@@ -79,9 +85,7 @@ export class CashRegisterService {
       });
 
       if (!cashRegister) {
-        throw new NotFoundException(
-          'Nenhum caixa aberto para este usuário.',
-        );
+        throw new NotFoundException('Nenhum caixa aberto para este usuário.');
       }
 
       const entries = await manager.find(FinancialEntry, {
@@ -91,23 +95,21 @@ export class CashRegisterService {
         },
       });
 
-      const totalIn = entries
-        .filter((e) => e.type === EntryType.IN)
-        .reduce((sum, e) => sum + Number(e.value), 0);
+      const summary = computeCashSummary(cashRegister.initialBalance, entries);
 
-      const totalOut = entries
-        .filter((e) => e.type === EntryType.OUT)
-        .reduce((sum, e) => sum + Number(e.value), 0);
-
-      const calculatedBalance =
-        Number(cashRegister.initialBalance) + totalIn - totalOut;
-
+      // finalBalance = physical cash counted; expectedBalance = drawer cash by the rule
+      cashRegister.expectedBalance = summary.expectedCash;
       cashRegister.finalBalance =
-        closeCashRegisterDto.finalBalance ?? calculatedBalance;
+        closeCashRegisterDto.finalBalance ?? summary.expectedCash;
       cashRegister.closedAt = new Date();
       cashRegister.status = CashRegisterStatus.CLOSED;
 
-      return manager.save(cashRegister);
+      const saved = await manager.save(cashRegister);
+      const difference =
+        Math.round((Number(saved.finalBalance) - summary.expectedCash) * 100) /
+        100;
+
+      return Object.assign(saved, { summary, difference });
     });
   }
 
@@ -117,7 +119,7 @@ export class CashRegisterService {
   async getCurrentRegister(
     userId: string,
     tenantId: string,
-  ): Promise<CashRegister | null> {
+  ): Promise<CashRegisterWithSummary | null> {
     const cashRegister = await this.cashRegisterRepository.findOne({
       where: {
         userId,
@@ -127,7 +129,15 @@ export class CashRegisterService {
       relations: ['user'],
     });
 
-    return cashRegister;
+    if (!cashRegister) return null;
+
+    const entries = await this.financialEntryRepository.find({
+      where: { tenantId, cashRegisterId: cashRegister.id },
+    });
+
+    return Object.assign(cashRegister, {
+      summary: computeCashSummary(cashRegister.initialBalance, entries),
+    });
   }
 
   /**
@@ -242,8 +252,10 @@ export class CashRegisterService {
           .filter((e) => e.type === EntryType.OUT)
           .reduce((sum, e) => sum + Number(e.value), 0);
 
-        const currentBalance =
-          Number(register.initialBalance) + totalIn - totalOut;
+        const currentBalance = computeCashSummary(
+          register.initialBalance,
+          entries,
+        ).expectedCash;
 
         // Totals by category
         const salesTotal = entries

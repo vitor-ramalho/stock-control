@@ -21,6 +21,7 @@ describe('Cash flow e2e (QA regressions)', () => {
   const PASSWORD = 'Passw0rd!x';
 
   const http = () => request(app.getHttpServer());
+  const body = <T>(res: { body: unknown }) => res.body as T;
   const auth = () => ({ Authorization: `Bearer ${token}` });
   const expectNoSecrets = (body: unknown) => {
     const json = JSON.stringify(body);
@@ -69,6 +70,7 @@ describe('Cash flow e2e (QA regressions)', () => {
         'financial_entries',
         'sale_items',
         'sales',
+        'customers',
         'stock_movements',
         'cash_registers',
         'products',
@@ -131,12 +133,79 @@ describe('Cash flow e2e (QA regressions)', () => {
       .expect(201);
     expectNoSecrets(sale.body);
 
-    const close = await http()
+    const customer = body<{ id: string }>(
+      await http()
+        .post('/customers')
+        .set(auth())
+        .send({ name: 'Cliente Demo', document: '52998224725' })
+        .expect(201),
+    );
+    const productId = body<{ id: string }>(product).id;
+
+    const pixSale = body<{ saleId: string; receiptNumber: string }>(
+      await http()
+        .post('/pos/checkout')
+        .set(auth())
+        .send({
+          items: [{ productId, quantity: 1, unitPrice: 24.9 }],
+          paymentMethod: 'pix',
+          customerId: customer.id,
+          total: 24.9,
+        })
+        .expect(201),
+    );
+
+    // the linked customer is returned (id + name only) by list and detail
+    const expectedCustomer = { id: customer.id, name: 'Cliente Demo' };
+    const list = body<{ data: { id: string; customer: unknown }[] }>(
+      await http().get('/sales').set(auth()).expect(200),
+    );
+    const listed = list.data.find((s) => s.id === pixSale.saleId);
+    expect(listed?.customer).toEqual(expectedCustomer);
+    const detail = body<{ customer: unknown }>(
+      await http().get(`/sales/${pixSale.saleId}`).set(auth()).expect(200),
+    );
+    expect(detail.customer).toEqual(expectedCustomer);
+
+    // entries are described in pt-BR with the short sale reference
+    const registerId = body<{ id: string }>(open).id;
+    const entries = body<{ description: string }[]>(
+      await http()
+        .get(`/finance/entries/register/${registerId}`)
+        .set(auth())
+        .expect(200),
+    );
+    expect(entries.map((e) => e.description)).toContain(
+      `Venda #${pixSale.receiptNumber}`,
+    );
+
+    // drawer cash excludes the PIX sale
+    const withSummary = body<{ summary: unknown }>(
+      await http().get('/cash/current').set(auth()).expect(200),
+    );
+    expect(withSummary.summary).toMatchObject({
+      initialBalance: 100,
+      expectedCash: 149.8,
+      salesCount: 2,
+      salesByMethod: { cash: 49.8, pix: 24.9 },
+    });
+
+    const closeRes = await http()
       .post('/cash/close')
       .set(auth())
-      .send({ finalBalance: 149.8 })
+      .send({ finalBalance: 149 })
       .expect(201);
-    expectNoSecrets(close.body);
+    expectNoSecrets(closeRes.body);
+    const close = body<{
+      expectedBalance: string;
+      finalBalance: string;
+      difference: number;
+      summary: { salesByMethod: unknown };
+    }>(closeRes);
+    expect(Number(close.expectedBalance)).toBe(149.8);
+    expect(Number(close.finalBalance)).toBe(149);
+    expect(close.difference).toBe(-0.8);
+    expect(close.summary.salesByMethod).toEqual({ cash: 49.8, pix: 24.9 });
   });
 
   it('user create/update responses never include the hash', async () => {
