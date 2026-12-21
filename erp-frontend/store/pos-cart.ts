@@ -20,12 +20,15 @@ interface POSCartStore {
   incrementQuantity: (productId: string) => void;
   decrementQuantity: (productId: string) => void;
   clearCart: () => void;
-  getCartTotal: () => number;
-  getCartSubtotal: () => number;
-  getItemCount: () => number;
-  hasItem: (productId: string) => boolean;
-  getItem: (productId: string) => POSCartItem | undefined;
 }
+
+// Derived values are plain functions of `items`, not store getters: with the React Compiler a
+// stable getter call is memoized and never recomputes (the "Cart (0)" bug).
+export const cartSubtotal = (items: POSCartItem[]) =>
+  items.reduce((sum, item) => sum + item.subtotal, 0);
+
+export const cartUnitCount = (items: POSCartItem[]) =>
+  items.reduce((sum, item) => sum + item.quantity, 0);
 
 export const usePOSCartStore = create<POSCartStore>()(
   persist(
@@ -124,27 +127,6 @@ export const usePOSCartStore = create<POSCartStore>()(
 
       clearCart: () => {
         set({ items: [] });
-      },
-
-      getCartSubtotal: () => {
-        return get().items.reduce((sum, item) => sum + item.subtotal, 0);
-      },
-
-      getCartTotal: () => {
-        // For now, total = subtotal (can add tax calculation here)
-        return get().getCartSubtotal();
-      },
-
-      getItemCount: () => {
-        return get().items.reduce((sum, item) => sum + item.quantity, 0);
-      },
-
-      hasItem: (productId: string) => {
-        return get().items.some((item) => item.productId === productId);
-      },
-
-      getItem: (productId: string) => {
-        return get().items.find((item) => item.productId === productId);
       },
     }),
     {

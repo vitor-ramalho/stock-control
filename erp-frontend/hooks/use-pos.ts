@@ -39,11 +39,11 @@ export function useCheckout() {
       return response.data as CheckoutResponse;
     },
     onSuccess: () => {
-      toast.success('Sale completed successfully');
+      toast.success('Venda concluída com sucesso');
     },
     onError: (error) => {
       const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Checkout failed');
+      toast.error(err.response?.data?.message || 'Falha ao finalizar a venda');
     },
   });
 }
@@ -56,11 +56,11 @@ export function useQuickSale() {
       return response.data;
     },
     onSuccess: () => {
-      toast.success('Quick sale completed');
+      toast.success('Venda rápida concluída');
     },
     onError: (error) => {
       const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Quick sale failed');
+      toast.error(err.response?.data?.message || 'Falha na venda rápida');
     },
   });
 }

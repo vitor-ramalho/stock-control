@@ -1,6 +1,7 @@
 'use client';
 
-import { usePOSCartStore } from '@/store/pos-cart';
+import { formatCurrency } from '@/lib/currency';
+import { usePOSCartStore, cartSubtotal, cartUnitCount } from '@/store/pos-cart';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
@@ -20,15 +21,11 @@ export function CartPanel({ onCheckout }: CartPanelProps) {
     decrementQuantity,
     updateQuantity,
     clearCart,
-    getCartSubtotal,
-    getCartTotal,
-    getItemCount,
   } = usePOSCartStore();
 
-  const subtotal = getCartSubtotal();
-  const total = getCartTotal();
-  const itemCount = getItemCount();
-  const tax = 0; // Can be calculated based on business rules
+  const subtotal = cartSubtotal(items);
+  const total = subtotal;
+  const itemCount = cartUnitCount(items);
   const isEmpty = items.length === 0;
 
   return (
@@ -37,7 +34,7 @@ export function CartPanel({ onCheckout }: CartPanelProps) {
         <div className="flex items-center justify-between">
           <CardTitle className="flex items-center gap-2">
             <ShoppingCart className="h-5 w-5" />
-            Cart ({itemCount})
+            Carrinho ({itemCount})
           </CardTitle>
           {!isEmpty && (
             <Button
@@ -47,7 +44,7 @@ export function CartPanel({ onCheckout }: CartPanelProps) {
               className="text-destructive hover:text-destructive"
             >
               <Trash2 className="h-4 w-4 mr-2" />
-              Clear
+              Limpar
             </Button>
           )}
         </div>
@@ -58,10 +55,10 @@ export function CartPanel({ onCheckout }: CartPanelProps) {
           <div className="flex-1 flex flex-col items-center justify-center text-center py-12">
             <ShoppingCart className="h-16 w-16 text-muted-foreground mb-4" />
             <p className="text-lg font-medium text-muted-foreground mb-2">
-              Cart is empty
+              Carrinho vazio
             </p>
             <p className="text-sm text-muted-foreground">
-              Add products to start a new sale
+              Adicione produtos para iniciar uma venda
             </p>
           </div>
         ) : (
@@ -91,22 +88,15 @@ export function CartPanel({ onCheckout }: CartPanelProps) {
               <div className="space-y-2">
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">Subtotal</span>
-                  <span className="font-medium">${subtotal.toFixed(2)}</span>
+                  <span className="font-medium">{formatCurrency(subtotal)}</span>
                 </div>
-
-                {tax > 0 && (
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Tax</span>
-                    <span className="font-medium">${tax.toFixed(2)}</span>
-                  </div>
-                )}
 
                 <Separator />
 
                 <div className="flex justify-between">
                   <span className="text-lg font-semibold">Total</span>
                   <span className="text-2xl font-bold text-green-600">
-                    ${total.toFixed(2)}
+                    {formatCurrency(total)}
                   </span>
                 </div>
               </div>
@@ -119,7 +109,7 @@ export function CartPanel({ onCheckout }: CartPanelProps) {
                 disabled={isEmpty}
               >
                 <CreditCard className="h-5 w-5 mr-2" />
-                Checkout
+                Finalizar venda
               </Button>
             </div>
           </>

@@ -1,5 +1,7 @@
 'use client';
 
+import { formatCurrency } from '@/lib/currency';
+import { paymentMethodLabel } from '@/lib/labels';
 import {
   Dialog,
   DialogContent,
@@ -57,9 +59,9 @@ export function ReceiptDialog({ open, onOpenChange, data, onNewSale }: ReceiptDi
             <div className="h-12 w-12 rounded-full bg-green-100 flex items-center justify-center">
               <CheckCircle className="h-6 w-6 text-green-600" />
             </div>
-            <DialogTitle className="text-2xl">Sale Completed!</DialogTitle>
+            <DialogTitle className="text-2xl">Venda concluída!</DialogTitle>
             <p className="text-sm text-muted-foreground">
-              Receipt #{data.receiptNumber}
+              Recibo nº {data.receiptNumber}
             </p>
           </div>
         </DialogHeader>
@@ -69,18 +71,18 @@ export function ReceiptDialog({ open, onOpenChange, data, onNewSale }: ReceiptDi
           {/* Transaction Details */}
           <div className="rounded-lg bg-muted p-4 space-y-2 text-sm">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Date:</span>
+              <span className="text-muted-foreground">Data:</span>
               <span className="font-medium">
-                {format(new Date(data.createdAt), 'MMM dd, yyyy HH:mm')}
+                {format(new Date(data.createdAt), 'dd/MM/yyyy HH:mm')}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Payment:</span>
-              <span className="font-medium capitalize">{data.paymentMethod}</span>
+              <span className="text-muted-foreground">Pagamento:</span>
+              <span className="font-medium">{paymentMethodLabel(data.paymentMethod)}</span>
             </div>
             {data.customerName && (
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Customer:</span>
+                <span className="text-muted-foreground">Cliente:</span>
                 <span className="font-medium">{data.customerName}</span>
               </div>
             )}
@@ -88,7 +90,7 @@ export function ReceiptDialog({ open, onOpenChange, data, onNewSale }: ReceiptDi
 
           {/* Items */}
           <div className="space-y-2">
-            <h4 className="font-semibold text-sm">Items</h4>
+            <h4 className="font-semibold text-sm">Itens</h4>
             <div className="space-y-2">
               {data.items.map((item, index) => (
                 <div key={index} className="flex justify-between text-sm">
@@ -98,7 +100,7 @@ export function ReceiptDialog({ open, onOpenChange, data, onNewSale }: ReceiptDi
                       × {item.quantity}
                     </span>
                   </div>
-                  <span className="font-medium">${item.subtotal.toFixed(2)}</span>
+                  <span className="font-medium">{formatCurrency(item.subtotal)}</span>
                 </div>
               ))}
             </div>
@@ -111,36 +113,36 @@ export function ReceiptDialog({ open, onOpenChange, data, onNewSale }: ReceiptDi
             {data.subtotal !== undefined && (
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Subtotal</span>
-                <span className="font-medium">${data.subtotal.toFixed(2)}</span>
+                <span className="font-medium">{formatCurrency(data.subtotal)}</span>
               </div>
             )}
 
             {data.discount !== undefined && data.discount > 0 && (
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Discount</span>
-                <span className="font-medium text-red-600">- ${data.discount.toFixed(2)}</span>
+                <span className="text-muted-foreground">Desconto</span>
+                <span className="font-medium text-red-600">- {formatCurrency(data.discount)}</span>
               </div>
             )}
 
             {data.tax !== undefined && data.tax > 0 && (
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Tax</span>
-                <span className="font-medium">+ ${data.tax.toFixed(2)}</span>
+                <span className="text-muted-foreground">Acréscimo</span>
+                <span className="font-medium">+ {formatCurrency(data.tax)}</span>
               </div>
             )}
 
             <div className="flex justify-between">
               <span className="font-semibold text-lg">Total</span>
               <span className="font-bold text-2xl text-green-600">
-                ${data.total.toFixed(2)}
+                {formatCurrency(data.total)}
               </span>
             </div>
 
             {data.change !== undefined && data.change > 0 && (
               <div className="flex justify-between text-sm bg-green-50 rounded-lg p-3">
-                <span className="font-medium text-green-900">Change:</span>
+                <span className="font-medium text-green-900">Troco:</span>
                 <span className="font-bold text-green-600">
-                  ${data.change.toFixed(2)}
+                  {formatCurrency(data.change)}
                 </span>
               </div>
             )}
@@ -156,18 +158,18 @@ export function ReceiptDialog({ open, onOpenChange, data, onNewSale }: ReceiptDi
               onClick={handlePrint}
             >
               <Printer className="h-4 w-4 mr-2" />
-              Print Receipt
+              Imprimir recibo
             </Button>
             <Button
               className="flex-1"
               onClick={handleNewSale}
             >
-              New Sale
+              Nova venda
             </Button>
           </div>
 
           <p className="text-center text-xs text-muted-foreground pt-2">
-            Thank you for your purchase!
+            Obrigado pela preferência!
           </p>
         </div>
       </DialogContent>

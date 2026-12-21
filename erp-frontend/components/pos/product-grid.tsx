@@ -1,11 +1,13 @@
 'use client';
 
+import { formatCurrency } from '@/lib/currency';
 import { Product } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { Package, AlertTriangle, Plus } from 'lucide-react';
 import { usePOSCartStore } from '@/store/pos-cart';
+import { isLowStock } from '@/lib/stock';
 
 interface ProductGridProps {
   products: Product[];
@@ -14,7 +16,7 @@ interface ProductGridProps {
 
 export function ProductGrid({ products, isLoading }: ProductGridProps) {
   const addItem = usePOSCartStore((state) => state.addItem);
-  const hasItem = usePOSCartStore((state) => state.hasItem);
+  const cartItems = usePOSCartStore((state) => state.items);
 
   if (isLoading) {
     return (
@@ -36,9 +38,9 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center">
         <Package className="h-16 w-16 text-muted-foreground mb-4" />
-        <p className="text-lg font-medium text-muted-foreground mb-2">No products found</p>
+        <p className="text-lg font-medium text-muted-foreground mb-2">Nenhum produto encontrado</p>
         <p className="text-sm text-muted-foreground">
-          Try adjusting your search or add new products to inventory
+          Ajuste a busca ou cadastre produtos
         </p>
       </div>
     );
@@ -49,9 +51,9 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
       {products.map((product) => {
         const price = Number(product.price);
         const stock = Number(product.quantity);
-        const isLowStock = stock <= 10 && stock > 0;
+        const lowStock = isLowStock(stock);
         const isOutOfStock = stock <= 0;
-        const inCart = hasItem(product.id);
+        const inCart = cartItems.some((item) => item.productId === product.id);
 
         return (
           <Card
@@ -70,12 +72,12 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
                 <div className="absolute top-2 right-2">
                   {isOutOfStock ? (
                     <Badge variant="destructive" className="text-xs">
-                      Out
+                      Esgotado
                     </Badge>
-                  ) : isLowStock ? (
+                  ) : lowStock ? (
                     <Badge variant="secondary" className="text-xs bg-yellow-500 text-white">
                       <AlertTriangle className="h-3 w-3 mr-1" />
-                      Low
+                      Baixo
                     </Badge>
                   ) : (
                     <Badge variant="secondary" className="text-xs">
@@ -89,7 +91,7 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
                   <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                     <Button size="sm" variant="secondary">
                       <Plus className="h-4 w-4 mr-2" />
-                      Add to Cart
+                      Adicionar
                     </Button>
                   </div>
                 )}
@@ -103,11 +105,11 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
                 <p className="text-xs text-muted-foreground">{product.sku}</p>
                 <div className="flex items-center justify-between pt-1">
                   <span className="text-lg font-bold text-green-600">
-                    ${price.toFixed(2)}
+                    {formatCurrency(price)}
                   </span>
                   {inCart && (
                     <Badge variant="default" className="text-xs">
-                      In Cart
+                      No carrinho
                     </Badge>
                   )}
                 </div>

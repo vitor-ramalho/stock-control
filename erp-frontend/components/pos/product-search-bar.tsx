@@ -34,7 +34,7 @@ export function ProductSearchBar({ value, onChange, placeholder }: ProductSearch
       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
       <Input
         type="text"
-        placeholder={placeholder || 'Search products by name, SKU, or scan barcode...'}
+        placeholder={placeholder || 'Buscar por nome, SKU ou código de barras...'}
         value={localValue}
         onChange={(e) => setLocalValue(e.target.value)}
         onKeyDown={handleKeyDown}

@@ -100,7 +100,7 @@ function POSPage() {
           <h1 className="text-3xl font-bold tracking-tight">Ponto de Venda (PDV)</h1>
         </div>
         <p className="text-muted-foreground mt-1">
-          Sistema de checkout rápido e fácil • Caixa #{cashRegister.id.substring(0, 8)}
+          Caixa aberto{cashRegister.user?.name ? ` • Operador: ${cashRegister.user.name}` : ''}
         </p>
       </div>
 

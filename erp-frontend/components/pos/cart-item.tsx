@@ -1,5 +1,6 @@
 'use client';
 
+import { formatCurrency } from '@/lib/currency';
 import { POSCartItem } from '@/store/pos-cart';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,7 +37,7 @@ export function CartItemComponent({
         <h4 className="font-medium text-sm line-clamp-1">{item.name}</h4>
         <p className="text-xs text-muted-foreground">{item.sku}</p>
         <p className="text-sm font-semibold text-green-600 mt-1">
-          ${item.price.toFixed(2)} × {item.quantity}
+          {formatCurrency(item.price)} × {item.quantity}
         </p>
       </div>
 
@@ -75,7 +76,7 @@ export function CartItemComponent({
       {/* Subtotal & Remove */}
       <div className="flex flex-col items-end gap-1">
         <span className="font-bold text-sm">
-          ${item.subtotal.toFixed(2)}
+          {formatCurrency(item.subtotal)}
         </span>
         <Button
           size="icon"

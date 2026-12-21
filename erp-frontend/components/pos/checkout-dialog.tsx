@@ -1,5 +1,6 @@
 'use client';
 
+import { formatCurrency } from '@/lib/currency';
 import { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -26,7 +27,8 @@ import {
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { useCheckout, CheckoutPayload, CheckoutResponse } from '@/hooks/use-pos';
 import { useSearchCustomers } from '@/hooks/use-customers';
-import { usePOSCartStore } from '@/store/pos-cart';
+import { usePOSCartStore, cartSubtotal, cartUnitCount } from '@/store/pos-cart';
+import { CurrencyInput } from '@/components/ui/currency-input';
 import { CreditCard, Banknote, Smartphone } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 
@@ -48,10 +50,11 @@ interface CheckoutDialogProps {
 }
 
 export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialogProps) {
-  const { items, getCartTotal } = usePOSCartStore();
+  const items = usePOSCartStore((state) => state.items);
   const checkoutMutation = useCheckout();
   const [change, setChange] = useState(0);
   const [customerSearch, setCustomerSearch] = useState('');
+  const [linkedCustomerName, setLinkedCustomerName] = useState('');
   const { data: customerResults = [] } = useSearchCustomers(customerSearch);
 
   const form = useForm<CheckoutFormData>({
@@ -70,7 +73,7 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
   const amountReceived = form.watch('amountReceived');
   const discount = form.watch('discount') || 0;
   const tax = form.watch('tax') || 0;
-  const subtotal = getCartTotal();
+  const subtotal = cartSubtotal(items);
   const total = Math.max(0, subtotal - discount + tax);
 
   // Calculate change for cash payments
@@ -87,7 +90,7 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
     // Validate amount received for cash payments
     if (data.paymentMethod === 'cash' && (!data.amountReceived || data.amountReceived < total)) {
       form.setError('amountReceived', {
-        message: 'Amount received must be at least the total amount',
+        message: 'O valor recebido deve ser maior ou igual ao total',
       });
       return;
     }
@@ -111,6 +114,8 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
       const result = await checkoutMutation.mutateAsync(payload);
       onSuccess(result);
       form.reset();
+      setCustomerSearch('');
+      setLinkedCustomerName('');
       onOpenChange(false);
     } catch {
       // Error is handled by mutation
@@ -119,55 +124,56 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[500px]">
+      <DialogContent className="sm:max-w-[500px] max-h-[90vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle>Complete Checkout</DialogTitle>
+          <DialogTitle>Finalizar venda</DialogTitle>
           <DialogDescription>
-            Select payment method and complete the sale
+            Escolha a forma de pagamento e conclua a venda
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        {/* Scrolls on short screens; the action buttons below stay visible */}
+        <div className="space-y-4 overflow-y-auto min-h-0 flex-1 -mx-6 px-6">
           {/* Order Summary */}
           <div className="rounded-lg bg-muted p-4 space-y-2">
             <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">Items:</span>
-              <span className="font-medium">{items.length}</span>
+              <span className="text-muted-foreground">Itens:</span>
+              <span className="font-medium">{cartUnitCount(items)}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Subtotal:</span>
-              <span className="font-medium">${subtotal.toFixed(2)}</span>
+              <span className="font-medium">{formatCurrency(subtotal)}</span>
             </div>
             {discount > 0 && (
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Discount:</span>
-                <span className="font-medium text-red-600">- ${discount.toFixed(2)}</span>
+                <span className="text-muted-foreground">Desconto:</span>
+                <span className="font-medium text-red-600">- {formatCurrency(discount)}</span>
               </div>
             )}
             {tax > 0 && (
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Tax:</span>
-                <span className="font-medium">+ ${tax.toFixed(2)}</span>
+                <span className="text-muted-foreground">Acréscimo:</span>
+                <span className="font-medium">+ {formatCurrency(tax)}</span>
               </div>
             )}
             <Separator />
             <div className="flex justify-between">
               <span className="font-semibold">Total:</span>
               <span className="font-bold text-xl text-green-600">
-                ${total.toFixed(2)}
+                {formatCurrency(total)}
               </span>
             </div>
           </div>
 
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
+            <form id="checkout-form" onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
               {/* Payment Method */}
               <FormField
                 control={form.control}
                 name="paymentMethod"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Payment Method</FormLabel>
+                    <FormLabel>Forma de pagamento</FormLabel>
                     <FormControl>
                       <RadioGroup
                         onValueChange={field.onChange}
@@ -185,7 +191,7 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
                             className="flex flex-col items-center justify-center gap-2 rounded-md border-2 border-muted bg-popover p-4 hover:bg-accent hover:text-accent-foreground peer-data-[state=checked]:border-primary [&:has([data-state=checked])]:border-primary cursor-pointer"
                           >
                             <Banknote className="h-6 w-6" />
-                            <span className="text-sm font-medium">Cash</span>
+                            <span className="text-sm font-medium">Dinheiro</span>
                           </Label>
                         </div>
 
@@ -242,16 +248,9 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
                   name="discount"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Discount</FormLabel>
+                      <FormLabel>Desconto</FormLabel>
                       <FormControl>
-                        <Input
-                          type="number"
-                          min={0}
-                          max={subtotal}
-                          step="0.01"
-                          {...field}
-                          onChange={(e) => field.onChange(parseFloat(e.target.value) || 0)}
-                        />
+                        <CurrencyInput value={field.value} onValueChange={field.onChange} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -263,15 +262,9 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
                   name="tax"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Tax</FormLabel>
+                      <FormLabel>Acréscimo</FormLabel>
                       <FormControl>
-                        <Input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          {...field}
-                          onChange={(e) => field.onChange(parseFloat(e.target.value) || 0)}
-                        />
+                        <CurrencyInput value={field.value} onValueChange={field.onChange} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -286,27 +279,12 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
                   name="amountReceived"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Amount Received</FormLabel>
+                      <FormLabel>Valor recebido</FormLabel>
                       <FormControl>
-                        <div className="relative">
-                          <span className="absolute left-3 top-2.5 text-muted-foreground">
-                            $
-                          </span>
-                          <Input
-                            type="number"
-                            step="0.01"
-                            min={total}
-                            placeholder="0.00"
-                            className="pl-7"
-                            {...field}
-                            onChange={(e) =>
-                              field.onChange(parseFloat(e.target.value) || 0)
-                            }
-                          />
-                        </div>
+                        <CurrencyInput value={field.value} onValueChange={field.onChange} />
                       </FormControl>
                       <FormDescription>
-                        Enter the amount of cash received from customer
+                        Valor em dinheiro entregue pelo cliente
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
@@ -319,10 +297,10 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
                 <div className="rounded-lg bg-green-50 border border-green-200 p-4">
                   <div className="flex justify-between items-center">
                     <span className="text-sm font-medium text-green-900">
-                      Change to Return:
+                      Troco:
                     </span>
                     <span className="text-2xl font-bold text-green-600">
-                      ${change.toFixed(2)}
+                      {formatCurrency(change)}
                     </span>
                   </div>
                 </div>
@@ -334,9 +312,9 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
                 name="customerName"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Customer Name (Optional)</FormLabel>
+                    <FormLabel>Nome do cliente (opcional)</FormLabel>
                     <FormControl>
-                      <Input placeholder="Walk-in customer" {...field} />
+                      <Input placeholder="Consumidor final" {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -349,11 +327,11 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
                 name="customerId"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Customer Link (Optional)</FormLabel>
+                    <FormLabel>Vincular cliente cadastrado (opcional)</FormLabel>
                     <FormControl>
                       <div className="space-y-2">
                         <Input
-                          placeholder="Search by name, email, phone or document"
+                          placeholder="Buscar por nome, e-mail, telefone ou documento"
                           value={customerSearch}
                           onChange={(e) => setCustomerSearch(e.target.value)}
                         />
@@ -362,7 +340,7 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
                           <div className="max-h-36 overflow-y-auto rounded-md border p-2 space-y-1">
                             {customerResults.length === 0 ? (
                               <p className="text-sm text-muted-foreground px-2 py-1">
-                                No active customers found
+                                Nenhum cliente ativo encontrado
                               </p>
                             ) : (
                               customerResults.map((customer) => (
@@ -373,12 +351,13 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
                                   onClick={() => {
                                     field.onChange(customer.id);
                                     form.setValue('customerName', customer.name);
+                                    setLinkedCustomerName(customer.name);
                                     setCustomerSearch(customer.name);
                                   }}
                                 >
                                   <div className="font-medium">{customer.name}</div>
                                   <div className="text-xs text-muted-foreground">
-                                    {customer.email || customer.phone || customer.document || 'No extra info'}
+                                    {customer.email || customer.phone || customer.document || 'Sem dados adicionais'}
                                   </div>
                                 </button>
                               ))
@@ -388,7 +367,7 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
 
                         {field.value && (
                           <p className="text-xs text-muted-foreground">
-                            Selected customer ID: {field.value}
+                            Cliente vinculado: {linkedCustomerName}
                           </p>
                         )}
                       </div>
@@ -397,28 +376,28 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
                   </FormItem>
                 )}
               />
-
-              {/* Action Buttons */}
-              <div className="flex gap-2 pt-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="flex-1"
-                  onClick={() => onOpenChange(false)}
-                  disabled={checkoutMutation.isPending}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  className="flex-1"
-                  disabled={checkoutMutation.isPending}
-                >
-                  {checkoutMutation.isPending ? 'Processing...' : 'Complete Sale'}
-                </Button>
-              </div>
             </form>
           </Form>
+        </div>
+        {/* Action Buttons (outside the scroll area) */}
+        <div className="flex gap-2 pt-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="flex-1"
+            onClick={() => onOpenChange(false)}
+            disabled={checkoutMutation.isPending}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            form="checkout-form"
+            className="flex-1"
+            disabled={checkoutMutation.isPending}
+          >
+            {checkoutMutation.isPending ? 'Processando...' : 'Concluir venda'}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

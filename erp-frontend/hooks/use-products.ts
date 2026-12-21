@@ -20,7 +20,7 @@ export function useSearchProducts(query: string) {
       const response = await api.get('/products/search', { params: { q: query } });
       return response.data;
     },
-    enabled: query.length > 0,
+    // empty query lists every product (the API returns all on an empty q)
   });
 }
 
@@ -33,11 +33,11 @@ export function useCreateProduct() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] });
-      toast.success('Product created successfully');
+      toast.success('Produto criado com sucesso');
     },
     onError: (error) => {
       const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Failed to create product');
+      toast.error(err.response?.data?.message || 'Falha ao criar produto');
     },
   });
 }
@@ -51,11 +51,11 @@ export function useUpdateProduct() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] });
-      toast.success('Product updated successfully');
+      toast.success('Produto atualizado com sucesso');
     },
     onError: (error) => {
       const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Failed to update product');
+      toast.error(err.response?.data?.message || 'Falha ao atualizar produto');
     },
   });
 }
@@ -68,11 +68,11 @@ export function useDeleteProduct() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] });
-      toast.success('Product deleted successfully');
+      toast.success('Produto excluído com sucesso');
     },
     onError: (error) => {
       const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Failed to delete product');
+      toast.error(err.response?.data?.message || 'Falha ao excluir produto');
     },
   });
 }
