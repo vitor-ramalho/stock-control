@@ -37,8 +37,8 @@ export function useStockIn() {
       const response = await api.post('/stock/in', {
         productId: data.productId,
         quantity: data.quantity,
-        origin: data.origin || 'Manual Entry',
-        reason: data.reason,
+        origin: data.origin || 'Ajuste manual',
+        reason: data.reason || undefined,
       });
       return response.data;
     },
@@ -69,13 +69,13 @@ export function useStockIn() {
         queryClient.setQueryData(['products', 'stock'], context.previousProducts);
       }
       const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Failed to add stock');
+      toast.error(err.response?.data?.message || 'Falha ao registrar entrada');
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['products', 'stock'] });
       queryClient.invalidateQueries({ queryKey: ['products'] });
       queryClient.invalidateQueries({ queryKey: ['stock', 'movements', variables.productId] });
-      toast.success('Stock added successfully');
+      toast.success('Entrada registrada com sucesso');
     },
   });
 }
@@ -89,8 +89,8 @@ export function useStockOut() {
       const response = await api.post('/stock/out', {
         productId: data.productId,
         quantity: data.quantity,
-        origin: data.origin || 'Manual Entry',
-        reason: data.reason,
+        origin: data.origin || 'Ajuste manual',
+        reason: data.reason || undefined,
       });
       return response.data;
     },
@@ -117,13 +117,13 @@ export function useStockOut() {
         queryClient.setQueryData(['products', 'stock'], context.previousProducts);
       }
       const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Failed to remove stock');
+      toast.error(err.response?.data?.message || 'Falha ao registrar saída');
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['products', 'stock'] });
       queryClient.invalidateQueries({ queryKey: ['products'] });
       queryClient.invalidateQueries({ queryKey: ['stock', 'movements', variables.productId] });
-      toast.success('Stock removed successfully');
+      toast.success('Saída registrada com sucesso');
     },
   });
 }

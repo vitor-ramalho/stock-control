@@ -11,11 +11,12 @@ import { useStockIn, useStockOut } from '@/hooks/use-stock';
 import { Product } from '@/types';
 import { Plus, Minus, AlertCircle } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { isLowStock } from '@/lib/stock';
 
 const stockMovementSchema = z.object({
-  quantity: z.number().min(1, 'Quantity must be at least 1'),
+  quantity: z.number().min(1, 'A quantidade deve ser pelo menos 1'),
   origin: z.string().optional(),
-  reason: z.string().max(500, 'Reason too long').optional(),
+  reason: z.string().max(500, 'Observação muito longa').optional(),
 });
 
 type StockMovementFormData = z.infer<typeof stockMovementSchema>;
@@ -47,7 +48,7 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
     // Validate stock out doesn't exceed current stock
     if (type === 'out' && data.quantity > product.quantity) {
       form.setError('quantity', {
-        message: `Cannot remove more than ${product.quantity} units`,
+        message: `Não é possível remover mais de ${product.quantity} un.`,
       });
       return;
     }
@@ -55,27 +56,32 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
     const payload = {
       productId: product.id,
       quantity: data.quantity,
-      origin: data.origin || 'Manual Entry',
+      origin: data.origin || 'Ajuste manual',
       reason: data.reason,
     };
 
     await mutation.mutateAsync(payload);
-    form.reset();
-    onOpenChange(false);
+    handleOpenChange(false);
+  };
+
+  // Reset on every close so reopening never shows the previous product's values.
+  const handleOpenChange = (next: boolean) => {
+    if (!next) form.reset();
+    onOpenChange(next);
   };
 
   if (!product) return null;
 
   const isStockIn = type === 'in';
   const icon = isStockIn ? <Plus className="h-5 w-5" /> : <Minus className="h-5 w-5" />;
-  const title = isStockIn ? 'Add Stock' : 'Remove Stock';
+  const title = isStockIn ? 'Entrada de estoque' : 'Saída de estoque';
   const description = isStockIn
-    ? 'Increase inventory for this product'
-    : 'Decrease inventory for this product';
-  const submitLabel = isStockIn ? 'Add Stock' : 'Remove Stock';
+    ? 'Adicionar unidades ao estoque deste produto'
+    : 'Retirar unidades do estoque deste produto';
+  const submitLabel = isStockIn ? 'Registrar entrada' : 'Registrar saída';
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
           <div className="flex items-center gap-2">
@@ -89,7 +95,7 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
           {/* Product Info */}
           <div className="rounded-lg bg-muted p-4 space-y-2">
             <div className="flex justify-between">
-              <span className="text-sm font-medium">Product:</span>
+              <span className="text-sm font-medium">Produto:</span>
               <span className="text-sm">{product.name}</span>
             </div>
             <div className="flex justify-between">
@@ -97,8 +103,8 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
               <span className="text-sm font-mono">{product.sku}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-sm font-medium">Current Stock:</span>
-              <span className="text-sm font-bold">{product.quantity} units</span>
+              <span className="text-sm font-medium">Estoque atual:</span>
+              <span className="text-sm font-bold">{product.quantity} un.</span>
             </div>
           </div>
 
@@ -107,16 +113,16 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
             <Alert>
               <AlertCircle className="h-4 w-4" />
               <AlertDescription>
-                This product is currently out of stock. You cannot remove stock.
+                Este produto está sem estoque. Não é possível registrar saída.
               </AlertDescription>
             </Alert>
           )}
 
-          {type === 'out' && product.quantity > 0 && product.quantity <= 10 && (
+          {type === 'out' && isLowStock(product.quantity) && (
             <Alert>
               <AlertCircle className="h-4 w-4" />
               <AlertDescription>
-                Warning: This product has low stock ({product.quantity} units remaining).
+                Atenção: estoque baixo ({product.quantity} un. restantes).
               </AlertDescription>
             </Alert>
           )}
@@ -129,20 +135,20 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
                 name="quantity"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Quantity</FormLabel>
+                    <FormLabel>Quantidade</FormLabel>
                     <FormControl>
                       <Input
                         type="number"
                         min="1"
                         max={type === 'out' ? product.quantity : undefined}
-                        placeholder="Enter quantity"
+                        placeholder="Informe a quantidade"
                         {...field}
                         onChange={(e) => field.onChange(parseInt(e.target.value) || 0)}
                         disabled={mutation.isPending}
                       />
                     </FormControl>
                     <FormDescription>
-                      {type === 'out' && `Maximum: ${product.quantity} units`}
+                      {type === 'out' && `Máximo: ${product.quantity} un.`}
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
@@ -154,10 +160,10 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
                 name="origin"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Origin (Optional)</FormLabel>
+                    <FormLabel>Origem (opcional)</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder={type === 'in' ? 'e.g., Supplier, Warehouse' : 'e.g., Sale, Damage'}
+                        placeholder={type === 'in' ? 'Ex.: Fornecedor, Depósito' : 'Ex.: Avaria, Uso interno'}
                         {...field}
                         disabled={mutation.isPending}
                       />
@@ -172,10 +178,10 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
                 name="reason"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Note (Optional)</FormLabel>
+                    <FormLabel>Observação (opcional)</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Additional notes about this movement"
+                        placeholder="Detalhes sobre esta movimentação"
                         {...field}
                         disabled={mutation.isPending}
                       />
@@ -190,17 +196,17 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
                   type="button"
                   variant="outline"
                   className="flex-1"
-                  onClick={() => onOpenChange(false)}
+                  onClick={() => handleOpenChange(false)}
                   disabled={mutation.isPending}
                 >
-                  Cancel
+                  Cancelar
                 </Button>
                 <Button
                   type="submit"
                   className="flex-1"
                   disabled={mutation.isPending || (type === 'out' && product.quantity === 0)}
                 >
-                  {mutation.isPending ? 'Processing...' : submitLabel}
+                  {mutation.isPending ? 'Processando...' : submitLabel}
                 </Button>
               </div>
             </form>

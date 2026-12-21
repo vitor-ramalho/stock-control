@@ -1,5 +1,6 @@
 'use client';
 
+import { formatCurrency } from '@/lib/currency';
 import { useState } from 'react';
 import { useProductsWithStock } from '@/hooks/use-stock';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,6 +12,7 @@ import { Product } from '@/types';
 import { Archive, TrendingDown, AlertTriangle } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { withAuth } from '@/components/auth/with-auth';
+import { isLowStock } from '@/lib/stock';
 
 function StockPage() {
   const { data: products, isLoading, error } = useProductsWithStock();
@@ -49,7 +51,7 @@ function StockPage() {
 
   // Calculate stats
   const totalProducts = products?.length || 0;
-  const lowStockProducts = products?.filter((p) => p.quantity <= 10 && p.quantity > 0).length || 0;
+  const lowStockProducts = products?.filter((p) => isLowStock(p.quantity)).length || 0;
   const outOfStockProducts = products?.filter((p) => p.quantity === 0).length || 0;
   const totalStockValue = products?.reduce(
     (sum, p) => sum + p.quantity * Number(p.cost || 0),
@@ -97,8 +99,8 @@ function StockPage() {
         </Card>
         <Card>
           <CardHeader className="pb-3">
-            <CardDescription>Valor Total em Estoque</CardDescription>
-            <CardTitle className="text-3xl">R$ {totalStockValue.toFixed(2)}</CardTitle>
+            <CardDescription>Valor em estoque (custo)</CardDescription>
+            <CardTitle className="text-3xl">{formatCurrency(totalStockValue)}</CardTitle>
           </CardHeader>
         </Card>
       </div>

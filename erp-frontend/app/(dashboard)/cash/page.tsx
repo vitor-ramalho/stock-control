@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useCurrentCashRegister, useCashRegisterMovements } from '@/hooks/use-cash-register';
+import { useCurrentCashRegister, useCashRegisterMovements, computeCashBalance } from '@/hooks/use-cash-register';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PageLoading } from '@/components/ui/loading-spinner';
@@ -31,13 +31,7 @@ function CashRegisterPage() {
   }
 
   // Calculate current balance from movements
-  const currentBalance = cashRegister
-    ? Number(cashRegister.initialBalance) +
-      movements.reduce((sum, m) => {
-        const value = Number(m.value);
-        return sum + (m.type === 'in' ? value : -value);
-      }, 0)
-    : 0;
+  const currentBalance = cashRegister ? computeCashBalance(cashRegister, movements) : 0;
 
   // No active session - show open button
   if (!cashRegister) {

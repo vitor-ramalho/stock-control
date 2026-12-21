@@ -25,6 +25,17 @@ export function useCurrentCashRegister() {
   });
 }
 
+/** Current balance = opening amount + entries in - entries out. Used by Caixa and Painel. */
+export function computeCashBalance(
+  register: Pick<CashRegister, 'initialBalance'>,
+  movements: Pick<FinancialEntry, 'type' | 'value'>[],
+): number {
+  return movements.reduce(
+    (sum, m) => sum + (m.type === 'in' ? Number(m.value) : -Number(m.value)),
+    Number(register.initialBalance),
+  );
+}
+
 // Get cash register entries/movements
 export function useCashRegisterMovements(cashRegisterId?: string) {
   return useQuery<FinancialEntry[]>({

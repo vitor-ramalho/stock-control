@@ -1,5 +1,6 @@
 'use client';
 
+import { formatCurrency } from '@/lib/currency';
 import { useQuery } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,16 +10,20 @@ import { DollarSign, Package, ShoppingCart } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { useCurrentCashRegister, useCashRegisterMovements, computeCashBalance } from '@/hooks/use-cash-register';
+import { isLowStock } from '@/lib/stock';
 
 export default function DashboardPage() {
+  // Same source and formula as the Caixa page, so both show the same balance.
+  const { data: cashRegister } = useCurrentCashRegister();
+  const { data: cashMovements = [] } = useCashRegisterMovements(cashRegister?.id);
   const { data: stats, isLoading, error } = useQuery({
     queryKey: ['dashboard'],
     queryFn: async () => {
       const today = new Date().toISOString().split('T')[0];
 
-      const [salesResult, cashResult, productsResult] = await Promise.allSettled([
+      const [salesResult, productsResult] = await Promise.allSettled([
         api.get('/sales', { params: { page: 1, limit: 100, startDate: today, endDate: today } }),
-        api.get('/cash/current'),
         api.get('/products'),
       ]);
 
@@ -43,8 +48,7 @@ export default function DashboardPage() {
       );
 
       const lowStockProducts = (Array.isArray(productsData) ? productsData : []).filter(
-        (product: { quantity?: number; isActive?: boolean }) =>
-          (product.quantity || 0) <= 5 && product.isActive,
+        (product: { quantity?: number }) => isLowStock(Number(product.quantity || 0)),
       );
 
       return {
@@ -52,8 +56,6 @@ export default function DashboardPage() {
           count: typeof salesData?.total === 'number' ? salesData.total : todaySalesList.length,
           total: todaySalesTotal,
         },
-        openCashRegister:
-          cashResult.status === 'fulfilled' ? cashResult.value.data : null,
         lowStockProducts,
       };
     },
@@ -66,7 +68,7 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Painel</h1>
-        <p className="text-muted-foreground">Visão geral do seu sistema ERP</p>
+        <p className="text-muted-foreground">Visão geral do seu negócio</p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
@@ -78,7 +80,7 @@ export default function DashboardPage() {
           <CardContent>
             <div className="text-2xl font-bold">{stats?.todaySales?.count || 0}</div>
             <p className="text-xs text-muted-foreground">
-              R$ {stats?.todaySales?.total?.toFixed(2) || '0,00'} em receita
+              {formatCurrency(stats?.todaySales?.total ?? 0)} em receita
             </p>
           </CardContent>
         </Card>
@@ -89,16 +91,16 @@ export default function DashboardPage() {
             <DollarSign className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            {stats?.openCashRegister ? (
+            {cashRegister ? (
               <>
                 <div className="text-2xl font-bold">
-                  R$ {Number(stats.openCashRegister.balance || 0).toFixed(2)}
+                  {formatCurrency(computeCashBalance(cashRegister, cashMovements))}
                 </div>
                 <Badge variant="outline" className="text-green-600">Aberto</Badge>
               </>
             ) : (
               <>
-                <div className="text-2xl font-bold">R$ 0,00</div>
+                <div className="text-2xl font-bold">{formatCurrency(0)}</div>
                 <Badge variant="secondary">Fechado</Badge>
               </>
             )}
