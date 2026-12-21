@@ -69,30 +69,31 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
               <div className="aspect-square bg-gradient-to-br from-neutral-100 to-neutral-200 rounded-lg mb-3 flex items-center justify-center relative overflow-hidden">
                 <Package className="h-12 w-12 text-neutral-400" />
 
-                {inCart && (
-                  <div className="absolute top-2 left-2">
+                {/* One wrapping row so the cart and stock badges never overlap on narrow cards */}
+                <div className="absolute inset-x-2 top-2 flex flex-wrap items-start justify-between gap-1">
+                  {inCart && (
                     <Badge variant="default" className="text-xs">
                       No carrinho: {cartQuantity}
                     </Badge>
-                  </div>
-                )}
-
-                {/* Stock Badge */}
-                <div className="absolute top-2 right-2">
-                  {isOutOfStock ? (
-                    <Badge variant="destructive" className="text-xs">
-                      Esgotado
-                    </Badge>
-                  ) : lowStock ? (
-                    <Badge variant="secondary" className="text-xs bg-yellow-500 text-white">
-                      <AlertTriangle className="h-3 w-3 mr-1" />
-                      Baixo
-                    </Badge>
-                  ) : (
-                    <Badge variant="secondary" className="text-xs">
-                      {stock}
-                    </Badge>
                   )}
+
+                  {/* Stock Badge */}
+                  <div className="ml-auto">
+                    {isOutOfStock ? (
+                      <Badge variant="destructive" className="text-xs">
+                        Esgotado
+                      </Badge>
+                    ) : lowStock ? (
+                      <Badge variant="secondary" className="text-xs bg-yellow-500 text-white">
+                        <AlertTriangle className="h-3 w-3 mr-1" />
+                        Baixo
+                      </Badge>
+                    ) : (
+                      <Badge variant="secondary" className="text-xs">
+                        {stock}
+                      </Badge>
+                    )}
+                  </div>
                 </div>
 
                 {/* Add Button Overlay */}
