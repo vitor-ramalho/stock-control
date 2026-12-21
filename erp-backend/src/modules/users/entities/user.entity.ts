@@ -7,6 +7,7 @@ import {
   ManyToOne,
   JoinColumn,
 } from 'typeorm';
+import { Exclude } from 'class-transformer';
 import { Tenant } from '../../tenant/entities/tenant.entity';
 
 export enum UserRole {
@@ -32,6 +33,8 @@ export class User {
   @Column()
   email: string;
 
+  // Never serialized (ClassSerializerInterceptor in AppModule); auth reads it in-process.
+  @Exclude({ toPlainOnly: true })
   @Column()
   password: string;
 
@@ -48,6 +51,7 @@ export class User {
   @Column({ default: true })
   isActive: boolean;
 
+  @Exclude({ toPlainOnly: true })
   @Column({ type: 'int', default: 0 })
   tokenVersion: number;
 
