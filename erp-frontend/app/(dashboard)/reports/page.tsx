@@ -311,6 +311,7 @@ function ReportsPage() {
                       <TableHead>Tipo</TableHead>
                       <TableHead>Categoria</TableHead>
                       <TableHead>Descrição</TableHead>
+                      <TableHead>Pagamento</TableHead>
                       <TableHead>Valor</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -321,6 +322,7 @@ function ReportsPage() {
                         <TableCell>{entry.type === 'in' ? 'Entrada' : 'Saída'}</TableCell>
                         <TableCell>{entryCategoryLabel(entry.category)}</TableCell>
                         <TableCell>{entryDescriptionLabel(entry.description)}</TableCell>
+                        <TableCell>{paymentMethodLabel(entry.paymentMethod)}</TableCell>
                         <TableCell>{formatCurrency(Number(entry.value))}</TableCell>
                       </TableRow>
                     ))}

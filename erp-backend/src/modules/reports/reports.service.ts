@@ -213,7 +213,7 @@ export class ReportsService {
             tenantId,
             cashRegisterId: In(registerIds),
           },
-          order: { createdAt: 'ASC' },
+          order: { createdAt: 'DESC' },
         })
       : [];
 

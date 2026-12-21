@@ -145,5 +145,9 @@ describe('ReportsService', () => {
     expect(report.summary.totalIn).toBe(60);
     expect(report.summary.totalOut).toBe(20);
     expect(report.summary.netBalance).toBe(40);
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    expect(financialEntryRepository.find).toHaveBeenCalledWith(
+      expect.objectContaining({ order: { createdAt: 'DESC' } }),
+    );
   });
 });
