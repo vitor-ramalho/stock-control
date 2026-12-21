@@ -15,23 +15,18 @@ export function formatCurrency(value: number | string): string {
 }
 
 /**
- * Parse currency string to number
- * Handles formats like: "R$ 1.234,56" or "1234.56" or "1234,56"
+ * Parse a typed money string to number. Accepts comma or dot as the decimal separator:
+ * "24,90", "24.90", "R$ 1.234,56" and "1,234.56" all work. The last separator is the
+ * decimal one when followed by at most 2 digits; any other separator is a thousands mark.
  */
 export function parseCurrency(value: string): number {
-  if (!value) return 0;
-  
-  // Remove R$, spaces, and dots (thousand separator)
-  let cleaned = value
-    .replace(/R\$/g, '')
-    .replace(/\s/g, '')
-    .replace(/\./g, '');
-  
-  // Replace comma with dot (decimal separator)
-  cleaned = cleaned.replace(',', '.');
-  
-  const parsed = parseFloat(cleaned);
-  return isNaN(parsed) ? 0 : parsed;
+  const cleaned = (value || '').replace(/[^\d.,]/g, '');
+  const lastSep = Math.max(cleaned.lastIndexOf(','), cleaned.lastIndexOf('.'));
+  const decimals = lastSep >= 0 ? cleaned.slice(lastSep + 1) : '';
+  const hasDecimals = lastSep >= 0 && decimals.length <= 2;
+  const integer = (hasDecimals ? cleaned.slice(0, lastSep) : cleaned).replace(/[.,]/g, '');
+  const parsed = Number(`${integer || '0'}.${hasDecimals && decimals ? decimals : '0'}`);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 /**

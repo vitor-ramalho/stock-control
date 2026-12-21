@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { Input } from '@/components/ui/input';
+import { formatCurrency, parseCurrency } from '@/lib/currency';
 
 export interface CurrencyInputProps
   extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> {
@@ -9,76 +10,35 @@ export interface CurrencyInputProps
   onValueChange?: (value: number) => void;
 }
 
+/** BRL input: shows "R$ 24,90" at rest; while editing accepts "24,90" or "24.90". */
 const CurrencyInput = React.forwardRef<HTMLInputElement, CurrencyInputProps>(
-  ({ value = 0, onValueChange, ...props }, ref) => {
-    const [localValue, setLocalValue] = React.useState<string>('');
-    const [isFocused, setIsFocused] = React.useState(false);
-
-    // Format number to BRL currency
-    const formatToBRL = (num: number): string => {
-      return new Intl.NumberFormat('pt-BR', {
-        style: 'currency',
-        currency: 'BRL',
-      }).format(num);
-    };
-
-    // Update local value when external value changes (only if not focused)
-    React.useEffect(() => {
-      if (!isFocused) {
-        setLocalValue(value.toString());
-      }
-    }, [value, isFocused]);
-
-    const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      let input = e.target.value;
-
-      // Remove all non-numeric characters except comma and dot
-      input = input.replace(/[^\d,\.]/g, '');
-
-      // Replace comma with dot for decimal
-      input = input.replace(',', '.');
-
-      // Prevent multiple dots
-      const parts = input.split('.');
-      if (parts.length > 2) {
-        input = parts[0] + '.' + parts.slice(1).join('');
-      }
-
-      // Limit to 2 decimal places
-      if (parts[1] && parts[1].length > 2) {
-        input = parts[0] + '.' + parts[1].substring(0, 2);
-      }
-
-      setLocalValue(input);
-
-      // Parse and send numeric value
-      const numericValue = parseFloat(input) || 0;
-      onValueChange?.(numericValue);
-    };
+  ({ value = 0, onValueChange, onFocus, onBlur, ...props }, ref) => {
+    const [draft, setDraft] = React.useState<string | null>(null);
 
     const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
-      setIsFocused(true);
-      // Show raw number without formatting
-      setLocalValue(value.toString());
-      // Select all for easy editing
-      setTimeout(() => e.target.select(), 0);
+      // Empty instead of "0" so typing replaces the default.
+      setDraft(value ? value.toFixed(2).replace('.', ',') : '');
+      e.target.select();
+      onFocus?.(e);
     };
 
-    const handleBlur = () => {
-      setIsFocused(false);
-      // Keep the numeric value
-      const numericValue = parseFloat(localValue) || 0;
-      setLocalValue(numericValue.toString());
+    const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+      const typed = e.target.value.replace(/[^\d.,]/g, '');
+      setDraft(typed);
+      onValueChange?.(parseCurrency(typed));
     };
 
-    // Display formatted or raw value
-    const displayValue = isFocused ? localValue : formatToBRL(parseFloat(localValue) || 0);
+    const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+      setDraft(null);
+      onBlur?.(e);
+    };
 
     return (
       <Input
         ref={ref}
         type="text"
-        value={displayValue}
+        inputMode="decimal"
+        value={draft ?? formatCurrency(value)}
         onChange={handleChange}
         onFocus={handleFocus}
         onBlur={handleBlur}
