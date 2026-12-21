@@ -10,9 +10,15 @@ import {
   MoreThanOrEqual,
   LessThanOrEqual,
   DataSource,
+  FindOptionsSelect,
   FindOptionsWhere,
 } from 'typeorm';
-import { Sale, SaleStatus, PaymentMethod } from './entities/sale.entity';
+import {
+  Sale,
+  SaleStatus,
+  PaymentMethod,
+  saleRef,
+} from './entities/sale.entity';
 import { SaleItem } from './entities/sale-item.entity';
 import { Product } from '../products/entities/product.entity';
 import {
@@ -35,8 +41,16 @@ import {
 } from '../financial-entry/entities/financial-entry.entity';
 import { Customer } from '../customers/entities/customer.entity';
 import { Establishment } from '../fiscal-config/entities/establishment.entity';
-import { FiscalDocumentModel, FiscalEnvironment } from '../fiscal-config/enums/fiscal.enums';
+import {
+  FiscalDocumentModel,
+  FiscalEnvironment,
+} from '../fiscal-config/enums/fiscal.enums';
 import { FiscalDocumentsService } from '../fiscal-documents/fiscal-documents.service';
+
+/** Sale responses carry only the customer's id and name (no document/contact data). */
+const CUSTOMER_SUMMARY: FindOptionsSelect<Sale> = {
+  customer: { id: true, name: true },
+};
 
 @Injectable()
 export class PosService {
@@ -198,7 +212,9 @@ export class PosService {
 
     // Validate sale has items
     if (!sale.items || sale.items.length === 0) {
-      throw new BadRequestException('Não é possível concluir uma venda sem itens');
+      throw new BadRequestException(
+        'Não é possível concluir uma venda sem itens',
+      );
     }
 
     // Update sale status and payment method
@@ -213,7 +229,7 @@ export class PosService {
       Number(sale.total),
       sale.cashRegisterId,
       tenantId,
-      `Sale #${saleId} - ${paymentMethod}`,
+      `Venda #${saleRef(saleId)}`,
       paymentMethod,
     );
 
@@ -228,7 +244,8 @@ export class PosService {
   async findOne(saleId: string, tenantId: string): Promise<Sale> {
     const sale = await this.saleRepository.findOne({
       where: { id: saleId, tenantId },
-      relations: ['items', 'items.product', 'cashRegister'],
+      relations: ['items', 'items.product', 'cashRegister', 'customer'],
+      select: CUSTOMER_SUMMARY,
     });
 
     if (!sale) {
@@ -276,7 +293,8 @@ export class PosService {
 
     const [data, total] = await this.saleRepository.findAndCount({
       where: whereClause,
-      relations: ['items', 'cashRegister'],
+      relations: ['items', 'cashRegister', 'customer'],
+      select: CUSTOMER_SUMMARY,
       order: { createdAt: 'DESC' },
       take: limit,
       skip: offset,
@@ -422,7 +440,9 @@ export class PosService {
       }
 
       if (discount > runningSubtotal) {
-        throw new BadRequestException('O desconto não pode ser maior que o subtotal');
+        throw new BadRequestException(
+          'O desconto não pode ser maior que o subtotal',
+        );
       }
 
       const calculatedTotal = runningSubtotal - discount + tax;
@@ -451,7 +471,7 @@ export class PosService {
         saleId: closedSale.id,
         type: EntryType.IN,
         value: calculatedTotal,
-        description: `Sale #${closedSale.id} - ${paymentMethod}`,
+        description: `Venda #${saleRef(closedSale.id)}`,
         category: 'sales',
         paymentMethod,
       });
@@ -468,7 +488,7 @@ export class PosService {
 
       const checkoutResult = {
         saleId: closedSale.id,
-        receiptNumber: closedSale.id.substring(0, 8).toUpperCase(),
+        receiptNumber: saleRef(closedSale.id),
         total,
         subtotal,
         discount: appliedDiscount,
@@ -508,7 +528,10 @@ export class PosService {
     userId: string,
   ): Promise<void> {
     try {
-      const existingDocument = await this.fiscalDocumentsService.getBySaleId(tenantId, saleId);
+      const existingDocument = await this.fiscalDocumentsService.getBySaleId(
+        tenantId,
+        saleId,
+      );
       if (existingDocument) {
         return;
       }
@@ -534,7 +557,10 @@ export class PosService {
         `sale:${saleId}:nfce:homologation`,
       );
     } catch (error) {
-      console.warn(`[POS] Automatic fiscal emission failed for sale ${saleId}`, error);
+      console.warn(
+        `[POS] Automatic fiscal emission failed for sale ${saleId}`,
+        error,
+      );
     }
   }
 

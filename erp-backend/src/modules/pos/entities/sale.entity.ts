@@ -20,6 +20,9 @@ export enum PaymentMethod {
   PIX = 'pix',
 }
 
+/** Short sale reference shown to people (receipt number, entry descriptions). */
+export const saleRef = (saleId: string) => saleId.slice(0, 8).toUpperCase();
+
 export enum SaleStatus {
   PENDING = 'pending',
   CLOSED = 'closed',

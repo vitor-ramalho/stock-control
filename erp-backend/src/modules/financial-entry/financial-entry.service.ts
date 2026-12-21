@@ -12,6 +12,7 @@ import {
   CashRegisterStatus,
 } from '../cash-register/entities/cash-register.entity';
 import { UserRole } from '../users/entities/user.entity';
+import { saleRef } from '../pos/entities/sale.entity';
 
 @Injectable()
 export class FinancialEntryService {
@@ -86,7 +87,7 @@ export class FinancialEntryService {
       saleId,
       type: EntryType.IN,
       value,
-      description: description || `Sale #${saleId}`,
+      description: description || `Venda #${saleRef(saleId)}`,
       category: 'sales',
       paymentMethod,
     });
