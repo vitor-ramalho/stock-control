@@ -28,8 +28,20 @@
 {$SITE_DOMAIN} {
 	root * /srv/site
 	encode zstd gzip
-	header Cache-Control "public, max-age=3600"
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Cache-Control "public, max-age=600"
+	}
+	# asset names are not hashed, so a week (not immutable)
+	@assets path /img/* /fonts/* /assets/*
+	header @assets Cache-Control "public, max-age=604800"
 	file_server
+	handle_errors 404 {
+		rewrite * /404.html
+		file_server
+	}
 }
 
 www.{$SITE_DOMAIN} {
