@@ -9,8 +9,8 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { CategoryFormData } from '@/types';
 
 const categorySchema = z.object({
-  name: z.string().min(1, 'Category name is required').max(100, 'Name too long'),
-  description: z.string().max(500, 'Description too long').optional(),
+  name: z.string().min(1, 'Informe o nome da categoria').max(100, 'Nome muito longo'),
+  description: z.string().max(500, 'Descrição muito longa').optional(),
 });
 
 interface CategoryFormProps {
@@ -23,7 +23,7 @@ interface CategoryFormProps {
 export function CategoryForm({
   defaultValues,
   onSubmit,
-  submitLabel = 'Save',
+  submitLabel = 'Salvar',
   isSubmitting = false,
 }: CategoryFormProps) {
   const form = useForm<CategoryFormData>({
@@ -47,10 +47,10 @@ export function CategoryForm({
           name="name"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Category Name</FormLabel>
+              <FormLabel>Nome da categoria</FormLabel>
               <FormControl>
                 <Input
-                  placeholder="e.g., Electronics, Furniture, Food"
+                  placeholder="Ex.: Bebidas, Mercearia, Limpeza"
                   {...field}
                   disabled={isSubmitting}
                 />
@@ -65,10 +65,10 @@ export function CategoryForm({
           name="description"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Description (Optional)</FormLabel>
+              <FormLabel>Descrição (opcional)</FormLabel>
               <FormControl>
                 <Input
-                  placeholder="Brief description of this category"
+                  placeholder="Breve descrição da categoria"
                   {...field}
                   disabled={isSubmitting}
                 />
@@ -79,7 +79,7 @@ export function CategoryForm({
         />
 
         <Button type="submit" className="w-full" disabled={isSubmitting}>
-          {isSubmitting ? 'Saving...' : submitLabel}
+          {isSubmitting ? 'Salvando...' : submitLabel}
         </Button>
       </form>
     </Form>

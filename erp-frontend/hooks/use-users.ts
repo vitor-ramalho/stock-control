@@ -24,11 +24,11 @@ export function useCreateUser() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
-      toast.success('Usuario criado com sucesso');
+      toast.success('Usuário criado com sucesso');
     },
     onError: (error) => {
       const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao criar usuario');
+      toast.error(err.response?.data?.message || 'Falha ao criar usuário');
     },
   });
 }
@@ -43,11 +43,11 @@ export function useUpdateUser() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
-      toast.success('Usuario atualizado com sucesso');
+      toast.success('Usuário atualizado com sucesso');
     },
     onError: (error) => {
       const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao atualizar usuario');
+      toast.error(err.response?.data?.message || 'Falha ao atualizar usuário');
     },
   });
 }

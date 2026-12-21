@@ -82,7 +82,7 @@ export function MovementsList({ movements }: MovementsListProps) {
                   )}
                 </TableCell>
                 <TableCell className="text-muted-foreground">
-                  {format(new Date(movement.createdAt), 'dd MMM, HH:mm')}
+                  {format(new Date(movement.createdAt), 'dd/MM, HH:mm')}
                 </TableCell>
               </TableRow>
             );

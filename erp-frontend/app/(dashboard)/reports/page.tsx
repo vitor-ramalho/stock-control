@@ -6,6 +6,7 @@ import { withAuth } from '@/components/auth/with-auth';
 import { useCashReport, useSalesReport, useStockReport } from '@/hooks/use-reports';
 import { useProducts } from '@/hooks/use-products';
 import { formatCurrency } from '@/lib/currency';
+import { paymentMethodLabel } from '@/lib/labels';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -188,7 +189,7 @@ function ReportsPage() {
                       <TableRow key={sale.id}>
                         <TableCell className="font-medium">{sale.id.slice(0, 8).toUpperCase()}</TableCell>
                         <TableCell>{new Date(sale.createdAt).toLocaleString('pt-BR')}</TableCell>
-                        <TableCell>{sale.paymentMethod || '-'}</TableCell>
+                        <TableCell>{paymentMethodLabel(sale.paymentMethod)}</TableCell>
                         <TableCell>{formatCurrency(Number(sale.total))}</TableCell>
                       </TableRow>
                     ))}

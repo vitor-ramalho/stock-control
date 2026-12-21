@@ -1,5 +1,6 @@
 'use client';
 
+import { formatCurrency } from '@/lib/currency';
 import { SaleItem } from '@/types';
 import {
   Table,
@@ -18,7 +19,7 @@ export function SaleItemsList({ items }: SaleItemsListProps) {
   if (items.length === 0) {
     return (
       <div className="text-center py-8 text-muted-foreground">
-        No items in this sale
+        Nenhum item nesta venda
       </div>
     );
   }
@@ -28,9 +29,9 @@ export function SaleItemsList({ items }: SaleItemsListProps) {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Product</TableHead>
-            <TableHead className="text-center">Quantity</TableHead>
-            <TableHead className="text-right">Unit Price</TableHead>
+            <TableHead>Produto</TableHead>
+            <TableHead className="text-center">Qtd.</TableHead>
+            <TableHead className="text-right">Preço unit.</TableHead>
             <TableHead className="text-right">Subtotal</TableHead>
           </TableRow>
         </TableHeader>
@@ -44,7 +45,7 @@ export function SaleItemsList({ items }: SaleItemsListProps) {
               <TableRow key={item.id}>
                 <TableCell>
                   <div>
-                    <div className="font-medium">{item.product?.name || 'Unknown Product'}</div>
+                    <div className="font-medium">{item.product?.name || 'Produto desconhecido'}</div>
                     {item.product?.sku && (
                       <div className="text-sm text-muted-foreground">
                         SKU: {item.product.sku}
@@ -56,10 +57,10 @@ export function SaleItemsList({ items }: SaleItemsListProps) {
                   {quantity}
                 </TableCell>
                 <TableCell className="text-right">
-                  ${unitPrice.toFixed(2)}
+                  {formatCurrency(unitPrice)}
                 </TableCell>
                 <TableCell className="text-right font-semibold">
-                  ${subtotal.toFixed(2)}
+                  {formatCurrency(subtotal)}
                 </TableCell>
               </TableRow>
             );

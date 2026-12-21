@@ -22,16 +22,16 @@ export function CreateCategoryDialog() {
       <DialogTrigger asChild>
         <Button>
           <Plus className="mr-2 h-4 w-4" />
-          Create Category
+          Nova categoria
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
-          <DialogTitle>Create New Category</DialogTitle>
+          <DialogTitle>Nova categoria</DialogTitle>
         </DialogHeader>
         <CategoryForm
           onSubmit={handleSubmit}
-          submitLabel="Create Category"
+          submitLabel="Criar categoria"
           isSubmitting={createMutation.isPending}
         />
       </DialogContent>

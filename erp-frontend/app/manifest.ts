@@ -4,8 +4,8 @@ export const dynamic = "force-static";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "[NOME DO PRODUTO]",
-    short_name: "[NOME DO PRODUTO]",
+    name: "softV Caixa",
+    short_name: "softV Caixa",
     start_url: "/login",
     display: "standalone",
     theme_color: "#2563eb",

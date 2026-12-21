@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Stock Control ERP",
-  description: "Multi-tenant ERP system for stock control and sales management",
+  title: "softV Caixa",
+  description: "Caixa, estoque e vendas para o seu negócio",
   icons: { apple: "/icons/apple-touch-icon.png" },
 };
 
@@ -26,7 +26,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="pt-BR">
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >

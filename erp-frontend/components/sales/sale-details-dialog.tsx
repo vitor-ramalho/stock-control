@@ -1,5 +1,7 @@
 'use client';
 
+import { formatCurrency } from '@/lib/currency';
+import { paymentMethodLabel, saleStatusLabel } from '@/lib/labels';
 import { openDanfe } from '@/lib/open-danfe';
 import { useMemo, useState } from 'react';
 import { useSaleById } from '@/hooks/use-sales';
@@ -99,14 +101,14 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
             <div>
               <DialogTitle className="flex items-center gap-2">
                 <Receipt className="h-5 w-5" />
-                Sale Details
+                Detalhes da venda
               </DialogTitle>
               <DialogDescription className="mt-1">
-                Transaction ID: #{sale.id.slice(0, 12)}
+                Venda nº {sale.id.slice(0, 12)}
               </DialogDescription>
             </div>
-            <Badge variant={sale.status === 'completed' ? 'default' : 'secondary'}>
-              {sale.status}
+            <Badge variant={sale.status === 'closed' ? 'default' : 'secondary'}>
+              {saleStatusLabel(sale.status)}
             </Badge>
           </div>
         </DialogHeader>
@@ -117,11 +119,11 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <User className="h-4 w-4" />
-                Customer
+                Cliente
               </div>
               <div className="font-medium">
                 {sale.customerName || (
-                  <span className="text-muted-foreground italic">Walk-in Customer</span>
+                  <span className="text-muted-foreground italic">Consumidor final</span>
                 )}
               </div>
             </div>
@@ -129,20 +131,20 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <CreditCard className="h-4 w-4" />
-                Payment Method
+                Forma de pagamento
               </div>
               <Badge variant="secondary" className="capitalize">
-                {sale.paymentMethod}
+                {paymentMethodLabel(sale.paymentMethod)}
               </Badge>
             </div>
 
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Calendar className="h-4 w-4" />
-                Date & Time
+                Data e hora
               </div>
               <div className="font-medium">
-                {format(new Date(sale.createdAt), 'MMM dd, yyyy - HH:mm:ss')}
+                {format(new Date(sale.createdAt), 'dd/MM/yyyy HH:mm:ss')}
               </div>
             </div>
 
@@ -150,7 +152,7 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Wallet className="h-4 w-4" />
-                  Cash Register
+                  Caixa
                 </div>
                 <div className="font-medium text-sm">
                   #{sale.cashRegister.id.slice(0, 8)}
@@ -162,7 +164,7 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <User className="h-4 w-4" />
-                  POS Operator
+                  Operador
                 </div>
                 <div className="font-medium">
                   {sale.user.name || sale.user.email}
@@ -388,7 +390,7 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
 
           {/* Items List */}
           <div className="space-y-3">
-            <h3 className="font-semibold text-lg">Items</h3>
+            <h3 className="font-semibold text-lg">Itens</h3>
             <SaleItemsList items={sale.items || []} />
           </div>
 
@@ -398,20 +400,20 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
           <div className="space-y-3">
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Subtotal</span>
-              <span className="font-medium">${subtotal.toFixed(2)}</span>
+              <span className="font-medium">{formatCurrency(subtotal)}</span>
             </div>
 
             {discount > 0 && (
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Discount</span>
-                <span className="font-medium text-red-600">-${discount.toFixed(2)}</span>
+                <span className="text-muted-foreground">Desconto</span>
+                <span className="font-medium text-red-600">-{formatCurrency(discount)}</span>
               </div>
             )}
 
             {tax > 0 && (
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Tax</span>
-                <span className="font-medium">${tax.toFixed(2)}</span>
+                <span className="text-muted-foreground">Acréscimo</span>
+                <span className="font-medium">{formatCurrency(tax)}</span>
               </div>
             )}
 
@@ -420,7 +422,7 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
             <div className="flex justify-between">
               <span className="font-semibold text-lg">Total</span>
               <span className="font-bold text-2xl text-green-600">
-                ${total.toFixed(2)}
+                {formatCurrency(total)}
               </span>
             </div>
           </div>
@@ -429,7 +431,7 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
             <>
               <Separator />
               <div className="space-y-2">
-                <h4 className="font-semibold text-sm">Notes</h4>
+                <h4 className="font-semibold text-sm">Observações</h4>
                 <p className="text-sm text-muted-foreground">{sale.notes}</p>
               </div>
             </>

@@ -22,11 +22,11 @@ export function useCreateCategory() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
-      toast.success('Category created successfully');
+      toast.success('Categoria criada com sucesso');
     },
     onError: (error) => {
       const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Failed to create category');
+      toast.error(err.response?.data?.message || 'Falha ao criar categoria');
     },
   });
 }
@@ -40,11 +40,11 @@ export function useUpdateCategory() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
-      toast.success('Category updated successfully');
+      toast.success('Categoria atualizada com sucesso');
     },
     onError: (error) => {
       const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Failed to update category');
+      toast.error(err.response?.data?.message || 'Falha ao atualizar categoria');
     },
   });
 }
@@ -57,11 +57,11 @@ export function useDeleteCategory() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
-      toast.success('Category deleted successfully');
+      toast.success('Categoria excluída com sucesso');
     },
     onError: (error) => {
       const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Failed to delete category');
+      toast.error(err.response?.data?.message || 'Falha ao excluir categoria');
     },
   });
 }

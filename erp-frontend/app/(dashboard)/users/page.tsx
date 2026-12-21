@@ -74,9 +74,9 @@ function UserFormDialog({ open, onOpenChange, onSubmit, isSubmitting }: UserForm
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-[480px]">
         <DialogHeader>
-          <DialogTitle>Novo Usuario</DialogTitle>
+          <DialogTitle>Novo Usuário</DialogTitle>
           <DialogDescription>
-            Crie um novo usuario para operar neste tenant.
+            Crie um novo usuário para operar nesta empresa.
           </DialogDescription>
         </DialogHeader>
 
@@ -92,7 +92,7 @@ function UserFormDialog({ open, onOpenChange, onSubmit, isSubmitting }: UserForm
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
+            <Label htmlFor="email">E-mail</Label>
             <Input
               id="email"
               type="email"
@@ -130,7 +130,7 @@ function UserFormDialog({ open, onOpenChange, onSubmit, isSubmitting }: UserForm
               <option value="admin">Admin</option>
               <option value="manager">Gerente</option>
               <option value="cashier">Caixa</option>
-              <option value="user">Usuario</option>
+              <option value="user">Usuário</option>
             </select>
           </div>
 
@@ -139,7 +139,7 @@ function UserFormDialog({ open, onOpenChange, onSubmit, isSubmitting }: UserForm
               Cancelar
             </Button>
             <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? 'Salvando...' : 'Criar Usuario'}
+              {isSubmitting ? 'Salvando...' : 'Criar Usuário'}
             </Button>
           </DialogFooter>
         </form>
@@ -196,9 +196,9 @@ function EditUserFormDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-[480px]">
         <DialogHeader>
-          <DialogTitle>Editar Usuario</DialogTitle>
+          <DialogTitle>Editar Usuário</DialogTitle>
           <DialogDescription>
-            Atualize dados e perfil do usuario selecionado.
+            Atualize dados e perfil do usuário selecionado.
           </DialogDescription>
         </DialogHeader>
 
@@ -214,7 +214,7 @@ function EditUserFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="edit-email">Email</Label>
+            <Label htmlFor="edit-email">E-mail</Label>
             <Input
               id="edit-email"
               type="email"
@@ -251,7 +251,7 @@ function EditUserFormDialog({
               <option value="admin">Admin</option>
               <option value="manager">Gerente</option>
               <option value="cashier">Caixa</option>
-              <option value="user">Usuario</option>
+              <option value="user">Usuário</option>
             </select>
           </div>
 
@@ -326,7 +326,7 @@ function UsersPage() {
   };
 
   if (isLoading) return <PageLoading />;
-  if (error) return <ErrorState message="Falha ao carregar usuarios" />;
+  if (error) return <ErrorState message="Falha ao carregar usuários" />;
 
   const activeCount = users.filter((user) => user.isActive).length;
 
@@ -336,23 +336,23 @@ function UsersPage() {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <Users className="h-6 w-6" />
-            <h1 className="text-3xl font-bold tracking-tight">Usuarios</h1>
+            <h1 className="text-3xl font-bold tracking-tight">Usuários</h1>
           </div>
           <p className="text-muted-foreground">
-            Listagem e criacao de usuarios da empresa com acesso exclusivo de admin.
+            Listagem e criação de usuários da empresa com acesso exclusivo de admin.
           </p>
         </div>
 
         <Button onClick={() => setCreateDialogOpen(true)}>
           <UserPlus className="mr-2 h-4 w-4" />
-          Novo Usuario
+          Novo Usuário
         </Button>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Total de Usuarios</CardDescription>
+            <CardDescription>Total de Usuários</CardDescription>
           </CardHeader>
           <CardContent>
             <CardTitle className="text-3xl">{users.length}</CardTitle>
@@ -361,7 +361,7 @@ function UsersPage() {
 
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Usuarios Ativos</CardDescription>
+            <CardDescription>Usuários Ativos</CardDescription>
           </CardHeader>
           <CardContent>
             <CardTitle className="text-3xl text-green-600">{activeCount}</CardTitle>
@@ -370,7 +370,7 @@ function UsersPage() {
 
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Usuarios Inativos</CardDescription>
+            <CardDescription>Usuários Inativos</CardDescription>
           </CardHeader>
           <CardContent>
             <CardTitle className="text-3xl text-gray-600">{users.length - activeCount}</CardTitle>
@@ -380,8 +380,8 @@ function UsersPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Lista de Usuarios</CardTitle>
-          <CardDescription>Visualize os usuarios cadastrados neste tenant.</CardDescription>
+          <CardTitle>Lista de Usuários</CardTitle>
+          <CardDescription>Visualize os usuários cadastrados nesta empresa.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <Input
@@ -392,15 +392,15 @@ function UsersPage() {
 
           {filteredUsers.length === 0 ? (
             <EmptyState
-              title="Nenhum usuario encontrado"
-              description="Crie um novo usuario para iniciar a operacao da equipe."
+              title="Nenhum usuário encontrado"
+              description="Crie um novo usuário para iniciar a operação da equipe."
             />
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Nome</TableHead>
-                  <TableHead>Email</TableHead>
+                  <TableHead>E-mail</TableHead>
                   <TableHead>Perfil</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Acoes</TableHead>
@@ -431,7 +431,7 @@ function UsersPage() {
                         size="sm"
                         onClick={() => openToggleStatusDialog(user)}
                         disabled={currentUser?.id === user.id}
-                        title={currentUser?.id === user.id ? 'Voce nao pode desativar seu proprio usuario' : ''}
+                        title={currentUser?.id === user.id ? 'Você não pode desativar seu próprio usuário' : ''}
                       >
                         {user.isActive ? 'Desativar' : 'Ativar'}
                       </Button>
@@ -467,11 +467,11 @@ function UsersPage() {
           }
         }}
         onConfirm={handleToggleStatus}
-        title={toggleTarget?.isActive ? 'Desativar usuario?' : 'Ativar usuario?'}
+        title={toggleTarget?.isActive ? 'Desativar usuário?' : 'Ativar usuário?'}
         description={
           toggleTarget?.isActive
-            ? `O usuario ${toggleTarget?.name} perdera acesso ao sistema ate ser reativado.`
-            : `O usuario ${toggleTarget?.name} voltara a ter acesso ao sistema.`
+            ? `O usuário ${toggleTarget?.name} perderá acesso ao sistema até ser reativado.`
+            : `O usuário ${toggleTarget?.name} voltará a ter acesso ao sistema.`
         }
         confirmText={toggleTarget?.isActive ? 'Desativar' : 'Ativar'}
         cancelText="Cancelar"

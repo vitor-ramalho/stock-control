@@ -24,9 +24,9 @@ export function CategoriesTable({ categories, onEdit, onDelete }: CategoriesTabl
   if (categories.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center">
-        <p className="text-muted-foreground mb-2">No categories found</p>
+        <p className="text-muted-foreground mb-2">Nenhuma categoria encontrada</p>
         <p className="text-sm text-muted-foreground">
-          Create your first category to organize your products
+          Crie sua primeira categoria para organizar os produtos
         </p>
       </div>
     );
@@ -37,11 +37,11 @@ export function CategoriesTable({ categories, onEdit, onDelete }: CategoriesTabl
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Name</TableHead>
-            <TableHead>Description</TableHead>
+            <TableHead>Nome</TableHead>
+            <TableHead>Descrição</TableHead>
             <TableHead>Status</TableHead>
-            <TableHead>Created At</TableHead>
-            <TableHead className="text-right">Actions</TableHead>
+            <TableHead>Criada em</TableHead>
+            <TableHead className="text-right">Ações</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -53,11 +53,11 @@ export function CategoriesTable({ categories, onEdit, onDelete }: CategoriesTabl
               </TableCell>
               <TableCell>
                 <Badge variant={category.isActive ? 'default' : 'secondary'}>
-                  {category.isActive ? 'Active' : 'Inactive'}
+                  {category.isActive ? 'Ativa' : 'Inativa'}
                 </Badge>
               </TableCell>
               <TableCell className="text-muted-foreground">
-                {format(new Date(category.createdAt), 'MMM dd, yyyy')}
+                {format(new Date(category.createdAt), 'dd/MM/yyyy')}
               </TableCell>
               <TableCell className="text-right">
                 <div className="flex justify-end gap-2">
@@ -65,7 +65,7 @@ export function CategoriesTable({ categories, onEdit, onDelete }: CategoriesTabl
                     variant="ghost"
                     size="sm"
                     onClick={() => onEdit(category)}
-                    title="Edit category"
+                    title="Editar categoria"
                   >
                     <Pencil className="h-4 w-4" />
                   </Button>
@@ -73,7 +73,7 @@ export function CategoriesTable({ categories, onEdit, onDelete }: CategoriesTabl
                     variant="ghost"
                     size="sm"
                     onClick={() => onDelete(category)}
-                    title="Delete category"
+                    title="Excluir categoria"
                     className="text-red-600 hover:text-red-700 hover:bg-red-50"
                   >
                     <Trash2 className="h-4 w-4" />

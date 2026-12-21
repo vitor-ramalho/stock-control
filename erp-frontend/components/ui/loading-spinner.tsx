@@ -27,7 +27,7 @@ export function LoadingSpinner({ size = 'md', className, text }: LoadingSpinnerP
 export function PageLoading() {
   return (
     <div className="flex h-[50vh] items-center justify-center">
-      <LoadingSpinner size="lg" text="Loading..." />
+      <LoadingSpinner size="lg" text="Carregando..." />
     </div>
   );
 }

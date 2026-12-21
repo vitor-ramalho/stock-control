@@ -73,7 +73,7 @@ export function CashRegisterStatusCard({ cashRegister, currentBalance }: CashReg
               Aberto Em
             </div>
             <div className="text-lg font-semibold">
-              {format(new Date(cashRegister.openedAt), 'dd MMM, HH:mm')}
+              {format(new Date(cashRegister.openedAt), 'dd/MM, HH:mm')}
             </div>
             <div className="text-xs text-muted-foreground">
               {format(new Date(cashRegister.openedAt), 'yyyy')}

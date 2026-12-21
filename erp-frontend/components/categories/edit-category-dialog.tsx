@@ -34,7 +34,7 @@ export function EditCategoryDialog({ category, open, onOpenChange }: EditCategor
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
-          <DialogTitle>Edit Category</DialogTitle>
+          <DialogTitle>Editar categoria</DialogTitle>
         </DialogHeader>
         <CategoryForm
           defaultValues={{
@@ -42,7 +42,7 @@ export function EditCategoryDialog({ category, open, onOpenChange }: EditCategor
             description: category.description || '',
           }}
           onSubmit={handleSubmit}
-          submitLabel="Update Category"
+          submitLabel="Salvar alterações"
           isSubmitting={updateMutation.isPending}
         />
       </DialogContent>

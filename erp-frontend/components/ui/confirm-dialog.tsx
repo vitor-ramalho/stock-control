@@ -28,8 +28,8 @@ export function ConfirmDialog({
   onConfirm,
   title,
   description,
-  confirmText = 'Confirm',
-  cancelText = 'Cancel',
+  confirmText = 'Confirmar',
+  cancelText = 'Cancelar',
   variant = 'default',
 }: ConfirmDialogProps) {
   const handleConfirm = () => {

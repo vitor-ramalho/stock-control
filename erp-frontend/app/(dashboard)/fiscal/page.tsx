@@ -188,7 +188,7 @@ function FiscalPage() {
         <CardHeader>
           <CardTitle>Notas Fiscais Recentes</CardTitle>
           <CardDescription>
-            Visualize emissões recentes deste tenant e acesse DANFE/XML rapidamente.
+            Visualize emissões recentes da sua empresa e acesse DANFE/XML rapidamente.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -268,7 +268,7 @@ function FiscalPage() {
         <CardHeader className="flex flex-row items-center justify-between gap-2">
           <div>
             <CardTitle>Estabelecimentos</CardTitle>
-            <CardDescription>Base fiscal por CNPJ, com isolamento por tenant.</CardDescription>
+            <CardDescription>Base fiscal por CNPJ, por empresa.</CardDescription>
           </div>
           <Button onClick={() => setIsCreating((prev) => !prev)}>
             <PlusCircle className="mr-2 h-4 w-4" />

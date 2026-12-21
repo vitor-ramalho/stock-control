@@ -250,14 +250,14 @@ async function fileToBase64(file: File): Promise<string> {
     reader.onload = () => {
       const result = reader.result;
       if (typeof result !== 'string') {
-        reject(new Error('Invalid file content'));
+        reject(new Error('Conteúdo de arquivo inválido'));
         return;
       }
 
       const [, base64] = result.split(',');
       resolve(base64 || '');
     };
-    reader.onerror = () => reject(reader.error ?? new Error('Failed to read file'));
+    reader.onerror = () => reject(reader.error ?? new Error('Falha ao ler o arquivo'));
     reader.readAsDataURL(file);
   });
 }

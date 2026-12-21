@@ -44,7 +44,7 @@ export function useSaleById(id: string | null) {
   return useQuery<Sale>({
     queryKey: ['sales', id],
     queryFn: async () => {
-      if (!id) throw new Error('Sale ID is required');
+      if (!id) throw new Error('ID da venda é obrigatório');
       const response = await api.get(`/sales/${id}`);
       return response.data;
     },
@@ -71,10 +71,10 @@ export async function exportSalesToCSV(params: UseSalesParams = {}) {
     link.remove();
     window.URL.revokeObjectURL(url);
 
-    toast.success('Sales exported successfully');
+    toast.success('Vendas exportadas com sucesso');
   } catch (error) {
     const err = error as { response?: { data?: { message?: string } } };
-    toast.error(err.response?.data?.message || 'Failed to export sales');
+    toast.error(err.response?.data?.message || 'Falha ao exportar vendas');
     throw error;
   }
 }

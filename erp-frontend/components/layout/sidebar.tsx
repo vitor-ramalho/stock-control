@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { roleLabel } from '@/lib/labels';
 import { usePermissions } from '@/hooks/use-permissions';
 
 const navigation = [
@@ -34,7 +35,7 @@ const navigation = [
   { name: 'PDV', href: '/pos', icon: Monitor, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessPOS },
   { name: 'Clientes', href: '/customers', icon: Users, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessCustomers },
   { name: 'Fiscal', href: '/fiscal', icon: Building, visible: (p: ReturnType<typeof usePermissions>) => p.canManageFiscalConfig },
-  { name: 'Usuarios', href: '/users', icon: UserPlus, visible: (p: ReturnType<typeof usePermissions>) => p.canManageUsers },
+  { name: 'Usuários', href: '/users', icon: UserPlus, visible: (p: ReturnType<typeof usePermissions>) => p.canManageUsers },
   { name: 'Relatórios', href: '/reports', icon: FileText, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessReports },
 ];
 
@@ -47,7 +48,7 @@ export function Sidebar() {
   return (
     <aside className="w-64 bg-gray-900 text-white flex flex-col h-full">
       <div className="p-6">
-        <h1 className="text-2xl font-bold">Sistema ERP</h1>
+        <h1 className="text-2xl font-bold">softV Caixa</h1>
         <p className="text-sm text-gray-400">Painel Administrativo</p>
       </div>
       
@@ -87,7 +88,7 @@ export function Sidebar() {
             >
               <Shield className="h-5 w-5 shrink-0" />
               <span>Backoffice</span>
-              <Badge variant="outline" className="ml-auto text-xs">
+              <Badge variant="outline" className="ml-auto text-xs border-gray-500 text-gray-100">
                 Admin
               </Badge>
             </Link>
@@ -101,8 +102,8 @@ export function Sidebar() {
         <div className="px-4 py-2 bg-gray-800 rounded-lg">
           <p className="text-xs text-gray-400">Conectado como</p>
           <p className="font-medium text-sm truncate">{user?.email}</p>
-          <Badge variant="outline" className="mt-1 text-xs capitalize">
-            {user?.role}
+          <Badge variant="outline" className="mt-1 text-xs border-gray-500 text-gray-100">
+            {roleLabel(user?.role)}
           </Badge>
         </div>
         <Button

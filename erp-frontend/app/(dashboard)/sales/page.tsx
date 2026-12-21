@@ -115,7 +115,7 @@ function SalesPage() {
           <CardContent>
             <div className="text-2xl font-bold">{totalSales}</div>
             <p className="text-xs text-muted-foreground">
-              {dateFilter === 'all' ? 'Todo período' : `Este ${dateFilter === 'today' ? 'dia' : dateFilter === 'week' ? 'semana' : 'mês'}`}
+              {{ all: 'Todo o período', today: 'Hoje', week: 'Esta semana', month: 'Este mês' }[dateFilter]}
             </p>
           </CardContent>
         </Card>
@@ -179,12 +179,12 @@ function SalesPage() {
                 setDateFilter(value as DateFilter);
                 setPage(1);
               }}>
-                <SelectTrigger className="w-[150px]">
+                <SelectTrigger className="w-[190px]">
                   <Calendar className="h-4 w-4 mr-2" />
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">Todo Período</SelectItem>
+                  <SelectItem value="all">Todo o período</SelectItem>
                   <SelectItem value="today">Hoje</SelectItem>
                   <SelectItem value="week">Esta Semana</SelectItem>
                   <SelectItem value="month">Este Mês</SelectItem>

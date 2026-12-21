@@ -34,20 +34,20 @@ export function DeleteCategoryDialog({ category, open, onOpenChange }: DeleteCat
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete Category</AlertDialogTitle>
+          <AlertDialogTitle>Excluir categoria</AlertDialogTitle>
           <AlertDialogDescription>
-            Are you sure you want to delete the category <strong>{category.name}</strong>?
-            This action cannot be undone. All products in this category will become uncategorized.
+            Tem certeza de que deseja excluir a categoria <strong>{category.name}</strong>?
+            Esta ação não pode ser desfeita. Os produtos desta categoria ficarão sem categoria.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={deleteMutation.isPending}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={deleteMutation.isPending}>Cancelar</AlertDialogCancel>
           <AlertDialogAction
             onClick={handleDelete}
             disabled={deleteMutation.isPending}
             className="bg-red-600 hover:bg-red-700"
           >
-            {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
+            {deleteMutation.isPending ? 'Excluindo...' : 'Excluir'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

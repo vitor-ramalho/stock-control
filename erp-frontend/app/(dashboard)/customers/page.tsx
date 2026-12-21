@@ -93,7 +93,7 @@ function CustomerFormDialog({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="customer-email">Email</Label>
+              <Label htmlFor="customer-email">E-mail</Label>
               <Input
                 id="customer-email"
                 type="email"
@@ -209,7 +209,7 @@ function CustomersPage() {
             <h1 className="text-3xl font-bold tracking-tight">Clientes</h1>
           </div>
           <p className="text-muted-foreground">
-            Gerencie cadastro, busca e status dos clientes do seu tenant.
+            Gerencie cadastro, busca e status dos clientes da sua empresa.
           </p>
         </div>
 
@@ -274,7 +274,7 @@ function CustomersPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Nome</TableHead>
-                  <TableHead>Email</TableHead>
+                  <TableHead>E-mail</TableHead>
                   <TableHead>Telefone</TableHead>
                   <TableHead>Documento</TableHead>
                   <TableHead>Status</TableHead>
