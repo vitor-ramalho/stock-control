@@ -246,11 +246,17 @@ export class ServiceOrdersService {
     if (existing) return { order: existing, created: false };
     try {
       const id = await this.dataSource.transaction(async (m) => {
-        const customer = await this.matchOrCreateCustomer(
-          m,
-          tenantId,
-          dto.client,
-        );
+        let customerId = dto.customerId;
+        if (customerId) {
+          await this.assertCustomer(m, tenantId, customerId);
+        } else {
+          if (!dto.client) {
+            throw new BadRequestException('client ou customerId é obrigatório');
+          }
+          customerId = (
+            await this.matchOrCreateCustomer(m, tenantId, dto.client)
+          ).id;
+        }
         const items: ServiceOrderItemDto[] = dto.items.map((i) => ({
           type: ServiceOrderItemType.SERVICE,
           description: i.description,
@@ -258,7 +264,7 @@ export class ServiceOrdersService {
           unitPrice: i.unitPrice,
         }));
         return this.insertOrder(m, tenantId, {
-          customerId: customer.id,
+          customerId,
           items,
           discount: dto.discount ?? 0,
           notes: dto.notes,
@@ -300,7 +306,7 @@ export class ServiceOrdersService {
   private async matchOrCreateCustomer(
     m: EntityManager,
     tenantId: string,
-    client: IntegrationOrderInput['client'],
+    client: NonNullable<IntegrationOrderInput['client']>,
   ): Promise<Customer> {
     const find = (col: 'document' | 'phone', value: string) =>
       m

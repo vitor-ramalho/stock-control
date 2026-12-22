@@ -143,7 +143,9 @@ export class ListServiceOrdersDto {
 
 /** Internal (inbound integration / recurrence) payload; not exposed over HTTP here. */
 export interface IntegrationOrderInput {
-  client: { name: string; phone?: string; email?: string; document?: string };
+  /** Either `client` (matched/created) or an existing `customerId` of the tenant. */
+  client?: { name: string; phone?: string; email?: string; document?: string };
+  customerId?: string;
   items: { description: string; quantity: number; unitPrice: number }[];
   scheduledAt?: string;
   professionalName?: string;

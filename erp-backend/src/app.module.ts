@@ -20,6 +20,7 @@ import { FiscalConfigModule } from './modules/fiscal-config/fiscal-config.module
 import { FiscalDocumentsModule } from './modules/fiscal-documents/fiscal-documents.module';
 import { ServiceOrdersModule } from './modules/service-orders/service-orders.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
+import { RecurrenceModule } from './modules/recurrence/recurrence.module';
 
 import { validateEnv } from './config/env.validation';
 
@@ -64,6 +65,7 @@ const envFilePath = [`.env.${nodeEnv}.local`, `.env.${nodeEnv}`, '.env.local', '
     FiscalDocumentsModule,
     ServiceOrdersModule,
     IntegrationsModule,
+    RecurrenceModule,
   ],
   controllers: [AppController],
   providers: [
