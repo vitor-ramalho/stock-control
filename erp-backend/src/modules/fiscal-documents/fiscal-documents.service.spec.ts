@@ -71,6 +71,8 @@ describe('FiscalDocumentsService NFS-e isolation', () => {
       {} as never,
       { getMode: () => 'STUB' } as never,
     );
+  const whereOf = (call: unknown[]) =>
+    (call[0] as { where: { documentModel?: FindOperator<string> } }).where;
   const excludesNfse = (where: { documentModel?: FindOperator<string> }) => {
     expect(where.documentModel).toBeInstanceOf(FindOperator);
     expect(where.documentModel?.type).toBe('not');
@@ -82,7 +84,7 @@ describe('FiscalDocumentsService NFS-e isolation', () => {
     await expect(build({ findOne }).getById('t', 'd')).rejects.toThrow(
       'Fiscal document not found',
     );
-    excludesNfse(findOne.mock.calls[0][0].where);
+    excludesNfse(whereOf(findOne.mock.calls[0]));
   });
 
   it('listDocuments and recoverStuckEmissions exclude NFS-e', async () => {
@@ -91,6 +93,6 @@ describe('FiscalDocumentsService NFS-e isolation', () => {
     await svc.listDocuments('t');
     await svc.recoverStuckEmissions('t', 'u', { dryRun: true });
     expect(find).toHaveBeenCalledTimes(2);
-    for (const c of find.mock.calls) excludesNfse(c[0].where);
+    for (const c of find.mock.calls) excludesNfse(whereOf(c));
   });
 });
