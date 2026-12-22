@@ -1,27 +1,41 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageLoading } from '@/components/ui/loading-spinner';
-import { ErrorState } from '@/components/ui/states';
+import { EmptyState, ErrorState } from '@/components/ui/states';
 import { TenantTable } from '@/components/backoffice/tenant-table';
 import { TenantDetailsDrawer } from '@/components/backoffice/tenant-details-drawer';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Building2 } from 'lucide-react';
-import { useBackofficeTenants } from '@/hooks/use-backoffice';
+import { TENANTS_PAGE_SIZE, useBackofficeTenants } from '@/hooks/use-backoffice';
 import { withAuth } from '@/components/auth/with-auth';
 
 function BackofficePage() {
   const [selectedTenantId, setSelectedTenantId] = useState<string | null>(null);
 
-  const { data: tenants, isLoading, error } = useBackofficeTenants();
+  const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
 
-  if (isLoading) return <PageLoading />;
-  if (error) return <ErrorState message="Falha ao carregar empresas" />;
+  // Debounce the server-side search; reset to page 1 on a new term.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  const { data, isLoading, error, refetch } = useBackofficeTenants(page, search);
+  const tenants = data?.items ?? [];
+  const lastPage = Math.max(1, Math.ceil((data?.total ?? 0) / TENANTS_PAGE_SIZE));
 
   const stats = {
-    total: tenants?.length || 0,
-    active: tenants?.filter((t) => t.isActive).length || 0,
-    inactive: tenants?.filter((t) => !t.isActive).length || 0,
+    total: data?.total ?? 0,
+    active: tenants.filter((t) => t.isActive).length,
+    inactive: tenants.filter((t) => !t.isActive).length,
   };
 
   return (
@@ -55,7 +69,7 @@ function BackofficePage() {
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Empresas Ativas</CardTitle>
+            <CardTitle className="text-sm font-medium">Ativas (nesta página)</CardTitle>
             <Building2 className="h-4 w-4 text-green-600" />
           </CardHeader>
           <CardContent>
@@ -65,7 +79,7 @@ function BackofficePage() {
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Empresas Inativas</CardTitle>
+            <CardTitle className="text-sm font-medium">Inativas (nesta página)</CardTitle>
             <Building2 className="h-4 w-4 text-red-600" />
           </CardHeader>
           <CardContent>
@@ -80,10 +94,32 @@ function BackofficePage() {
           <CardTitle>Todas as Empresas</CardTitle>
         </CardHeader>
         <CardContent>
-          <TenantTable
-            tenants={tenants || []}
-            onViewDetails={(id) => setSelectedTenantId(id)}
+          <Input
+            className="mb-4 max-w-sm"
+            placeholder="Buscar por nome ou slug"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
           />
+          {isLoading ? (
+            <PageLoading />
+          ) : error ? (
+            <ErrorState message="Falha ao carregar empresas" retry={() => refetch()} />
+          ) : tenants.length === 0 ? (
+            <EmptyState title="Nenhuma empresa encontrada" />
+          ) : (
+            <TenantTable tenants={tenants} onViewDetails={(id) => setSelectedTenantId(id)} />
+          )}
+          <div className="mt-4 flex items-center justify-between">
+            <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+              Anterior
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              Página {page} de {lastPage}
+            </span>
+            <Button size="sm" variant="outline" disabled={page >= lastPage} onClick={() => setPage(page + 1)}>
+              Próxima
+            </Button>
+          </div>
         </CardContent>
       </Card>
 

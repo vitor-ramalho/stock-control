@@ -1,6 +1,7 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { toast } from 'sonner';
+import type { ModuleState } from '@/hooks/use-modules';
 
 interface Tenant {
   id: string;
@@ -27,16 +28,77 @@ interface TenantUserFormData {
   role: 'admin' | 'manager' | 'cashier' | 'user';
 }
 
-export function useBackofficeTenants() {
-  return useQuery<Tenant[]>({
-    queryKey: ['backoffice-tenants'],
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export const TENANTS_PAGE_SIZE = 20;
+
+export function useBackofficeTenants(page: number, search: string) {
+  return useQuery<Paginated<Tenant>>({
+    queryKey: ['backoffice-tenants', page, search],
     queryFn: async () => {
-      // Endpoint is paginated; the pagination UI is a later task, so fetch the max page.
       const response = await api.get('/backoffice/tenants', {
-        params: { page: 1, pageSize: 100 },
+        params: { page, pageSize: TENANTS_PAGE_SIZE, search: search || undefined },
       });
-      return response.data.items;
+      return response.data;
     },
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useBackofficeTenantModules(tenantId: string) {
+  return useQuery<ModuleState[]>({
+    queryKey: ['backoffice-tenant-modules', tenantId],
+    queryFn: async () => (await api.get(`/backoffice/tenants/${tenantId}/modules`)).data,
+    enabled: !!tenantId,
+  });
+}
+
+/** Optimistic toggle; rolls back and shows the API's pt-BR message on error. */
+export function useSetTenantModule(tenantId: string) {
+  const queryClient = useQueryClient();
+  const key = ['backoffice-tenant-modules', tenantId];
+
+  return useMutation({
+    mutationFn: async ({ module, enabled }: { module: string; enabled: boolean }) =>
+      (await api.put<ModuleState[]>(`/backoffice/tenants/${tenantId}/modules/${module}`, { enabled })).data,
+    onMutate: async ({ module, enabled }) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<ModuleState[]>(key);
+      queryClient.setQueryData<ModuleState[]>(key, (old) =>
+        old?.map((m) => (m.module === module ? { ...m, enabled } : m)),
+      );
+      return { previous };
+    },
+    onError: (error, _vars, ctx) => {
+      queryClient.setQueryData(key, ctx?.previous);
+      const err = error as { response?: { data?: { message?: string } } };
+      toast.error(err.response?.data?.message || 'Falha ao atualizar módulo');
+    },
+    onSuccess: (data) => queryClient.setQueryData(key, data),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['backoffice-tenant-audit', tenantId] }),
+  });
+}
+
+export interface AuditEntry {
+  id: string;
+  actorUserId: string;
+  action: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export function useBackofficeTenantAudit(tenantId: string, page: number) {
+  return useQuery<Paginated<AuditEntry>>({
+    queryKey: ['backoffice-tenant-audit', tenantId, page],
+    queryFn: async () =>
+      (await api.get(`/backoffice/tenants/${tenantId}/audit`, { params: { page, pageSize: 10 } })).data,
+    enabled: !!tenantId,
+    placeholderData: keepPreviousData,
   });
 }
 

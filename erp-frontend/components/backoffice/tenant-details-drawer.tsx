@@ -26,6 +26,9 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { formatDistanceToNow } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+import { TenantModulesTab } from './tenant-modules-tab';
+import { TenantAuditTab } from './tenant-audit-tab';
+import { cn } from '@/lib/utils';
 import { Building2, FileDown, FileText, Mail, ShieldCheck, UserPlus, Users } from 'lucide-react';
 import {
   useBackofficeTenant,
@@ -56,6 +59,7 @@ export function TenantDetailsDrawer({
   open,
   onClose,
 }: TenantDetailsDrawerProps) {
+  const [tab, setTab] = useState<'info' | 'modules' | 'audit'>('info');
   const [isCreateUserOpen, setIsCreateUserOpen] = useState(false);
   const [selectedEstablishmentId, setSelectedEstablishmentId] = useState<string | null>(null);
   const [newUserData, setNewUserData] = useState({
@@ -125,6 +129,28 @@ export function TenantDetailsDrawer({
               </SheetDescription>
             </SheetHeader>
 
+            <div role="tablist" className="mt-4 flex gap-1 border-b">
+              {([['info', 'Geral'], ['modules', 'Módulos'], ['audit', 'Auditoria']] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === id}
+                  onClick={() => setTab(id)}
+                  className={cn(
+                    '-mb-px border-b-2 px-3 py-2 text-sm',
+                    tab === id ? 'border-primary font-medium' : 'border-transparent text-muted-foreground',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {tab === 'modules' && <div className="mt-6"><TenantModulesTab tenantId={tenantId} /></div>}
+            {tab === 'audit' && <div className="mt-6"><TenantAuditTab tenantId={tenantId} /></div>}
+
+            {tab === 'info' && (
             <div className="mt-6 space-y-6">
               {/* Tenant Info */}
               <div className="space-y-4">
@@ -491,6 +517,7 @@ export function TenantDetailsDrawer({
                 )}
               </div>
             </div>
+            )}
 
             <Dialog open={isCreateUserOpen} onOpenChange={setIsCreateUserOpen}>
               <DialogContent>
