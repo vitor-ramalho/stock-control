@@ -1,11 +1,9 @@
 import * as https from 'https';
-import { gunzipSync, gzipSync } from 'zlib';
+import { gunzipSync } from 'zlib';
 import { FiscalEnvironment } from '../../fiscal-config/enums/fiscal.enums';
 import {
   NFSE_DEFAULT_BASE_URL_PRODUCAO,
   NFSE_DEFAULT_BASE_URL_RESTRITA,
-  NFSE_REQUEST_FIELD_DPS,
-  NFSE_REQUEST_FIELD_EVENT,
   NFSE_RESPONSE_FIELD_NFSE_XML,
 } from '../nfse.constants';
 import {
@@ -121,19 +119,15 @@ export class NfseNacionalAdapter extends NfseAuthorizationPort {
     ctx: NfseCallContext,
     method: NfseHttpRequest['method'],
     path: string,
-    body?: unknown,
+    body?: string,
   ) {
     return this.http({
       method,
       url: `${this.baseUrl(ctx.environment)}${path}`,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body,
       pfx: ctx.pfx,
       passphrase: ctx.passphrase,
     });
-  }
-
-  private static gz(xml: string): string {
-    return gzipSync(Buffer.from(xml, 'utf8')).toString('base64');
   }
 
   private static parseNote(raw: string): NfseEmitResult {
@@ -152,11 +146,9 @@ export class NfseNacionalAdapter extends NfseAuthorizationPort {
   async emit(
     ctx: NfseCallContext,
     _dpsId: string,
-    signedDpsXml: string,
+    requestBody: string,
   ): Promise<NfseEmitResult> {
-    const res = await this.call(ctx, 'POST', '/nfse', {
-      [NFSE_REQUEST_FIELD_DPS]: NfseNacionalAdapter.gz(signedDpsXml),
-    });
+    const res = await this.call(ctx, 'POST', '/nfse', requestBody);
     if (res.status >= 500) throw new Error(`Sefin HTTP ${res.status}`);
     if (res.status >= 400)
       return {
@@ -198,11 +190,14 @@ export class NfseNacionalAdapter extends NfseAuthorizationPort {
   async cancel(
     ctx: NfseCallContext,
     chaveAcesso: string,
-    signedEventXml: string,
+    requestBody: string,
   ): Promise<NfseCancelResult> {
-    const res = await this.call(ctx, 'POST', `/nfse/${chaveAcesso}/eventos`, {
-      [NFSE_REQUEST_FIELD_EVENT]: NfseNacionalAdapter.gz(signedEventXml),
-    });
+    const res = await this.call(
+      ctx,
+      'POST',
+      `/nfse/${chaveAcesso}/eventos`,
+      requestBody,
+    );
     if (res.status >= 500) throw new Error(`Sefin HTTP ${res.status}`);
     if (res.status >= 400)
       return {

@@ -50,6 +50,7 @@ import {
   NfseError,
 } from './ports/nfse-authorization.port';
 import { resolveNfseMode } from './nfse-mode';
+import { encodeDpsRequest, encodeEventRequest } from './nfse-wire';
 
 const LIVE_STATES = [
   FiscalDocumentState.TRANSMITTING,
@@ -472,7 +473,7 @@ export class NfseService {
         result = await this.port.emit(
           ctx,
           doc.dpsId as string,
-          doc.signedXml as string,
+          encodeDpsRequest(doc.signedXml as string),
         );
       }
     } catch (e) {
@@ -750,7 +751,11 @@ export class NfseService {
     );
     let result: NfseCancelResult;
     try {
-      result = await this.port.cancel(ctx, doc.accessKey as string, signed);
+      result = await this.port.cancel(
+        ctx,
+        doc.accessKey as string,
+        encodeEventRequest(signed),
+      );
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       await this.recordAttempt(

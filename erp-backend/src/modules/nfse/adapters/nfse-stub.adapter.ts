@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/require-await -- the port is async; the stub is synchronous */
-import { gunzipSync } from 'zlib';
 import {
   NFSE_REQUEST_FIELD_DPS,
   NFSE_REQUEST_FIELD_EVENT,
 } from '../nfse.constants';
+import { decodeRequest } from '../nfse-wire';
 import {
   NfseAuthorizationPort,
   NfseCallContext,
@@ -35,25 +35,22 @@ export class NfseStubAdapter extends NfseAuthorizationPort {
   >();
   private readonly canceled = new Set<string>();
 
-  /** Accepts the JSON body the real adapter would send, or the raw signed XML. */
-  private static decode(payload: string, field: string): string {
+  /** Strict wire decode; a malformed body is a business rejection, like a 400 from the Sefin. */
+  private static decode(body: string, field: string): string | null {
     try {
-      const gz = (JSON.parse(payload) as Record<string, string>)[field];
-      if (typeof gz === 'string')
-        return gunzipSync(Buffer.from(gz, 'base64')).toString('utf8');
+      return decodeRequest(body, field);
     } catch {
-      // not JSON: treat as XML
+      return null;
     }
-    return payload;
   }
 
-  /** Mirrors the real wire format: callers pass the signed XML, the stub gzips it like the adapter. */
   async emit(
     _ctx: NfseCallContext,
     dpsId: string,
-    signedDpsXml: string,
+    requestBody: string,
   ): Promise<NfseEmitResult> {
-    const xml = NfseStubAdapter.decode(signedDpsXml, NFSE_REQUEST_FIELD_DPS);
+    const xml = NfseStubAdapter.decode(requestBody, NFSE_REQUEST_FIELD_DPS);
+    if (xml === null) return reject('Corpo da requisição inválido', 'E0001');
     if (!xml.includes('<DPS') || !xml.includes(`<infDPS Id="${dpsId}"`)) {
       return reject('DPS inválida ou Id divergente (E1235)', 'E1235');
     }
@@ -106,12 +103,10 @@ export class NfseStubAdapter extends NfseAuthorizationPort {
   async cancel(
     _ctx: NfseCallContext,
     chaveAcesso: string,
-    signedEventXml: string,
+    requestBody: string,
   ): Promise<NfseCancelResult> {
-    const xml = NfseStubAdapter.decode(
-      signedEventXml,
-      NFSE_REQUEST_FIELD_EVENT,
-    );
+    const xml = NfseStubAdapter.decode(requestBody, NFSE_REQUEST_FIELD_EVENT);
+    if (xml === null) return reject('Corpo da requisição inválido', 'E0001');
     if (!xml.includes('<e101101>') || !/<Signature[\s>]/.test(xml)) {
       return reject('Evento 101101 inválido ou sem assinatura', 'E1235');
     }

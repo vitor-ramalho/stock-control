@@ -26,6 +26,7 @@ export type NfseCancelResult =
   | { ok: false; errors: NfseError[]; raw: string };
 
 /**
+ * `requestBody` is the final national JSON body (see nfse-wire.ts), identical for every adapter.
  * Methods resolve with `ok:false` for business rejections (the gov answered with errors) and
  * THROW for transport/5xx failures, where the outcome is unknown and the DPS must be re-queried.
  */
@@ -33,7 +34,7 @@ export abstract class NfseAuthorizationPort {
   abstract emit(
     ctx: NfseCallContext,
     dpsId: string,
-    signedDpsXml: string,
+    requestBody: string,
   ): Promise<NfseEmitResult>;
   /** HEAD /dps/{id} then fetch the note; null when the DPS was never processed. */
   abstract findByDpsId(
@@ -43,6 +44,6 @@ export abstract class NfseAuthorizationPort {
   abstract cancel(
     ctx: NfseCallContext,
     chaveAcesso: string,
-    signedEventXml: string,
+    requestBody: string,
   ): Promise<NfseCancelResult>;
 }
