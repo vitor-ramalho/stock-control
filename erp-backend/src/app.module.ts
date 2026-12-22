@@ -18,6 +18,7 @@ import { CustomersModule } from './modules/customers/customers.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { FiscalConfigModule } from './modules/fiscal-config/fiscal-config.module';
 import { FiscalDocumentsModule } from './modules/fiscal-documents/fiscal-documents.module';
+import { NfseModule } from './modules/nfse/nfse.module';
 import { ServiceOrdersModule } from './modules/service-orders/service-orders.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { RecurrenceModule } from './modules/recurrence/recurrence.module';
@@ -64,6 +65,7 @@ const envFilePath = [`.env.${nodeEnv}.local`, `.env.${nodeEnv}`, '.env.local', '
     FiscalConfigModule,
     FiscalDocumentsModule,
     ServiceOrdersModule,
+    NfseModule,
     IntegrationsModule,
     RecurrenceModule,
   ],
