@@ -1,15 +1,14 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
 import { Loader2, Plus, Trash2 } from 'lucide-react';
+import { CustomerPicker } from '@/components/customer-picker';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useSearchCustomers } from '@/hooks/use-customers';
 import { useProducts } from '@/hooks/use-products';
 import type { ServiceOrder, ServiceOrderInput } from '@/hooks/use-service-orders';
 import { formatCurrency } from '@/lib/currency';
@@ -42,7 +41,6 @@ interface Props {
 
 export function OrderForm({ initial, saving, onSubmit, onCancel }: Props) {
   const [customer, setCustomer] = useState<Customer | undefined>(initial?.customer);
-  const [customerQuery, setCustomerQuery] = useState('');
   const nextKey = useRef(initial?.items?.length ?? 1);
   const [lines, setLines] = useState<Line[]>(
     initial?.items?.map((i, idx) => ({
@@ -60,7 +58,6 @@ export function OrderForm({ initial, saving, onSubmit, onCancel }: Props) {
   const [scheduledAt, setScheduledAt] = useState(toLocalInput(initial?.scheduledAt));
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const { data: found } = useSearchCustomers(customerQuery);
   const { data: products } = useProducts();
   const activeProducts = useMemo(() => (products ?? []).filter((p) => p.isActive), [products]);
 
@@ -118,39 +115,7 @@ export function OrderForm({ initial, saving, onSubmit, onCancel }: Props) {
       <Card>
         <CardHeader><CardTitle>Cliente</CardTitle></CardHeader>
         <CardContent className="space-y-2">
-          {customer ? (
-            <div className="flex items-center justify-between rounded-md border p-3">
-              <span>{customer.name}{customer.document ? ` · ${customer.document}` : ''}</span>
-              <Button type="button" variant="outline" size="sm" onClick={() => setCustomer(undefined)}>Trocar</Button>
-            </div>
-          ) : (
-            <>
-              <Input
-                aria-label="Buscar cliente"
-                placeholder="Buscar cliente por nome (mín. 2 letras)"
-                value={customerQuery}
-                onChange={(e) => setCustomerQuery(e.target.value)}
-              />
-              {found?.length ? (
-                <ul className="rounded-md border divide-y">
-                  {found.map((c) => (
-                    <li key={c.id}>
-                      <button type="button" className="w-full px-3 py-2 text-left hover:bg-muted" onClick={() => setCustomer(c)}>
-                        {c.name}{c.document ? ` · ${c.document}` : ''}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {customerQuery.trim().length >= 2 && found?.length === 0 && (
-                <p className="text-sm text-muted-foreground">Nenhum cliente encontrado.</p>
-              )}
-              <p className="text-sm text-muted-foreground">
-                Cliente novo? <Link href="/customers" className="underline">Cadastre em Clientes</Link>.
-              </p>
-              {err('customer')}
-            </>
-          )}
+          <CustomerPicker customer={customer} onChange={setCustomer} error={errors.customer} />
         </CardContent>
       </Card>
 
