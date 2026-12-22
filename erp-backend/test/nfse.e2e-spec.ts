@@ -426,4 +426,27 @@ describe('NFS-e E2E (STUB transmission)', () => {
       )[0].n,
     ).toBe(1);
   });
+
+  it('concurrent resumes of an UNKNOWN_RESULT document transmit once and keep authorized data', async () => {
+    const orderId = await billedOrder('Resume concorrente');
+    const first = (await emit(orderId).expect(201)).body;
+    await ds.query(
+      `UPDATE fiscal_documents SET state='UNKNOWN_RESULT' WHERE id=$1`,
+      [first.id],
+    );
+    const [r1, r2] = await Promise.all([emit(orderId), emit(orderId)]);
+    expect([r1.status, r2.status]).toEqual([201, 201]);
+    const [row] = await ds.query(
+      `SELECT state, "accessKey", "nfseNumber", "authorizedXml" FROM fiscal_documents WHERE id=$1`,
+      [first.id],
+    );
+    expect(row.state).toBe('AUTHORIZED');
+    expect(row.accessKey).toHaveLength(50);
+    expect(row.authorizedXml).toBeTruthy();
+    const n = await ds.query(
+      `SELECT count(*)::int AS n FROM fiscal_state_history WHERE "fiscalDocumentId"=$1 AND "toState"='AUTHORIZED'`,
+      [first.id],
+    );
+    expect(n[0].n).toBe(2); // initial emit + exactly one resume
+  });
 });

@@ -60,6 +60,17 @@ const LIVE_STATES = [
 ];
 /** A TRANSMITTING document older than this lost its process: treat the outcome as unknown. */
 const STUCK_AFTER_MS = 120_000;
+const MOVE_FIELDS = [
+  'transmittedAt',
+  'responseAt',
+  'accessKey',
+  'nfseNumber',
+  'authorizedXml',
+  'authorizedAt',
+  'rejectionCode',
+  'rejectionReason',
+  'totalsSnapshot',
+] as const;
 /** dhEmi must not be after the Sefin clock (E0008); stay slightly in the past. */
 const CLOCK_SKEW_MS = 60_000;
 
@@ -352,10 +363,28 @@ export class NfseService {
           Date.now() - live.updatedAt.getTime() > STUCK_AFTER_MS;
         const unknown =
           live.state === FiscalDocumentState.UNKNOWN_RESULT || stuck;
-        return {
-          doc: live,
-          action: unknown ? ('resume' as const) : ('return' as const),
-        };
+        if (!unknown) return { doc: live, action: 'return' as const };
+        // Guarded claim: only one concurrent resume wins the right to transmit.
+        const claim = await m
+          .createQueryBuilder()
+          .update(FiscalDocument)
+          .set({
+            state: FiscalDocumentState.TRANSMITTING,
+            updatedAt: () => 'now()',
+          })
+          .where(
+            `id = :id AND (state = :unknown OR (state = :tx AND "updatedAt" < now() - make_interval(secs => :secs)))`,
+            {
+              id: live.id,
+              unknown: FiscalDocumentState.UNKNOWN_RESULT,
+              tx: FiscalDocumentState.TRANSMITTING,
+              secs: STUCK_AFTER_MS / 1000,
+            },
+          )
+          .execute();
+        if (!claim.affected) return { doc: live, action: 'return' as const };
+        live.state = FiscalDocumentState.TRANSMITTING;
+        return { doc: live, action: 'resume' as const };
       }
       const nDPS = await this.sequences.next(m, tenantId, `nfse-dps:${est.id}`);
       let built: ReturnType<typeof buildDps>;
@@ -544,8 +573,22 @@ export class NfseService {
     actor: string | null,
   ) {
     const from = doc.state;
+    // Conditional on the state we last saw; only non-null fields are written so a stale
+    // writer can never blank authorized data.
+    const set: Record<string, unknown> = { state: to };
+    for (const k of MOVE_FIELDS) if (doc[k] != null) set[k] = doc[k];
+    const res = await this.docs
+      .createQueryBuilder()
+      .update(FiscalDocument)
+      .set(set)
+      .where('id = :id AND state = :from', { id: doc.id, from })
+      .execute();
+    if (!res.affected) {
+      const fresh = await this.docs.findOne({ where: { id: doc.id } });
+      if (fresh) Object.assign(doc, fresh);
+      return;
+    }
     doc.state = to;
-    await this.docs.save(doc);
     await this.history.save(
       this.history.create({
         tenantId: doc.tenantId,
