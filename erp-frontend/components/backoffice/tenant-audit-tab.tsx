@@ -39,8 +39,7 @@ export function TenantAuditTab({ tenantId }: { tenantId: string }) {
               <span className="text-xs text-muted-foreground">{formatDateTime(e.createdAt)}</span>
             </div>
             <p>{summary(e)}</p>
-            {/* API returns only the actor's user id (no name). */}
-            <p className="text-xs text-muted-foreground">Por: {e.actorUserId.slice(0, 8)}</p>
+            <p className="text-xs text-muted-foreground">Por: {e.actorName || e.actorUserId.slice(0, 8)}</p>
           </li>
         ))}
       </ul>

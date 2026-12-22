@@ -2,6 +2,8 @@ import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tansta
 import api from '@/lib/api';
 import { toast } from 'sonner';
 import type { ModuleState } from '@/hooks/use-modules';
+import type { NfseReadiness } from '@/hooks/use-nfse';
+import type { ModuleKey } from '@/lib/labels';
 
 interface Tenant {
   id: string;
@@ -50,8 +52,11 @@ export function useBackofficeTenants(page: number, search: string) {
   });
 }
 
+/** requires/dependents come from the API (module dependency rules); absent on older backends. */
+export type TenantModuleState = ModuleState & { requires?: ModuleKey[]; dependents?: ModuleKey[] };
+
 export function useBackofficeTenantModules(tenantId: string) {
-  return useQuery<ModuleState[]>({
+  return useQuery<TenantModuleState[]>({
     queryKey: ['backoffice-tenant-modules', tenantId],
     queryFn: async () => (await api.get(`/backoffice/tenants/${tenantId}/modules`)).data,
     enabled: !!tenantId,
@@ -87,6 +92,7 @@ export function useSetTenantModule(tenantId: string) {
 export interface AuditEntry {
   id: string;
   actorUserId: string;
+  actorName?: string | null;
   action: string;
   payload: Record<string, unknown>;
   createdAt: string;
@@ -201,5 +207,14 @@ export function useToggleTenantUserStatus() {
     onError: () => {
       toast.error('Falha ao atualizar status do usuário');
     },
+  });
+}
+
+export function useBackofficeNfseReadiness(tenantId: string) {
+  return useQuery<NfseReadiness>({
+    queryKey: ['backoffice-tenant-nfse-readiness', tenantId],
+    queryFn: async () => (await api.get(`/backoffice/tenants/${tenantId}/nfse-readiness`)).data,
+    enabled: !!tenantId,
+    retry: false,
   });
 }

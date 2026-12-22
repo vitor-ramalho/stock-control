@@ -28,6 +28,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { TenantModulesTab } from './tenant-modules-tab';
 import { TenantIntegrationsTab } from './tenant-integrations-tab';
+import { TenantNfseTab } from './tenant-nfse-tab';
 import { TenantAuditTab } from './tenant-audit-tab';
 import { cn } from '@/lib/utils';
 import { Building2, FileDown, FileText, Mail, ShieldCheck, UserPlus, Users } from 'lucide-react';
@@ -60,7 +61,7 @@ export function TenantDetailsDrawer({
   open,
   onClose,
 }: TenantDetailsDrawerProps) {
-  const [tab, setTab] = useState<'info' | 'modules' | 'integrations' | 'audit'>('info');
+  const [tab, setTab] = useState<'info' | 'modules' | 'integrations' | 'nfse' | 'audit'>('info');
   const [isCreateUserOpen, setIsCreateUserOpen] = useState(false);
   const [selectedEstablishmentId, setSelectedEstablishmentId] = useState<string | null>(null);
   const [newUserData, setNewUserData] = useState({
@@ -131,7 +132,7 @@ export function TenantDetailsDrawer({
             </SheetHeader>
 
             <div role="tablist" className="mt-4 flex gap-1 border-b">
-              {([['info', 'Geral'], ['modules', 'Módulos'], ['integrations', 'Integrações'], ['audit', 'Auditoria']] as const).map(([id, label]) => (
+              {([['info', 'Geral'], ['modules', 'Módulos'], ['integrations', 'Integrações'], ['nfse', 'NFS-e'], ['audit', 'Auditoria']] as const).map(([id, label]) => (
                 <button
                   key={id}
                   type="button"
@@ -150,6 +151,7 @@ export function TenantDetailsDrawer({
 
             {tab === 'modules' && <div className="mt-6"><TenantModulesTab tenantId={tenantId} /></div>}
             {tab === 'integrations' && <div className="mt-6"><TenantIntegrationsTab tenantId={tenantId} /></div>}
+            {tab === 'nfse' && <div className="mt-6"><TenantNfseTab tenantId={tenantId} /></div>}
             {tab === 'audit' && <div className="mt-6"><TenantAuditTab tenantId={tenantId} /></div>}
 
             {tab === 'info' && (

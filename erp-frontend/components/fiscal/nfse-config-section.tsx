@@ -217,7 +217,7 @@ export function NfseConfigSection({ establishmentId }: { establishmentId: string
             <ErrorState message="Falha ao carregar a configuração de NFS-e." retry={() => configQuery.refetch()} />
           ) : (
             <ConfigForm
-              key={`${establishmentId}-${configQuery.dataUpdatedAt}`}
+              key={`${establishmentId}-${configQuery.data.config ? 'saved' : 'new'}`}
               establishmentId={establishmentId}
               config={configQuery.data.config}
             />

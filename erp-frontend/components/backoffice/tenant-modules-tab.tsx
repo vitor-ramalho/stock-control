@@ -6,15 +6,6 @@ import { useBackofficeTenantModules, useSetTenantModule } from '@/hooks/use-back
 import { MODULE_INFO, moduleLabel, type ModuleKey } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 
-// Mirrors erp-backend MODULE_DEPENDENCIES (module -> requires). The API stays the authority.
-const REQUIRES: Partial<Record<ModuleKey, ModuleKey[]>> = {
-  nfse: ['servicos'],
-  recorrencia: ['servicos'],
-  integracao_agendador: ['servicos'],
-  nfce: ['pdv'],
-  pdv: ['caixa'],
-};
-
 export function TenantModulesTab({ tenantId }: { tenantId: string }) {
   const { data, isLoading, isError, refetch } = useBackofficeTenantModules(tenantId);
   const setModule = useSetTenantModule(tenantId);
@@ -24,16 +15,18 @@ export function TenantModulesTab({ tenantId }: { tenantId: string }) {
 
   const enabled = new Set(data.filter((m) => m.enabled).map((m) => m.module));
 
+  // Dependency rules come from the API (requires/dependents); without them nothing is locked client-side
+  // and the API stays the authority (it rejects with a pt-BR message).
+  const byModule = new Map(data.map((m) => [m.module, m]));
   const lockReason = (key: ModuleKey, isOn: boolean): string | null => {
+    const m = byModule.get(key);
     if (isOn) {
-      const dependents = (Object.keys(REQUIRES) as ModuleKey[]).filter(
-        (m) => enabled.has(m) && REQUIRES[m]?.includes(key),
-      );
+      const dependents = (m?.dependents ?? []).filter((d) => enabled.has(d));
       return dependents.length
         ? `Necessário para: ${dependents.map(moduleLabel).join(', ')}. Desative-os primeiro.`
         : null;
     }
-    const missing = (REQUIRES[key] ?? []).filter((d) => !enabled.has(d));
+    const missing = (m?.requires ?? []).filter((d) => !enabled.has(d));
     return missing.length ? `Requer o módulo: ${missing.map(moduleLabel).join(', ')}` : null;
   };
 
