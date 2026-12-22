@@ -18,6 +18,7 @@ import { CustomersModule } from './modules/customers/customers.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { FiscalConfigModule } from './modules/fiscal-config/fiscal-config.module';
 import { FiscalDocumentsModule } from './modules/fiscal-documents/fiscal-documents.module';
+import { ServiceOrdersModule } from './modules/service-orders/service-orders.module';
 
 import { validateEnv } from './config/env.validation';
 
@@ -60,6 +61,7 @@ const envFilePath = [`.env.${nodeEnv}.local`, `.env.${nodeEnv}`, '.env.local', '
     ReportsModule,
     FiscalConfigModule,
     FiscalDocumentsModule,
+    ServiceOrdersModule,
   ],
   controllers: [AppController],
   providers: [
