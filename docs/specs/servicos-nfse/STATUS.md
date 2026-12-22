@@ -18,7 +18,7 @@ T9 in progress: code review done (7 findings → all fixed with tests: NFS-e dou
 
 ## Known gaps / follow-ups
 - STUB nNFSe counter is in-memory (resets on restart) — stub only.
-- Dashboard quick actions not module-gated.
+- (fixed) Dashboard cards + quick actions now module-gated.
 - Revoke audit entry shows raw payload (no key name).
 - Currency input in recurrence form takes reais (not cents) — consistent with OS form? check.
 - Next dev overlay "1 Issue" on the Caixa frontend not investigated.
