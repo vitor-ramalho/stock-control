@@ -36,4 +36,21 @@ describe('FiscalXmlSignerService', () => {
     expect(signed.indexOf('</NFe>')).toBeGreaterThan(signed.indexOf('</Signature>'));
     expect(signed).toContain(`<Reference URI="#NFe1">`);
   });
+
+  it('signs infDPS (NFS-e) with an enveloped reference to its Id and no ds: prefix', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sig-'));
+    writeFileSync(join(dir, 'c.p12'), selfSignedPfx('pw'));
+    process.env.SECURE_FILES_ROOT = dir;
+    const service = new FiscalXmlSignerService(
+      { findOne: async () => ({ secureFileRef: 'c.p12', encryptedPassphrase: 'x' }) } as never,
+      { decrypt: () => 'pw' } as never,
+    );
+    const xml = '<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infDPS Id="DPS123"><tpAmb>2</tpAmb></infDPS></DPS>';
+    const signed = await service.sign(xml, 't', 'e', 'infDPS');
+    expect(signed).toContain('<Reference URI="#DPS123">');
+    expect(signed).not.toContain('<ds:');
+    expect(signed.indexOf('<Signature')).toBeGreaterThan(signed.indexOf('</infDPS>'));
+    expect(signed.indexOf('</DPS>')).toBeGreaterThan(signed.indexOf('</Signature>'));
+    expect(signed).toContain('rsa-sha256');
+  });
 });

@@ -13,6 +13,7 @@ export enum IcmsTaxpayerIndicator {
 export enum FiscalDocumentModel {
   NFE_55 = 'NFE_55',
   NFCE_65 = 'NFCE_65',
+  NFSE = 'NFSE',
 }
 
 export enum FiscalEnvironment {

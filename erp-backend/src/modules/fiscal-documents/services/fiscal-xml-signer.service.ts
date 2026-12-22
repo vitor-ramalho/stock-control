@@ -7,7 +7,7 @@ import { SignedXml } from 'xml-crypto';
 import * as forge from 'node-forge';
 import { DigitalCertificate } from '../../fiscal-config/entities/digital-certificate.entity';
 import { SecretCipherService } from '../../../common/services/secret-cipher.service';
-import { FiscalXmlSigner } from '../ports/fiscal-xml-signer.port';
+import { FiscalSignedElement, FiscalXmlSigner } from '../ports/fiscal-xml-signer.port';
 
 @Injectable()
 export class FiscalXmlSignerService implements FiscalXmlSigner {
@@ -17,7 +17,12 @@ export class FiscalXmlSignerService implements FiscalXmlSigner {
     private readonly secretCipherService: SecretCipherService,
   ) {}
 
-  async sign(xml: string, tenantId: string, establishmentId: string): Promise<string> {
+  async sign(
+    xml: string,
+    tenantId: string,
+    establishmentId: string,
+    reference: FiscalSignedElement = 'infNFe',
+  ): Promise<string> {
     const cert = await this.certificateRepository.findOne({
       where: {
         tenantId,
@@ -45,7 +50,7 @@ export class FiscalXmlSignerService implements FiscalXmlSigner {
     });
 
     signed.addReference({
-      xpath: "//*[local-name()='infNFe']",
+      xpath: `//*[local-name()='${reference}']`,
       digestAlgorithm: 'http://www.w3.org/2001/04/xmlenc#sha256',
       transforms: [
         'http://www.w3.org/2000/09/xmldsig#enveloped-signature',
@@ -56,9 +61,10 @@ export class FiscalXmlSignerService implements FiscalXmlSigner {
     signed.computeSignature(xml, {
       location: {
         // NFe layout: infNFe, infNFeSupl, Signature - so sign after infNFeSupl when present
-        reference: xml.includes('<infNFeSupl>')
-          ? "//*[local-name()='infNFeSupl']"
-          : "//*[local-name()='infNFe']",
+        reference:
+          reference === 'infNFe' && xml.includes('<infNFeSupl>')
+            ? "//*[local-name()='infNFeSupl']"
+            : `//*[local-name()='${reference}']`,
         action: 'after',
       },
     });

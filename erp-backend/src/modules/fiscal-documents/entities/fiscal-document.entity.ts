@@ -11,6 +11,7 @@ import {
 import { Tenant } from '../../tenant/entities/tenant.entity';
 import { Establishment } from '../../fiscal-config/entities/establishment.entity';
 import { Sale } from '../../pos/entities/sale.entity';
+import { ServiceOrder } from '../../service-orders/entities/service-order.entity';
 import { User } from '../../users/entities/user.entity';
 import { FiscalDocumentModel, FiscalEnvironment } from '../../fiscal-config/enums/fiscal.enums';
 import { FiscalDocumentState, FiscalEmissionMode } from '../fiscal-documents.enums';
@@ -20,6 +21,7 @@ import { FiscalDocumentState, FiscalEmissionMode } from '../fiscal-documents.enu
 @Index('IDX_FISCAL_DOCUMENT_ESTABLISHMENT', ['establishmentId'])
 @Index('IDX_FISCAL_DOCUMENT_SALE', ['saleId'])
 @Index('IDX_FISCAL_DOCUMENT_STATE', ['state'])
+@Index('IDX_FISCAL_DOCUMENT_SERVICE_ORDER', ['serviceOrderId'])
 @Index(
   'UQ_FISCAL_DOCUMENT_NUMBER',
   ['tenantId', 'establishmentId', 'documentModel', 'environment', 'series', 'number'],
@@ -50,6 +52,13 @@ export class FiscalDocument {
   @JoinColumn({ name: 'saleId' })
   sale: Sale | null;
 
+  @Column('uuid', { nullable: true })
+  serviceOrderId: string | null;
+
+  @ManyToOne(() => ServiceOrder, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'serviceOrderId' })
+  serviceOrder: ServiceOrder | null;
+
   @Column({
     type: 'enum',
     enum: FiscalDocumentModel,
@@ -68,8 +77,16 @@ export class FiscalDocument {
   @Column({ type: 'bigint' })
   number: string;
 
-  @Column({ type: 'varchar', length: 44, nullable: true })
+  // 44 chars for NF-e/NFC-e, 50 for the NFS-e chave de acesso.
+  @Column({ type: 'varchar', length: 50, nullable: true })
   accessKey: string | null;
+
+  /** NFS-e only: DPS Id (45 chars) and the number assigned by the Sefin. */
+  @Column({ type: 'varchar', length: 45, nullable: true })
+  dpsId: string | null;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  nfseNumber: string | null;
 
   @Column({
     type: 'enum',

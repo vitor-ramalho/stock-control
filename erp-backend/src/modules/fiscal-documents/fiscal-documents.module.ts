@@ -63,6 +63,6 @@ import { Product } from '../products/entities/product.entity';
       useClass: LocalSecretCipherService,
     },
   ],
-  exports: [FiscalDocumentsService, FiscalTransmissionModeService],
+  exports: [FiscalDocumentsService, FiscalTransmissionModeService, FiscalXmlSignerService],
 })
 export class FiscalDocumentsModule {}
