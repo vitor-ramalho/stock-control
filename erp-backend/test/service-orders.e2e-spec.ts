@@ -239,6 +239,30 @@ describe('Service orders E2E', () => {
     expect(g.body.status).toBe('em_andamento');
   });
 
+  it('createdAt and concludedAt share one time frame (within 60s)', async () => {
+    const { body } = await create({
+      customerId: ids.cust,
+      items: [
+        { type: 'service', description: 'S', quantity: 1, unitPrice: 20 },
+      ],
+    }).expect(201);
+    for (const a of ['start', 'conclude'])
+      await http()
+        .post(`/service-orders/${body.id}/${a}`)
+        .set(bearer(tok.admin))
+        .expect(201);
+    const got = (
+      await http()
+        .get(`/service-orders/${body.id}`)
+        .set(bearer(tok.admin))
+        .expect(200)
+    ).body;
+    const skew = Math.abs(
+      new Date(got.concludedAt).getTime() - new Date(got.createdAt).getTime(),
+    );
+    expect(skew).toBeLessThan(60_000);
+  });
+
   it('AC9: billing records payment, creates FinancialEntry only with an open register, then is read-only', async () => {
     const mk = async () => {
       const { body } = await create().expect(201);

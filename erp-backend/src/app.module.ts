@@ -26,7 +26,12 @@ import { RecurrenceModule } from './modules/recurrence/recurrence.module';
 import { validateEnv } from './config/env.validation';
 
 const nodeEnv = process.env.NODE_ENV || 'development';
-const envFilePath = [`.env.${nodeEnv}.local`, `.env.${nodeEnv}`, '.env.local', '.env'];
+const envFilePath = [
+  `.env.${nodeEnv}.local`,
+  `.env.${nodeEnv}`,
+  '.env.local',
+  '.env',
+];
 
 @Module({
   imports: [
@@ -45,6 +50,7 @@ const envFilePath = [`.env.${nodeEnv}.local`, `.env.${nodeEnv}`, '.env.local', '
         password: configService.get('DB_PASSWORD'),
         database: configService.get('DB_DATABASE'),
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
+        extra: { options: '-c timezone=UTC' },
         synchronize: false,
         logging: configService.get('NODE_ENV') === 'development',
       }),
