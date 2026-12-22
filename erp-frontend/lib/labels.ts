@@ -79,3 +79,30 @@ export function stockOriginLabel(origin?: string | null): string {
   if (!origin) return '-';
   return STOCK_ORIGIN_LABELS[origin.toLowerCase()] ?? origin;
 }
+
+export const MODULE_KEYS = [
+  'pdv',
+  'caixa',
+  'estoque',
+  'nfce',
+  'servicos',
+  'nfse',
+  'recorrencia',
+  'integracao_agendador',
+] as const;
+export type ModuleKey = (typeof MODULE_KEYS)[number];
+
+export const MODULE_INFO: Record<ModuleKey, { label: string; description: string }> = {
+  pdv: { label: 'PDV', description: 'Frente de caixa para vendas no balcão.' },
+  caixa: { label: 'Caixa', description: 'Abertura e fechamento de caixa e lançamentos financeiros.' },
+  estoque: { label: 'Estoque', description: 'Produtos, categorias e movimentação de estoque.' },
+  nfce: { label: 'NFC-e', description: 'Emissão de NFC-e nas vendas do PDV.' },
+  servicos: { label: 'Serviços', description: 'Ordens de serviço, peças e faturamento.' },
+  nfse: { label: 'NFS-e', description: 'Emissão de NFS-e a partir das ordens de serviço.' },
+  recorrencia: { label: 'Recorrência', description: 'Contratos que geram cobranças automaticamente.' },
+  integracao_agendador: { label: 'Integração Agendador', description: 'Recebe ordens de serviço do sistema de agendamento.' },
+};
+
+export function moduleLabel(key: string): string {
+  return MODULE_INFO[key as ModuleKey]?.label ?? key;
+}

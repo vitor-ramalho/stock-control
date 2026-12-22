@@ -12,6 +12,7 @@ import { DeleteCategoryDialog } from '@/components/categories/delete-category-di
 import { Category } from '@/types';
 import { FolderTree } from 'lucide-react';
 import { withAuth } from '@/components/auth/with-auth';
+import { withModule } from '@/components/module-gate';
 
 function CategoriesPage() {
   const { data: categories, isLoading, error } = useCategories();
@@ -100,4 +101,4 @@ function CategoriesPage() {
   );
 }
 
-export default withAuth(CategoriesPage, ['admin', 'manager']);
+export default withAuth(withModule(CategoriesPage, 'estoque'), ['admin', 'manager']);

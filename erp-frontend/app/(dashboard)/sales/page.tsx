@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth, format } from 'date-fns';
 import { formatCurrency } from '@/lib/currency';
 import { withAuth } from '@/components/auth/with-auth';
+import { withModule } from '@/components/module-gate';
 
 type DateFilter = 'all' | 'today' | 'week' | 'month';
 
@@ -245,4 +246,4 @@ function SalesPage() {
   );
 }
 
-export default withAuth(SalesPage, ['admin', 'manager', 'cashier']);
+export default withAuth(withModule(SalesPage, 'pdv'), ['admin', 'manager', 'cashier']);

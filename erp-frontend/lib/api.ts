@@ -27,6 +27,8 @@ api.interceptors.request.use(
   }
 );
 
+export const MODULE_DISABLED_EVENT = 'softv:module-disabled';
+
 const AUTH_PATHS = ['/auth/login', '/auth/refresh', '/auth/register'];
 
 type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
@@ -79,6 +81,11 @@ api.interceptors.response.use(
       } else if (!isAuthCall) {
         forceLogout();
       }
+    }
+    const data = error.response?.data as { code?: string } | undefined;
+    if (error.response?.status === 403 && data?.code === 'MODULE_DISABLED' && typeof window !== 'undefined') {
+      // Providers refetches /me/modules; ModuleGate/sidebar react. No redirect (avoids loops).
+      window.dispatchEvent(new Event(MODULE_DISABLED_EVENT));
     }
     return Promise.reject(error);
   }

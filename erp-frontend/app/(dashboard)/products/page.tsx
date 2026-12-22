@@ -22,6 +22,7 @@ import { ErrorState, EmptyState } from '@/components/ui/states';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Product } from '@/types';
 import { withAuth } from '@/components/auth/with-auth';
+import { withModule } from '@/components/module-gate';
 
 const productSchema = z.object({
   name: z.string().min(1, 'Nome é obrigatório'),
@@ -364,4 +365,4 @@ function ProductsPage() {
   );
 }
 
-export default withAuth(ProductsPage, ['admin', 'manager']);
+export default withAuth(withModule(ProductsPage, 'estoque'), ['admin', 'manager']);

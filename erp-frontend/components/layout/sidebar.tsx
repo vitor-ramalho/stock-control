@@ -17,6 +17,9 @@ import {
   UserPlus,
   Shield,
   Building,
+  Wrench,
+  Repeat,
+  Plug,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -24,17 +27,25 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { roleLabel } from '@/lib/labels';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useModules } from '@/hooks/use-modules';
+import type { ModuleKey } from '@/lib/labels';
 
-const navigation = [
+type Perms = ReturnType<typeof usePermissions>;
+type NavItem = { name: string; href: string; icon: typeof Package; visible: (p: Perms) => boolean; module?: ModuleKey };
+
+const navigation: NavItem[] = [
   { name: 'Painel', href: '/dashboard', icon: LayoutDashboard, visible: () => true },
-  { name: 'Produtos', href: '/products', icon: Package, visible: (p: ReturnType<typeof usePermissions>) => p.canManageProducts },
-  { name: 'Categorias', href: '/categories', icon: FolderTree, visible: (p: ReturnType<typeof usePermissions>) => p.canManageCategories },
-  { name: 'Estoque', href: '/stock', icon: Archive, visible: (p: ReturnType<typeof usePermissions>) => p.canManageStock },
-  { name: 'Caixa', href: '/cash', icon: Wallet, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessCash },
-  { name: 'Vendas', href: '/sales', icon: ShoppingCart, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessSales },
-  { name: 'PDV', href: '/pos', icon: Monitor, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessPOS },
+  { name: 'Produtos', href: '/products', icon: Package, visible: (p: ReturnType<typeof usePermissions>) => p.canManageProducts, module: 'estoque' },
+  { name: 'Categorias', href: '/categories', icon: FolderTree, visible: (p: ReturnType<typeof usePermissions>) => p.canManageCategories, module: 'estoque' },
+  { name: 'Estoque', href: '/stock', icon: Archive, visible: (p: ReturnType<typeof usePermissions>) => p.canManageStock, module: 'estoque' },
+  { name: 'Caixa', href: '/cash', icon: Wallet, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessCash, module: 'caixa' },
+  { name: 'Vendas', href: '/sales', icon: ShoppingCart, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessSales, module: 'pdv' },
+  { name: 'PDV', href: '/pos', icon: Monitor, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessPOS, module: 'pdv' },
   { name: 'Clientes', href: '/customers', icon: Users, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessCustomers },
-  { name: 'Fiscal', href: '/fiscal', icon: Building, visible: (p: ReturnType<typeof usePermissions>) => p.canManageFiscalConfig },
+  { name: 'Fiscal', href: '/fiscal', icon: Building, visible: (p: ReturnType<typeof usePermissions>) => p.canManageFiscalConfig, module: 'nfce' },
+  { name: 'Serviços', href: '/servicos', icon: Wrench, visible: (p: Perms) => p.canAccessSales, module: 'servicos' },
+  { name: 'Recorrência', href: '/recorrencia', icon: Repeat, visible: (p: Perms) => p.canManageProducts, module: 'recorrencia' },
+  { name: 'Integrações', href: '/integracoes', icon: Plug, visible: (p: Perms) => p.canManageUsers, module: 'integracao_agendador' },
   { name: 'Usuários', href: '/users', icon: UserPlus, visible: (p: ReturnType<typeof usePermissions>) => p.canManageUsers },
   { name: 'Relatórios', href: '/reports', icon: FileText, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessReports },
 ];
@@ -44,6 +55,7 @@ export function Sidebar() {
   const { user } = useAuth();
   const permissions = usePermissions();
   const logout = useLogout();
+  const { isEnabled } = useModules();
 
   return (
     <aside className="w-64 bg-gray-900 text-white flex flex-col h-full">
@@ -53,7 +65,7 @@ export function Sidebar() {
       </div>
       
       <nav className="flex-1 space-y-1 px-3">
-        {navigation.filter((item) => item.visible(permissions)).map((item) => {
+        {navigation.filter((item) => item.visible(permissions) && (!item.module || isEnabled(item.module))).map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href;
           return (

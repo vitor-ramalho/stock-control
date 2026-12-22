@@ -4,6 +4,7 @@ import { openDanfe } from '@/lib/open-danfe';
 import { useMemo, useState } from 'react';
 import { Building2, FileDown, FileText, PlusCircle } from 'lucide-react';
 import { withAuth } from '@/components/auth/with-auth';
+import { withModule } from '@/components/module-gate';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -704,4 +705,4 @@ function FiscalPage() {
   );
 }
 
-export default withAuth(FiscalPage, ['admin', 'superadmin']);
+export default withAuth(withModule(FiscalPage, 'nfce'), ['admin', 'superadmin']);

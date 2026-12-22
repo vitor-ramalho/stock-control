@@ -12,6 +12,7 @@ import { Product } from '@/types';
 import { Archive, TrendingDown, AlertTriangle } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { withAuth } from '@/components/auth/with-auth';
+import { withModule } from '@/components/module-gate';
 import { isLowStock } from '@/lib/stock';
 
 function StockPage() {
@@ -144,4 +145,4 @@ function StockPage() {
   );
 }
 
-export default withAuth(StockPage, ['admin', 'manager']);
+export default withAuth(withModule(StockPage, 'estoque'), ['admin', 'manager']);

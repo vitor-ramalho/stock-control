@@ -16,6 +16,7 @@ import { MovementsList } from '@/components/cash-register/movements-list';
 import { Wallet, Plus, Lock, RefreshCw } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { withAuth } from '@/components/auth/with-auth';
+import { withModule } from '@/components/module-gate';
 
 function CashRegisterPage() {
   const { data: cashRegister, isLoading, error, refetch } = useCurrentCashRegister();
@@ -148,4 +149,4 @@ function CashRegisterPage() {
   );
 }
 
-export default withAuth(CashRegisterPage, ['admin', 'manager', 'cashier']);
+export default withAuth(withModule(CashRegisterPage, 'caixa'), ['admin', 'manager', 'cashier']);

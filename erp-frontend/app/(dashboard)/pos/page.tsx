@@ -15,6 +15,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import { withAuth } from '@/components/auth/with-auth';
+import { withModule } from '@/components/module-gate';
 
 function POSPage() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -150,4 +151,4 @@ function POSPage() {
   );
 }
 
-export default withAuth(POSPage, ['admin', 'manager', 'cashier']);
+export default withAuth(withModule(POSPage, 'pdv'), ['admin', 'manager', 'cashier']);

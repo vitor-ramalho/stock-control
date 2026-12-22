@@ -2,7 +2,9 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
+import { MODULE_DISABLED_EVENT } from '@/lib/api';
+import { MODULES_QUERY_KEY } from '@/hooks/use-modules';
 import { Toaster } from 'sonner';
 
 export function Providers({ children }: { children: ReactNode }) {
@@ -21,6 +23,12 @@ export function Providers({ children }: { children: ReactNode }) {
         },
       })
   );
+
+  useEffect(() => {
+    const onDisabled = () => queryClient.invalidateQueries({ queryKey: MODULES_QUERY_KEY });
+    window.addEventListener(MODULE_DISABLED_EVENT, onDisabled);
+    return () => window.removeEventListener(MODULE_DISABLED_EVENT, onDisabled);
+  }, [queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>
