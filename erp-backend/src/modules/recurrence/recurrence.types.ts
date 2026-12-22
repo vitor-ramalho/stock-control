@@ -1,10 +1,4 @@
-/**
- * Optional NFS-e emitter, provided by the NFS-e module. Wiring point (orchestrator, after T7):
- * in NfseModule add
- *   { provide: RECURRENCE_NFSE_EMITTER, useExisting: NfseService }  // exported
- * and import NfseModule into RecurrenceModule (or make a @Global provider). Until then
- * runs with autoNfse record "NFS-e pendente: módulo não disponível".
- */
+/** Optional NFS-e emitter; provided by NfseModule (useExisting NfseService), imported by RecurrenceModule. */
 export const RECURRENCE_NFSE_EMITTER = 'RECURRENCE_NFSE_EMITTER';
 
 export interface RecurrenceNfseEmitter {

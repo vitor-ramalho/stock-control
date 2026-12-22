@@ -7,6 +7,7 @@ import { FiscalStateHistory } from '../fiscal-documents/entities/fiscal-state-hi
 import { FiscalTransmissionAttempt } from '../fiscal-documents/entities/fiscal-transmission-attempt.entity';
 import { FiscalEvent } from '../fiscal-documents/entities/fiscal-event.entity';
 import { FiscalDocumentsModule } from '../fiscal-documents/fiscal-documents.module';
+import { RECURRENCE_NFSE_EMITTER } from '../recurrence/recurrence.types';
 import { ServiceOrder } from '../service-orders/entities/service-order.entity';
 import { ServiceOrdersModule } from '../service-orders/service-orders.module';
 import { NfseNacionalAdapter } from './adapters/nfse-nacional.adapter';
@@ -35,6 +36,7 @@ import { NfseAuthorizationPort } from './ports/nfse-authorization.port';
   controllers: [NfseController],
   providers: [
     NfseService,
+    { provide: RECURRENCE_NFSE_EMITTER, useExisting: NfseService },
     {
       provide: NfseAuthorizationPort,
       useFactory: () =>
@@ -43,6 +45,6 @@ import { NfseAuthorizationPort } from './ports/nfse-authorization.port';
           : new NfseNacionalAdapter(),
     },
   ],
-  exports: [NfseService],
+  exports: [NfseService, RECURRENCE_NFSE_EMITTER],
 })
 export class NfseModule {}
