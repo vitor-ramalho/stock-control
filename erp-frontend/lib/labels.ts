@@ -106,3 +106,38 @@ export const MODULE_INFO: Record<ModuleKey, { label: string; description: string
 export function moduleLabel(key: string): string {
   return MODULE_INFO[key as ModuleKey]?.label ?? key;
 }
+
+export const SERVICE_ORDER_STATUSES = ['aberta', 'em_andamento', 'concluida', 'faturada', 'cancelada'] as const;
+export type ServiceOrderStatus = (typeof SERVICE_ORDER_STATUSES)[number];
+
+const SERVICE_ORDER_STATUS_LABELS: Record<ServiceOrderStatus, string> = {
+  aberta: 'Aberta',
+  em_andamento: 'Em andamento',
+  concluida: 'Concluída',
+  faturada: 'Faturada',
+  cancelada: 'Cancelada',
+};
+
+export function serviceOrderStatusLabel(status?: string | null): string {
+  if (!status) return '-';
+  return SERVICE_ORDER_STATUS_LABELS[status as ServiceOrderStatus] ?? status;
+}
+
+export const SERVICE_ORDER_ORIGINS = ['manual', 'agendador', 'recorrencia'] as const;
+export type ServiceOrderOrigin = (typeof SERVICE_ORDER_ORIGINS)[number];
+
+const SERVICE_ORDER_ORIGIN_LABELS: Record<ServiceOrderOrigin, string> = {
+  manual: 'Manual',
+  agendador: 'Agendador',
+  recorrencia: 'Recorrência',
+};
+
+export function serviceOrderOriginLabel(origin?: string | null): string {
+  if (!origin) return '-';
+  return SERVICE_ORDER_ORIGIN_LABELS[origin as ServiceOrderOrigin] ?? origin;
+}
+
+/** "OS-000042" */
+export function serviceOrderNumber(n: number): string {
+  return `OS-${String(n).padStart(6, '0')}`;
+}
