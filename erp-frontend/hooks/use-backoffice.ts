@@ -31,8 +31,11 @@ export function useBackofficeTenants() {
   return useQuery<Tenant[]>({
     queryKey: ['backoffice-tenants'],
     queryFn: async () => {
-      const response = await api.get('/backoffice/tenants');
-      return response.data;
+      // Endpoint is paginated; the pagination UI is a later task, so fetch the max page.
+      const response = await api.get('/backoffice/tenants', {
+        params: { page: 1, pageSize: 100 },
+      });
+      return response.data.items;
     },
   });
 }

@@ -5,8 +5,16 @@ import {
   Param,
   Patch,
   Post,
+  Put,
+  Query,
+  BadRequestException,
   UseGuards,
 } from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { BackofficeAuditService } from '../entitlements/backoffice-audit.service';
+import { EntitlementsService } from '../entitlements/entitlements.service';
+import { isModuleKey } from '../entitlements/module-keys';
+import { SetModuleDto } from './dto/set-module.dto';
 import { BackofficeService } from './backoffice.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -19,11 +27,23 @@ import { UpdateTenantUserDto } from './dto/update-tenant-user.dto';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(UserRole.SUPERADMIN)
 export class BackofficeController {
-  constructor(private readonly backofficeService: BackofficeService) {}
+  constructor(
+    private readonly backofficeService: BackofficeService,
+    private readonly entitlements: EntitlementsService,
+    private readonly audit: BackofficeAuditService,
+  ) {}
 
   @Get('tenants')
-  findAllTenants() {
-    return this.backofficeService.findAllTenants();
+  findAllTenants(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.backofficeService.findAllTenants(
+      Number(page) || 1,
+      Number(pageSize) || 20,
+      search,
+    );
   }
 
   @Get('tenants/:id')
@@ -40,8 +60,13 @@ export class BackofficeController {
   createTenantUser(
     @Param('id') id: string,
     @Body() createTenantUserDto: CreateTenantUserDto,
+    @CurrentUser() actor: { userId: string },
   ) {
-    return this.backofficeService.createTenantUser(id, createTenantUserDto);
+    return this.backofficeService.createTenantUser(
+      id,
+      createTenantUserDto,
+      actor.userId,
+    );
   }
 
   @Patch('tenants/:tenantId/users/:userId')
@@ -49,11 +74,13 @@ export class BackofficeController {
     @Param('tenantId') tenantId: string,
     @Param('userId') userId: string,
     @Body() updateTenantUserDto: UpdateTenantUserDto,
+    @CurrentUser() actor: { userId: string },
   ) {
     return this.backofficeService.updateTenantUser(
       tenantId,
       userId,
       updateTenantUserDto,
+      actor.userId,
     );
   }
 
@@ -62,11 +89,13 @@ export class BackofficeController {
     @Param('tenantId') tenantId: string,
     @Param('userId') userId: string,
     @Body() updateDto: { isActive: boolean },
+    @CurrentUser() actor: { userId: string },
   ) {
     return this.backofficeService.updateTenantUserStatus(
       tenantId,
       userId,
       updateDto.isActive,
+      actor.userId,
     );
   }
 
@@ -74,7 +103,42 @@ export class BackofficeController {
   updateTenantStatus(
     @Param('id') id: string,
     @Body() updateDto: { isActive: boolean },
+    @CurrentUser() actor: { userId: string },
   ) {
-    return this.backofficeService.updateTenantStatus(id, updateDto.isActive);
+    return this.backofficeService.updateTenantStatus(
+      id,
+      updateDto.isActive,
+      actor.userId,
+    );
+  }
+
+  @Get('tenants/:id/modules')
+  async listTenantModules(@Param('id') id: string) {
+    await this.backofficeService.ensureTenantExists(id);
+    return this.entitlements.list(id);
+  }
+
+  @Put('tenants/:id/modules/:module')
+  async setTenantModule(
+    @Param('id') id: string,
+    @Param('module') module: string,
+    @Body() dto: SetModuleDto,
+    @CurrentUser() actor: { userId: string },
+  ) {
+    if (!isModuleKey(module)) {
+      throw new BadRequestException(`Módulo desconhecido: ${module}`);
+    }
+    await this.backofficeService.ensureTenantExists(id);
+    return this.entitlements.set(actor.userId, id, module, dto.enabled);
+  }
+
+  @Get('tenants/:id/audit')
+  async tenantAudit(
+    @Param('id') id: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    await this.backofficeService.ensureTenantExists(id);
+    return this.audit.list(id, Number(page) || 1, Number(pageSize) || 20);
   }
 }

@@ -4,11 +4,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { ILike, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { Tenant } from '../tenant/entities/tenant.entity';
 import { User } from '../users/entities/user.entity';
 import { revokesSessions } from '../users/session-revocation';
+import { BackofficeAuditService } from '../entitlements/backoffice-audit.service';
 import { CreateTenantUserDto } from './dto/create-tenant-user.dto';
 import { UpdateTenantUserDto } from './dto/update-tenant-user.dto';
 
@@ -19,23 +20,35 @@ export class BackofficeService {
     private readonly tenantRepository: Repository<Tenant>,
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
+    private readonly audit: BackofficeAuditService,
   ) {}
 
-  async findAllTenants() {
-    const tenants = await this.tenantRepository.find({
-      order: {
-        createdAt: 'DESC',
-      },
+  async findAllTenants(page = 1, pageSize = 20, search?: string) {
+    const size = Math.min(Math.max(pageSize, 1), 100);
+    const current = Math.max(page, 1);
+    const term = search?.trim();
+    // ILIKE wildcards in user input are escaped so search stays a plain substring match.
+    const like = term ? `%${term.replace(/[\\%_]/g, '\\$&')}%` : undefined;
+    const [tenants, total] = await this.tenantRepository.findAndCount({
+      where: like ? [{ name: ILike(like) }, { slug: ILike(like) }] : {},
+      order: { createdAt: 'DESC' },
+      skip: (current - 1) * size,
+      take: size,
     });
 
-    return tenants.map((tenant) => ({
-      id: tenant.id,
-      name: tenant.name,
-      slug: tenant.slug,
-      isActive: tenant.isActive,
-      createdAt: tenant.createdAt,
-      updatedAt: tenant.updatedAt,
-    }));
+    return {
+      items: tenants.map((tenant) => ({
+        id: tenant.id,
+        name: tenant.name,
+        slug: tenant.slug,
+        isActive: tenant.isActive,
+        createdAt: tenant.createdAt,
+        updatedAt: tenant.updatedAt,
+      })),
+      total,
+      page: current,
+      pageSize: size,
+    };
   }
 
   async findOneTenant(id: string) {
@@ -70,7 +83,11 @@ export class BackofficeService {
     return users.map((user) => this.sanitizeUser(user));
   }
 
-  async createTenantUser(tenantId: string, dto: CreateTenantUserDto) {
+  async createTenantUser(
+    tenantId: string,
+    dto: CreateTenantUserDto,
+    actorUserId: string,
+  ) {
     await this.ensureTenantExists(tenantId);
 
     const existingUser = await this.userRepository.findOne({
@@ -95,10 +112,32 @@ export class BackofficeService {
     });
 
     const savedUser = await this.userRepository.save(user);
+    await this.audit.record(actorUserId, tenantId, 'user.create', {
+      userId: savedUser.id,
+      email: savedUser.email,
+      role: savedUser.role,
+    });
     return this.sanitizeUser(savedUser);
   }
 
   async updateTenantUser(
+    tenantId: string,
+    userId: string,
+    dto: UpdateTenantUserDto,
+    actorUserId: string,
+  ) {
+    const saved = await this.applyUserUpdate(tenantId, userId, dto);
+    // Never log the password value, only that it changed.
+    const { password, ...rest } = dto;
+    await this.audit.record(actorUserId, tenantId, 'user.update', {
+      userId,
+      ...rest,
+      ...(password ? { passwordChanged: true } : {}),
+    });
+    return saved;
+  }
+
+  private async applyUserUpdate(
     tenantId: string,
     userId: string,
     dto: UpdateTenantUserDto,
@@ -146,8 +185,13 @@ export class BackofficeService {
     tenantId: string,
     userId: string,
     isActive: boolean,
+    actorUserId: string,
   ) {
-    const updated = await this.updateTenantUser(tenantId, userId, { isActive });
+    const updated = await this.applyUserUpdate(tenantId, userId, { isActive });
+    await this.audit.record(actorUserId, tenantId, 'user.status', {
+      userId,
+      isActive,
+    });
 
     return {
       ...updated,
@@ -155,7 +199,7 @@ export class BackofficeService {
     };
   }
 
-  async updateTenantStatus(id: string, isActive: boolean) {
+  async updateTenantStatus(id: string, isActive: boolean, actorUserId: string) {
     const tenant = await this.tenantRepository.findOne({
       where: { id },
     });
@@ -166,6 +210,7 @@ export class BackofficeService {
 
     tenant.isActive = isActive;
     await this.tenantRepository.save(tenant);
+    await this.audit.record(actorUserId, id, 'tenant.status', { isActive });
 
     return {
       id: tenant.id,
@@ -175,7 +220,7 @@ export class BackofficeService {
     };
   }
 
-  private async ensureTenantExists(tenantId: string) {
+  async ensureTenantExists(tenantId: string) {
     const tenant = await this.tenantRepository.findOne({
       where: { id: tenantId },
     });
