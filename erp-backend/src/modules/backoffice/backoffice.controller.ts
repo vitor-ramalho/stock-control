@@ -8,6 +8,7 @@ import {
   Put,
   Query,
   BadRequestException,
+  UnprocessableEntityException,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -15,6 +16,7 @@ import { BackofficeAuditService } from '../entitlements/backoffice-audit.service
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { isModuleKey } from '../entitlements/module-keys';
 import { SetModuleDto } from './dto/set-module.dto';
+import { NfseService } from '../nfse/nfse.service';
 import { IntegrationKeysService } from '../integrations/integration-keys.service';
 import { BackofficeService } from './backoffice.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -33,6 +35,7 @@ export class BackofficeController {
     private readonly entitlements: EntitlementsService,
     private readonly audit: BackofficeAuditService,
     private readonly integrationKeys: IntegrationKeysService,
+    private readonly nfse: NfseService,
   ) {}
 
   @Get('tenants')
@@ -138,6 +141,28 @@ export class BackofficeController {
   async listIntegrationKeys(@Param('id') id: string) {
     await this.backofficeService.ensureTenantExists(id);
     return this.integrationKeys.list(id);
+  }
+
+  @Get('tenants/:id/nfse-readiness')
+  async nfseReadiness(@Param('id') id: string) {
+    await this.backofficeService.ensureTenantExists(id);
+    try {
+      return await this.nfse.readiness(id);
+    } catch (e) {
+      if (!(e instanceof UnprocessableEntityException)) throw e;
+      return {
+        ready: false,
+        checks: [
+          {
+            key: 'establishment',
+            label: 'Estabelecimento fiscal',
+            ok: false,
+            blocking: true,
+            detail: e.message,
+          },
+        ],
+      };
+    }
   }
 
   @Get('tenants/:id/audit')

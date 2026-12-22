@@ -135,6 +135,34 @@ describe('Entitlements E2E', () => {
     expect(audit.body).toMatchObject({ page: 1, pageSize: 50 });
   });
 
+  it('modules list carries requires/dependents; nfse-readiness explains a missing establishment', async () => {
+    const mods = await http()
+      .get(`/backoffice/tenants/${ids.tenantB}/modules`)
+      .set(bearer(tokens.superadmin))
+      .expect(200);
+    const by = (k: string) =>
+      mods.body.find((m: { module: string }) => m.module === k);
+    expect(by('nfse')).toMatchObject({
+      requires: ['servicos'],
+      dependents: [],
+    });
+    expect(by('servicos').dependents).toEqual(
+      expect.arrayContaining(['nfse', 'recorrencia']),
+    );
+    const r = await http()
+      .get(`/backoffice/tenants/${ids.tenantB}/nfse-readiness`)
+      .set(bearer(tokens.superadmin))
+      .expect(200);
+    expect(r.body).toMatchObject({
+      ready: false,
+      checks: [{ key: 'establishment', ok: false }],
+    });
+    await http()
+      .get(`/backoffice/tenants/${ids.tenantB}/nfse-readiness`)
+      .set(bearer(tokens.admin))
+      .expect(403);
+  });
+
   it('backoffice mutations are audited and tenant list is paginated/searchable', async () => {
     await http()
       .patch(`/backoffice/tenants/${ids.tenantB}/status`)
@@ -148,6 +176,7 @@ describe('Entitlements E2E', () => {
     expect(audit.body.items[0]).toMatchObject({
       action: 'tenant.status',
       payload: { isActive: false },
+      actorName: 'T',
     });
 
     const list = await http()

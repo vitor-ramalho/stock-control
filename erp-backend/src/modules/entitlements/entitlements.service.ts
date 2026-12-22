@@ -8,6 +8,7 @@ import {
   DEFAULT_MODULES,
   isModuleKey,
   ModuleKey,
+  MODULE_DEPENDENCIES,
   MODULE_KEYS,
 } from './module-keys';
 
@@ -37,6 +38,10 @@ export class EntitlementsService {
     return MODULE_KEYS.map((module) => ({
       module,
       enabled: enabled.has(module),
+      requires: MODULE_DEPENDENCIES[module] ?? [],
+      dependents: MODULE_KEYS.filter((m) =>
+        MODULE_DEPENDENCIES[m]?.includes(module),
+      ),
     }));
   }
 

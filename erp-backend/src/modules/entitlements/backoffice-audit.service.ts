@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { EntityManager, In, Repository } from 'typeorm';
+import { User } from '../users/entities/user.entity';
 import { BackofficeAuditLog } from './entities/backoffice-audit-log.entity';
 
 @Injectable()
@@ -33,6 +34,21 @@ export class BackofficeAuditService {
       skip: (current - 1) * size,
       take: size,
     });
-    return { items, total, page: current, pageSize: size };
+    const actorIds = [...new Set(items.map((i) => i.actorUserId))];
+    const users = actorIds.length
+      ? await this.repo.manager
+          .getRepository(User)
+          .find({ where: { id: In(actorIds) }, select: ['id', 'name'] })
+      : [];
+    const names = new Map(users.map((u) => [u.id, u.name]));
+    return {
+      items: items.map((i) => ({
+        ...i,
+        actorName: names.get(i.actorUserId) ?? null,
+      })),
+      total,
+      page: current,
+      pageSize: size,
+    };
   }
 }

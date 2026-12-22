@@ -257,6 +257,17 @@ describe('NFS-e E2E (STUB transmission)', () => {
     });
   });
 
+  it('a tenant with nfse but without nfce can read fiscal establishments and certificates', async () => {
+    await http()
+      .get('/fiscal/establishments')
+      .set(bearer(tok.adminB))
+      .expect(200);
+    await http()
+      .get(`/fiscal/establishments/${ids.est}/certificates`)
+      .set(bearer(tok.admin))
+      .expect(200);
+  });
+
   it('emits only for billed orders (409 otherwise)', async () => {
     const created = await http()
       .post('/service-orders')
