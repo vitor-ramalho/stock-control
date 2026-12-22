@@ -1,40 +1,48 @@
-'use client';
+"use client";
 
-import { formatCurrency } from '@/lib/currency';
-import { useQuery } from '@tanstack/react-query';
-import api from '@/lib/api';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { PageLoading } from '@/components/ui/loading-spinner';
-import { ErrorState } from '@/components/ui/states';
-import { DollarSign, Package, ShoppingCart } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import Link from 'next/link';
-import { Button } from '@/components/ui/button';
-import { useCurrentCashRegister } from '@/hooks/use-cash-register';
-import { paymentMethodLabel } from '@/lib/labels';
-import { salesByMethodEntries } from '@/components/cash-register/cash-summary-breakdown';
-import { isLowStock } from '@/lib/stock';
+import { formatCurrency } from "@/lib/currency";
+import { useQuery } from "@tanstack/react-query";
+import api from "@/lib/api";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageLoading } from "@/components/ui/loading-spinner";
+import { ErrorState } from "@/components/ui/states";
+import { DollarSign, Package, ShoppingCart } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { useCurrentCashRegister } from "@/hooks/use-cash-register";
+import { paymentMethodLabel } from "@/lib/labels";
+import { salesByMethodEntries } from "@/components/cash-register/cash-summary-breakdown";
+import { isLowStock } from "@/lib/stock";
+import { useModules } from "@/hooks/use-modules";
 
 export default function DashboardPage() {
+  const { isEnabled } = useModules();
   // Same backend summary as the Caixa page, so both show the same drawer cash.
   const { data: cashRegister } = useCurrentCashRegister();
-  const { data: stats, isLoading, error } = useQuery({
-    queryKey: ['dashboard'],
+  const {
+    data: stats,
+    isLoading,
+    error,
+  } = useQuery({
+    queryKey: ["dashboard"],
     queryFn: async () => {
-      const today = new Date().toISOString().split('T')[0];
+      const today = new Date().toISOString().split("T")[0];
 
       const [salesResult, productsResult] = await Promise.allSettled([
-        api.get('/sales', { params: { page: 1, limit: 100, startDate: today, endDate: today } }),
-        api.get('/products'),
+        api.get("/sales", {
+          params: { page: 1, limit: 100, startDate: today, endDate: today },
+        }),
+        api.get("/products"),
       ]);
 
       const salesData =
-        salesResult.status === 'fulfilled'
+        salesResult.status === "fulfilled"
           ? salesResult.value.data
           : { data: [], total: 0 };
 
       const productsData =
-        productsResult.status === 'fulfilled' ? productsResult.value.data : [];
+        productsResult.status === "fulfilled" ? productsResult.value.data : [];
 
       const todaySalesList = Array.isArray(salesData?.data)
         ? salesData.data
@@ -48,13 +56,18 @@ export default function DashboardPage() {
         0,
       );
 
-      const lowStockProducts = (Array.isArray(productsData) ? productsData : []).filter(
-        (product: { quantity?: number }) => isLowStock(Number(product.quantity || 0)),
+      const lowStockProducts = (
+        Array.isArray(productsData) ? productsData : []
+      ).filter((product: { quantity?: number }) =>
+        isLowStock(Number(product.quantity || 0)),
       );
 
       return {
         todaySales: {
-          count: typeof salesData?.total === 'number' ? salesData.total : todaySalesList.length,
+          count:
+            typeof salesData?.total === "number"
+              ? salesData.total
+              : todaySalesList.length,
           total: todaySalesTotal,
         },
         lowStockProducts,
@@ -73,59 +86,79 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Vendas de Hoje</CardTitle>
-            <ShoppingCart className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats?.todaySales?.count || 0}</div>
-            <p className="text-xs text-muted-foreground">
-              {formatCurrency(stats?.todaySales?.total ?? 0)} em receita
-            </p>
-          </CardContent>
-        </Card>
+        {isEnabled("pdv") && (
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium">
+                Vendas de Hoje
+              </CardTitle>
+              <ShoppingCart className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">
+                {stats?.todaySales?.count || 0}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {formatCurrency(stats?.todaySales?.total ?? 0)} em receita
+              </p>
+            </CardContent>
+          </Card>
+        )}
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Caixa</CardTitle>
-            <DollarSign className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            {cashRegister ? (
-              <>
-                <div className="text-2xl font-bold">
-                  {formatCurrency(cashRegister.summary.expectedCash)}
-                </div>
-                <p className="text-xs text-muted-foreground">em dinheiro na gaveta</p>
-                {salesByMethodEntries(cashRegister.summary).map(([method, value]) => (
-                  <p key={method} className="text-xs text-muted-foreground">
-                    {paymentMethodLabel(method)}: {formatCurrency(value)}
+        {isEnabled("caixa") && (
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium">Caixa</CardTitle>
+              <DollarSign className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              {cashRegister ? (
+                <>
+                  <div className="text-2xl font-bold">
+                    {formatCurrency(cashRegister.summary.expectedCash)}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    em dinheiro na gaveta
                   </p>
-                ))}
-                <Badge variant="outline" className="text-green-600 mt-1">Aberto</Badge>
-              </>
-            ) : (
-              <>
-                <div className="text-2xl font-bold">{formatCurrency(0)}</div>
-                <Badge variant="secondary">Fechado</Badge>
-              </>
-            )}
-          </CardContent>
-        </Card>
+                  {salesByMethodEntries(cashRegister.summary).map(
+                    ([method, value]) => (
+                      <p key={method} className="text-xs text-muted-foreground">
+                        {paymentMethodLabel(method)}: {formatCurrency(value)}
+                      </p>
+                    ),
+                  )}
+                  <Badge variant="outline" className="text-green-600 mt-1">
+                    Aberto
+                  </Badge>
+                </>
+              ) : (
+                <>
+                  <div className="text-2xl font-bold">{formatCurrency(0)}</div>
+                  <Badge variant="secondary">Fechado</Badge>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Estoque Baixo</CardTitle>
-            <Package className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {stats?.lowStockProducts?.length || 0}
-            </div>
-            <p className="text-xs text-muted-foreground">Produtos precisam de atenção</p>
-          </CardContent>
-        </Card>
+        {isEnabled("estoque") && (
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium">
+                Estoque Baixo
+              </CardTitle>
+              <Package className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">
+                {stats?.lowStockProducts?.length || 0}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Produtos precisam de atenção
+              </p>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       <Card>
@@ -134,17 +167,49 @@ export default function DashboardPage() {
         </CardHeader>
         <CardContent>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-            <Link href="/pos">
-              <Button className="w-full" size="lg">Abrir PDV</Button>
-            </Link>
-            <Link href="/products">
-              <Button variant="outline" className="w-full" size="lg">Produtos</Button>
-            </Link>
-            <Link href="/cash">
-              <Button variant="outline" className="w-full" size="lg">Caixa</Button>
-            </Link>
+            {isEnabled("pdv") && (
+              <Link href="/pos">
+                <Button className="w-full" size="lg">
+                  Abrir PDV
+                </Button>
+              </Link>
+            )}
+            {isEnabled("servicos") && (
+              <Link href="/servicos/nova">
+                <Button
+                  variant={isEnabled("pdv") ? "outline" : "default"}
+                  className="w-full"
+                  size="lg"
+                >
+                  Nova OS
+                </Button>
+              </Link>
+            )}
+            {isEnabled("estoque") && (
+              <Link href="/products">
+                <Button variant="outline" className="w-full" size="lg">
+                  Produtos
+                </Button>
+              </Link>
+            )}
+            {isEnabled("caixa") && (
+              <Link href="/cash">
+                <Button variant="outline" className="w-full" size="lg">
+                  Caixa
+                </Button>
+              </Link>
+            )}
+            {isEnabled("recorrencia") && (
+              <Link href="/recorrencia">
+                <Button variant="outline" className="w-full" size="lg">
+                  Recorrência
+                </Button>
+              </Link>
+            )}
             <Link href="/reports">
-              <Button variant="outline" className="w-full" size="lg">Relatórios</Button>
+              <Button variant="outline" className="w-full" size="lg">
+                Relatórios
+              </Button>
             </Link>
           </div>
         </CardContent>
