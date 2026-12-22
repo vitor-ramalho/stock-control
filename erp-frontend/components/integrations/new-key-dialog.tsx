@@ -56,7 +56,7 @@ export function NewKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChan
             </DialogHeader>
             <div className="flex gap-2">
               <Input readOnly value={secret} aria-label="Chave de integração" className="font-mono text-xs" />
-              <Button type="button" variant="outline" onClick={async () => setCopied(await copyText(secret) || copied)}>
+              <Button type="button" variant="outline" onClick={async () => { await copyText(secret); setCopied(true); }}>
                 {copied ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
                 Copiar
               </Button>
