@@ -4,7 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, In, Not, Repository } from 'typeorm';
+import { FiscalDocumentModel } from '../fiscal-config/enums/fiscal.enums';
 import { Sale, SaleStatus } from '../pos/entities/sale.entity';
 import { SaleItem } from '../pos/entities/sale-item.entity';
 import { Product } from '../products/entities/product.entity';
@@ -83,6 +84,7 @@ export class FiscalDocumentsService {
     const stuckDocuments = await this.fiscalDocumentRepository.find({
       where: {
         tenantId,
+        documentModel: Not(FiscalDocumentModel.NFSE), // NFS-e has its own resume flow
         state: FiscalDocumentState.TRANSMITTING,
       },
       order: {
@@ -693,7 +695,11 @@ export class FiscalDocumentsService {
 
   async getById(tenantId: string, documentId: string): Promise<FiscalDocument> {
     const document = await this.fiscalDocumentRepository.findOne({
-      where: { id: documentId, tenantId },
+      where: {
+        id: documentId,
+        tenantId,
+        documentModel: Not(FiscalDocumentModel.NFSE),
+      },
     });
 
     if (!document) {
@@ -783,6 +789,7 @@ export class FiscalDocumentsService {
     return this.fiscalDocumentRepository.find({
       where: {
         tenantId,
+        documentModel: Not(FiscalDocumentModel.NFSE),
       },
       order: {
         createdAt: 'DESC',

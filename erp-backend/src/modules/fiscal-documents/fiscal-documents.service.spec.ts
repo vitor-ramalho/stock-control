@@ -1,3 +1,5 @@
+import { FindOperator } from 'typeorm';
+import { FiscalDocumentModel } from '../fiscal-config/enums/fiscal.enums';
 import { FiscalDocumentsService } from './fiscal-documents.service';
 
 describe('FiscalDocumentsService.getDanfeHtml', () => {
@@ -51,5 +53,44 @@ describe('FiscalDocumentsService.getDanfeHtml', () => {
     expect(html).toContain('&lt;script&gt;');
     expect(html).not.toContain('<img');
     expect(html).not.toContain('<script');
+  });
+});
+
+describe('FiscalDocumentsService NFS-e isolation', () => {
+  const build = (repo: object) =>
+    new FiscalDocumentsService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      repo as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { getMode: () => 'STUB' } as never,
+    );
+  const excludesNfse = (where: { documentModel?: FindOperator<string> }) => {
+    expect(where.documentModel).toBeInstanceOf(FindOperator);
+    expect(where.documentModel?.type).toBe('not');
+    expect(where.documentModel?.value).toBe(FiscalDocumentModel.NFSE);
+  };
+
+  it('getById treats NFS-e documents as not found', async () => {
+    const findOne = jest.fn().mockResolvedValue(null);
+    await expect(build({ findOne }).getById('t', 'd')).rejects.toThrow(
+      'Fiscal document not found',
+    );
+    excludesNfse(findOne.mock.calls[0][0].where);
+  });
+
+  it('listDocuments and recoverStuckEmissions exclude NFS-e', async () => {
+    const find = jest.fn().mockResolvedValue([]);
+    const svc = build({ find });
+    await svc.listDocuments('t');
+    await svc.recoverStuckEmissions('t', 'u', { dryRun: true });
+    expect(find).toHaveBeenCalledTimes(2);
+    for (const c of find.mock.calls) excludesNfse(c[0].where);
   });
 });
