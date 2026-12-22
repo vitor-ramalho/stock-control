@@ -20,7 +20,7 @@ export function useFiscalDocumentBySale(saleId: string | null) {
   });
 }
 
-export function useFiscalDocuments(limit = 20) {
+export function useFiscalDocuments(limit = 20, enabled = true) {
   return useQuery<FiscalDocument[]>({
     queryKey: ['fiscal-documents', limit],
     queryFn: async () => {
@@ -30,6 +30,7 @@ export function useFiscalDocuments(limit = 20) {
       return response.data;
     },
     staleTime: 10000,
+    enabled,
   });
 }
 

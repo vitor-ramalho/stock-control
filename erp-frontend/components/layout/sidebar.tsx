@@ -31,7 +31,7 @@ import { useModules } from '@/hooks/use-modules';
 import type { ModuleKey } from '@/lib/labels';
 
 type Perms = ReturnType<typeof usePermissions>;
-type NavItem = { name: string; href: string; icon: typeof Package; visible: (p: Perms) => boolean; module?: ModuleKey };
+type NavItem = { name: string; href: string; icon: typeof Package; visible: (p: Perms) => boolean; module?: ModuleKey | ModuleKey[] };
 
 const navigation: NavItem[] = [
   { name: 'Painel', href: '/dashboard', icon: LayoutDashboard, visible: () => true },
@@ -42,7 +42,7 @@ const navigation: NavItem[] = [
   { name: 'Vendas', href: '/sales', icon: ShoppingCart, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessSales, module: 'pdv' },
   { name: 'PDV', href: '/pos', icon: Monitor, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessPOS, module: 'pdv' },
   { name: 'Clientes', href: '/customers', icon: Users, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessCustomers },
-  { name: 'Fiscal', href: '/fiscal', icon: Building, visible: (p: ReturnType<typeof usePermissions>) => p.canManageFiscalConfig, module: 'nfce' },
+  { name: 'Fiscal', href: '/fiscal', icon: Building, visible: (p: ReturnType<typeof usePermissions>) => p.canManageFiscalConfig, module: ['nfce', 'nfse'] },
   { name: 'Serviços', href: '/servicos', icon: Wrench, visible: (p: Perms) => p.canAccessSales, module: 'servicos' },
   { name: 'Recorrência', href: '/recorrencia', icon: Repeat, visible: (p: Perms) => p.canManageProducts, module: 'recorrencia' },
   { name: 'Integrações', href: '/integracoes', icon: Plug, visible: (p: Perms) => p.canManageUsers, module: 'integracao_agendador' },
@@ -65,7 +65,7 @@ export function Sidebar() {
       </div>
       
       <nav className="flex-1 space-y-1 px-3">
-        {navigation.filter((item) => item.visible(permissions) && (!item.module || isEnabled(item.module))).map((item) => {
+        {navigation.filter((item) => item.visible(permissions) && (!item.module || [item.module].flat().some(isEnabled))).map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href;
           return (

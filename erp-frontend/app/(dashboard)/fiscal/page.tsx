@@ -4,6 +4,8 @@ import { openDanfe } from '@/lib/open-danfe';
 import { useMemo, useState } from 'react';
 import { Building2, FileDown, FileText, PlusCircle } from 'lucide-react';
 import { withAuth } from '@/components/auth/with-auth';
+import { NfseConfigSection } from '@/components/fiscal/nfse-config-section';
+import { useModules } from '@/hooks/use-modules';
 import { withModule } from '@/components/module-gate';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -71,7 +73,10 @@ function FiscalPage() {
   const replaceCertificate = useReplaceCertificate();
   const replaceCsc = useReplaceCsc();
   const createFiscalAttachment = useCreateFiscalAttachment();
-  const fiscalDocumentsQuery = useFiscalDocuments(20);
+  const { isEnabled } = useModules();
+  const nfceOn = isEnabled('nfce');
+  const nfseOn = isEnabled('nfse');
+  const fiscalDocumentsQuery = useFiscalDocuments(20, nfceOn);
   const downloadAuthorizedXmlFile = useDownloadAuthorizedXmlFile();
   const getDanfeHtml = useGetDanfeHtml();
 
@@ -182,10 +187,11 @@ function FiscalPage() {
       <div className="space-y-2">
         <h1 className="text-3xl font-bold">Configuração Fiscal</h1>
         <p className="text-muted-foreground">
-          Cadastre e acompanhe a prontidão fiscal de cada estabelecimento para NF-e e NFC-e.
+          Cadastre e acompanhe a prontidão fiscal de cada estabelecimento para NF-e, NFC-e e NFS-e.
         </p>
       </div>
 
+      {nfceOn && (
       <Card>
         <CardHeader>
           <CardTitle>Notas Fiscais Recentes</CardTitle>
@@ -265,6 +271,7 @@ function FiscalPage() {
           )}
         </CardContent>
       </Card>
+      )}
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-2">
@@ -380,6 +387,7 @@ function FiscalPage() {
         </CardContent>
       </Card>
 
+      {nfceOn && (
       <Card>
         <CardHeader>
           <CardTitle>Prontidão Fiscal</CardTitle>
@@ -432,6 +440,7 @@ function FiscalPage() {
           )}
         </CardContent>
       </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -532,6 +541,7 @@ function FiscalPage() {
         </CardContent>
       </Card>
 
+      {nfceOn && (
       <Card>
         <CardHeader>
           <CardTitle>CSC da NFC-e</CardTitle>
@@ -604,6 +614,9 @@ function FiscalPage() {
           )}
         </CardContent>
       </Card>
+      )}
+
+      {nfseOn && <NfseConfigSection establishmentId={selectedEstablishmentId} />}
 
       <Card>
         <CardHeader>
@@ -705,4 +718,4 @@ function FiscalPage() {
   );
 }
 
-export default withAuth(withModule(FiscalPage, 'nfce'), ['admin', 'superadmin']);
+export default withAuth(withModule(FiscalPage, ['nfce', 'nfse']), ['admin', 'superadmin']);
