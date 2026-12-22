@@ -1,32 +1,32 @@
-# Resume point: servicos-nfse
+# Resume point — servicos-nfse (updated 2026-12-22 ~00:00 BRT)
 
-**Gates:** PRD approved · TECHPLAN approved. Both by the Orchestrator under delegated authority on
-2026-12-22.
+## State
+All tasks T1–T8 built on local branches (no push, no deploy):
+- A: stock-control `feat/servicos-nfse` (worktree stock-control-servicos)
+- B: scheduler `feat/agendador-os` (worktree scheduler-servicos)
 
-**In flight (2026-12-22):**
-- T1, entitlements backend: repo A, branch `feat/servicos-nfse`.
-- T6, Agendador OS producer: repo B, branch `feat/agendador-os`.
-- Research on the national NFS-e standard: `research-nfse-nacional.md`.
+T9 in progress: code review done (7 findings → all fixed with tests: NFS-e double-transmit, NFC-e paths touching NFS-e docs, autoNfse without module, inactive tenant inbound, bill atomicity, per-IP limit, SSRF in Agendador outbox) + timezone fix (process TZ=UTC + pg session UTC). QA gate running.
 
-**Next:**
-- T2 and T3 start after T1.
-- T5 next, then T7 once the research has landed.
-- T8 after T7, then T9 (QA and the GIF).
+## Verified locally (claude-in-chrome)
+- GIF 1 `~/Downloads/softv-fluxo-agendador-os-nfse.gif`: backoffice (modules/audit/NFS-e readiness) → integration key → Agendador settings → appointment realizado → OS-000002 in Caixa → start/conclude/bill PIX → NFS-e Autorizada (STUB). GIF keeps the last 50 frames only; the earliest backoffice frames may be cut.
+- GIF 2 `~/Downloads/softv-recorrencia-os-nfse.gif`: recurrence run → OS billed → NFS-e Autorizada.
 
-**Rules:**
-- No push to main or master.
-- No production changes.
-- Separate local ports and databases for each stack.
+## NOT verified
+- Real Sefin Nacional / produção restrita (needs the tenant's e-CNPJ A1). Fields marked UNCONFIRMED in nfse.constants.ts / adapter.
+- DANFSe PDF visual (opened as blob; not inspectable by the browser tool). No QR code.
+- XSD validation of the DPS.
 
-## T7 backend (NFS-e national): done, validated against STUB only
-- Module `erp-backend/src/modules/nfse`; migration `1768500000000-CreateNfse`.
-- Config lives in the new `establishment_nfse_configs` (one row per establishment), not in
-  `EstablishmentFiscalProfile`: that one is per model+environment and carries NFC-e/ICMS fields.
-- nDPS counter: `tenant_sequences` key `nfse-dps:<establishmentId>`. A rejected DPS consumes its nDPS;
-  re-emit creates a new `fiscal_documents` row.
-- `accessKey` widened to varchar(50) (NFS-e chave). `NFSE_TRANSMISSION_MODE` defaults to STUB outside
-  production and NACIONAL in production; STUB in production fails at boot.
-- DANFSe is a dependency-free text PDF without QR code (no PDF lib in the repo).
-- UNCONFIRMED (needs the Swagger / a real e-CNPJ in produção restrita): request/response JSON field
-  names, signature algorithm accepted by the Sefin, `xDescServ`/`cNBS` element order, `indDest` value,
-  pedRegEvento field layout, produção restrita base path, XSD validation (none ran).
+## Known gaps / follow-ups
+- STUB nNFSe counter is in-memory (resets on restart) — stub only.
+- Dashboard quick actions not module-gated.
+- Revoke audit entry shows raw payload (no key name).
+- Currency input in recurrence form takes reais (not cents) — consistent with OS form? check.
+- Next dev overlay "1 Issue" on the Caixa frontend not investigated.
+
+## Local demo
+- Caixa API :3010 (DB erp_demo on container softv-caixa-servicos-db :55432, NFSE_TRANSMISSION_MODE=STUB), web :3011
+- Agendador API :3020 (DB scheduler_servicos same container), web :3021
+- Test credentials in the session scratchpad only.
+
+## Next gate
+Stakeholder sign-off → then: push branches + PRs (stakeholder), real e-CNPJ homologation test, production env (NFSE_*, OS_CAIXA_ALLOWED_HOSTS).
