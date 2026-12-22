@@ -141,3 +141,45 @@ export function serviceOrderOriginLabel(origin?: string | null): string {
 export function serviceOrderNumber(n: number): string {
   return `OS-${String(n).padStart(6, '0')}`;
 }
+
+export const CONTRACT_STATUSES = ['ativo', 'pausado', 'encerrado'] as const;
+export type ContractStatus = (typeof CONTRACT_STATUSES)[number];
+
+const CONTRACT_STATUS_LABELS: Record<ContractStatus, string> = {
+  ativo: 'Ativo',
+  pausado: 'Pausado',
+  encerrado: 'Encerrado',
+};
+
+export function contractStatusLabel(status?: string | null): string {
+  if (!status) return '-';
+  return CONTRACT_STATUS_LABELS[status as ContractStatus] ?? status;
+}
+
+export const RUN_STATUSES = ['generated', 'billed', 'nfse_requested', 'failed'] as const;
+export type RunStatus = (typeof RUN_STATUSES)[number];
+
+const RUN_STATUS_LABELS: Record<RunStatus, string> = {
+  generated: 'OS gerada',
+  billed: 'Faturada',
+  nfse_requested: 'NFS-e solicitada',
+  failed: 'Falhou',
+};
+
+export function runStatusLabel(status?: string | null): string {
+  if (!status) return '-';
+  return RUN_STATUS_LABELS[status as RunStatus] ?? status;
+}
+
+/** 'YYYY-MM-DD' -> '21/12/2026' without timezone shifts. */
+export function formatDateOnly(value?: string | null): string {
+  if (!value) return '-';
+  const [y, m, d] = value.slice(0, 10).split('-');
+  return `${d}/${m}/${y}`;
+}
+
+/** 'YYYY-MM' -> '12/2026' */
+export function formatCompetence(value: string): string {
+  const [y, m] = value.split('-');
+  return `${m}/${y}`;
+}
