@@ -7,14 +7,28 @@ import { EmptyState, ErrorState } from '@/components/ui/states';
 import { useBackofficeTenantAudit, type AuditEntry } from '@/hooks/use-backoffice';
 import { formatDateTime, moduleLabel } from '@/lib/labels';
 
+const ACTION_LABELS: Record<string, string> = {
+  'module.set': 'Módulo alterado',
+  'tenant.status': 'Status da empresa',
+  'user.create': 'Usuário criado',
+  'user.update': 'Usuário alterado',
+  'user.status': 'Status do usuário',
+  'integration_key.create': 'Chave de integração criada',
+  'integration_key.revoke': 'Chave de integração revogada',
+};
+
 function actionLabel(action: string): string {
-  return action === 'module.set' ? 'Módulo alterado' : action;
+  return ACTION_LABELS[action] ?? action;
 }
 
 function summary(e: AuditEntry): string {
   const { module, enabled } = e.payload as { module?: string; enabled?: boolean };
   if (e.action === 'module.set' && module) {
     return `${moduleLabel(module)}: ${enabled ? 'ativado' : 'desativado'}`;
+  }
+  const { name, prefix } = e.payload as { name?: string; prefix?: string };
+  if (e.action.startsWith('integration_key.') && (name || prefix)) {
+    return [name, prefix && `${prefix}…`].filter(Boolean).join(' · ');
   }
   return Object.keys(e.payload).length ? JSON.stringify(e.payload) : '-';
 }
