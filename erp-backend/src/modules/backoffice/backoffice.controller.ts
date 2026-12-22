@@ -15,6 +15,7 @@ import { BackofficeAuditService } from '../entitlements/backoffice-audit.service
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { isModuleKey } from '../entitlements/module-keys';
 import { SetModuleDto } from './dto/set-module.dto';
+import { IntegrationKeysService } from '../integrations/integration-keys.service';
 import { BackofficeService } from './backoffice.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -31,6 +32,7 @@ export class BackofficeController {
     private readonly backofficeService: BackofficeService,
     private readonly entitlements: EntitlementsService,
     private readonly audit: BackofficeAuditService,
+    private readonly integrationKeys: IntegrationKeysService,
   ) {}
 
   @Get('tenants')
@@ -130,6 +132,12 @@ export class BackofficeController {
     }
     await this.backofficeService.ensureTenantExists(id);
     return this.entitlements.set(actor.userId, id, module, dto.enabled);
+  }
+
+  @Get('tenants/:id/integration-keys')
+  async listIntegrationKeys(@Param('id') id: string) {
+    await this.backofficeService.ensureTenantExists(id);
+    return this.integrationKeys.list(id);
   }
 
   @Get('tenants/:id/audit')

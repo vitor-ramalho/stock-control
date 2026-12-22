@@ -1,3 +1,4 @@
+import { IntegrationsModule } from '../integrations/integrations.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BackofficeController } from './backoffice.controller';
@@ -6,7 +7,7 @@ import { Tenant } from '../tenant/entities/tenant.entity';
 import { User } from '../users/entities/user.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Tenant, User])],
+  imports: [TypeOrmModule.forFeature([Tenant, User]), IntegrationsModule],
   controllers: [BackofficeController],
   providers: [BackofficeService],
   exports: [BackofficeService],
