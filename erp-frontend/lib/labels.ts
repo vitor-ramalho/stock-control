@@ -183,3 +183,14 @@ export function formatCompetence(value: string): string {
   const [y, m] = value.split('-');
   return `${m}/${y}`;
 }
+
+export const NFSE_CANCEL_MOTIVOS = [
+  { value: 1, label: 'Erro na emissão' },
+  { value: 2, label: 'Serviço não prestado' },
+  { value: 9, label: 'Outros' },
+] as const;
+
+export function nfseEnvironmentLabel(mode: 'STUB' | 'NACIONAL' | undefined, env: 'HOMOLOGATION' | 'PRODUCTION'): string {
+  if (mode === 'STUB') return 'Simulador (STUB)';
+  return env === 'PRODUCTION' ? 'Produção' : 'Produção restrita';
+}

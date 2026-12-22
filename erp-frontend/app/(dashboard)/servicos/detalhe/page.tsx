@@ -7,6 +7,7 @@ import { ArrowLeft } from 'lucide-react';
 import { withAuth } from '@/components/auth/with-auth';
 import { withModule } from '@/components/module-gate';
 import { OrderOriginBadge, OrderStatusBadge } from '@/components/servicos/order-badges';
+import { NfsePanel } from '@/components/servicos/nfse-panel';
 import { OrderForm } from '@/components/servicos/order-form';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -177,15 +178,7 @@ function OrderDetail({ id }: { id: string }) {
         </CardContent>
       </Card>
 
-      {status === 'faturada' && (
-        <Card>
-          <CardHeader><CardTitle>NFS-e</CardTitle></CardHeader>
-          <CardContent>
-            {/* T7 replaces this placeholder with emit / status. */}
-            <p className="text-sm text-muted-foreground">Disponível com o módulo NFS-e</p>
-          </CardContent>
-        </Card>
-      )}
+      {status === 'faturada' && <NfsePanel orderId={order.id} />}
 
       <ConfirmDialog
         open={confirmCancel}
