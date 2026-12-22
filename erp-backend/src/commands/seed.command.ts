@@ -1,6 +1,8 @@
 import { Command, CommandRunner } from 'nest-commander';
 import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import { TenantModuleEntitlement } from '../modules/entitlements/entities/tenant-module.entity';
+import { DEFAULT_MODULES } from '../modules/entitlements/module-keys';
 import { Tenant } from '../modules/tenant/entities/tenant.entity';
 import { User, UserRole } from '../modules/users/entities/user.entity';
 
@@ -42,6 +44,16 @@ export class SeedCommand extends CommandRunner {
           isActive: true,
         });
         await queryRunner.manager.save(tenant);
+        await queryRunner.manager.save(
+          DEFAULT_MODULES.map((module) =>
+            queryRunner.manager.create(TenantModuleEntitlement, {
+              tenantId: tenant.id,
+              module,
+              enabled: true,
+              updatedBy: null,
+            }),
+          ),
+        );
         console.log('✅ Created default tenant');
       }
 

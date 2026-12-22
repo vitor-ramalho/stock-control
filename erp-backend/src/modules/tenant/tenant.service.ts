@@ -1,6 +1,7 @@
 import { Injectable, ConflictException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import { Tenant } from './entities/tenant.entity';
 import { CreateTenantDto } from './dto/create-tenant.dto';
 import { UpdateTenantDto } from './dto/update-tenant.dto';
@@ -10,6 +11,7 @@ export class TenantService {
   constructor(
     @InjectRepository(Tenant)
     private readonly tenantRepository: Repository<Tenant>,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   async create(createTenantDto: CreateTenantDto): Promise<Tenant> {
@@ -25,7 +27,9 @@ export class TenantService {
     }
 
     const tenant = this.tenantRepository.create(createTenantDto);
-    return this.tenantRepository.save(tenant);
+    const saved = await this.tenantRepository.save(tenant);
+    await this.entitlements.seedDefaults(saved.id);
+    return saved;
   }
 
   async findAll(): Promise<Tenant[]> {

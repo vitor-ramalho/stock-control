@@ -1,0 +1,20 @@
+import { Global, Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { BackofficeAuditService } from './backoffice-audit.service';
+import { EntitlementsController } from './entitlements.controller';
+import { EntitlementsService } from './entitlements.service';
+import { BackofficeAuditLog } from './entities/backoffice-audit-log.entity';
+import { TenantModuleEntitlement } from './entities/tenant-module.entity';
+import { ModuleGuard } from './module.guard';
+
+// Global so any controller can use @UseGuards(ModuleGuard) without importing this module.
+@Global()
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([TenantModuleEntitlement, BackofficeAuditLog]),
+  ],
+  controllers: [EntitlementsController],
+  providers: [EntitlementsService, BackofficeAuditService, ModuleGuard],
+  exports: [EntitlementsService, BackofficeAuditService, ModuleGuard],
+})
+export class EntitlementsModule {}
