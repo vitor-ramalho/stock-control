@@ -23,15 +23,20 @@ import { IntegrationKeysService } from './integration-keys.service';
 import { verifySignature } from './signature';
 
 const LIMIT_PER_MIN = 60;
+const IP_LIMIT_PER_MIN = 120;
 // shortcut: per-process in-memory counter (no throttler in app); use a shared store if the API is scaled out.
 const hits = new Map<string, { windowStart: number; count: number }>();
-function rateLimited(keyId: string, now = Date.now()): boolean {
+function rateLimited(
+  keyId: string,
+  limit = LIMIT_PER_MIN,
+  now = Date.now(),
+): boolean {
   const h = hits.get(keyId);
   if (!h || now - h.windowStart >= 60_000) {
     hits.set(keyId, { windowStart: now, count: 1 });
     return false;
   }
-  return ++h.count > LIMIT_PER_MIN;
+  return ++h.count > limit;
 }
 
 @Controller('integrations/inbound')
@@ -53,6 +58,9 @@ export class InboundServiceOrdersController {
     @Headers('x-softv-signature') signature: string | undefined,
     @Body() dto: InboundOrderDto,
   ) {
+    // shortcut: coarse per-IP cap before key lookup (req.ip is the proxy behind one); same in-memory limits as above.
+    if (rateLimited(`ip:${req.ip}`, IP_LIMIT_PER_MIN))
+      throw new HttpException('Too many requests', 429);
     const presented = /^Bearer (\S+)$/.exec(auth ?? '')?.[1];
     const found = presented ? await this.keys.resolve(presented) : null;
     if (
@@ -65,6 +73,12 @@ export class InboundServiceOrdersController {
     if (rateLimited(found.id))
       throw new HttpException('Too many requests', 429);
     const { tenantId } = found;
+    if (!(await this.keys.isTenantActive(tenantId))) {
+      throw new ForbiddenException({
+        code: 'TENANT_INACTIVE',
+        message: 'Tenant inativo',
+      });
+    }
     const [servicos, agendador] = await Promise.all([
       this.entitlements.isEnabled(tenantId, ModuleKey.SERVICOS),
       this.entitlements.isEnabled(tenantId, ModuleKey.INTEGRACAO_AGENDADOR),

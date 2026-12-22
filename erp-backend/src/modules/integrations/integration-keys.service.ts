@@ -90,6 +90,14 @@ export class IntegrationKeysService {
       : null;
   }
 
+  async isTenantActive(tenantId: string): Promise<boolean> {
+    const rows: { isActive: boolean }[] = await this.repo.manager.query(
+      `SELECT "isActive" FROM tenants WHERE id = $1`,
+      [tenantId],
+    );
+    return rows[0]?.isActive === true;
+  }
+
   touch(id: string) {
     return this.repo.update({ id }, { lastUsedAt: new Date() });
   }

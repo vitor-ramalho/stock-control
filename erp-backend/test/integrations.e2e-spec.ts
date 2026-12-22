@@ -228,4 +228,15 @@ describe('Integrations inbound E2E', () => {
     );
     expect(inB).toHaveLength(0);
   });
+
+  it('inactive tenant -> 403 TENANT_INACTIVE', async () => {
+    const { key } = await newKey(tok.a);
+    await ds.query(`UPDATE tenants SET "isActive"=false WHERE id=$1`, [ids.a]);
+    try {
+      const res = await inbound(key, `agendador:${suffix}-7`).expect(403);
+      expect(res.body.code).toBe('TENANT_INACTIVE');
+    } finally {
+      await ds.query(`UPDATE tenants SET "isActive"=true WHERE id=$1`, [ids.a]);
+    }
+  });
 });
