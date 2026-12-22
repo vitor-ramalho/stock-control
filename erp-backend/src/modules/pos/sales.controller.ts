@@ -2,6 +2,9 @@ import { Controller, Get, Param, UseGuards, Query } from '@nestjs/common';
 import { PosService } from './pos.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { ModuleGuard } from '../entitlements/module.guard';
+import { RequiresModule } from '../entitlements/requires-module.decorator';
+import { ModuleKey } from '../entitlements/module-keys';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
 import { UserRole } from '../users/entities/user.entity';
@@ -11,7 +14,8 @@ import { UserRole } from '../users/entities/user.entity';
  * Frontend uses /sales routes, so we provide them here
  */
 @Controller('sales')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
+@RequiresModule(ModuleKey.PDV)
 export class SalesController {
   constructor(private readonly posService: PosService) {}
 

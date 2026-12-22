@@ -12,12 +12,16 @@ import { CreateStockInDto } from './dto/create-stock-in.dto';
 import { CreateStockOutDto } from './dto/create-stock-out.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { ModuleGuard } from '../entitlements/module.guard';
+import { RequiresModule } from '../entitlements/requires-module.decorator';
+import { ModuleKey } from '../entitlements/module-keys';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
 import { UserRole } from '../users/entities/user.entity';
 
 @Controller('stock')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
+@RequiresModule(ModuleKey.ESTOQUE)
 export class StockController {
   constructor(private readonly stockService: StockService) {}
 

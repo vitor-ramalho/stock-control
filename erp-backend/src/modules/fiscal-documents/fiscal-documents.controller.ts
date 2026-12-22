@@ -13,6 +13,9 @@ import {
 import { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { ModuleGuard } from '../entitlements/module.guard';
+import { RequiresModule } from '../entitlements/requires-module.decorator';
+import { ModuleKey } from '../entitlements/module-keys';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../users/entities/user.entity';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
@@ -25,7 +28,8 @@ import { SetFiscalTransmissionModeDto } from './dto/set-fiscal-transmission-mode
 import { RecoverStuckEmissionsDto } from './dto/recover-stuck-emissions.dto';
 
 @Controller('fiscal/documents')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
+@RequiresModule(ModuleKey.NFCE)
 @Roles(UserRole.ADMIN, UserRole.SUPERADMIN)
 export class FiscalDocumentsController {
   constructor(private readonly fiscalDocumentsService: FiscalDocumentsService) {}

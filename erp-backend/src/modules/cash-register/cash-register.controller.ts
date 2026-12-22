@@ -4,6 +4,9 @@ import { OpenCashRegisterDto } from './dto/open-cash-register.dto';
 import { CloseCashRegisterDto } from './dto/close-cash-register.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { ModuleGuard } from '../entitlements/module.guard';
+import { RequiresModule } from '../entitlements/requires-module.decorator';
+import { ModuleKey } from '../entitlements/module-keys';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -16,7 +19,8 @@ interface AuthUserPayload {
 }
 
 @Controller('cash')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
+@RequiresModule(ModuleKey.CAIXA)
 export class CashRegisterController {
   constructor(private readonly cashRegisterService: CashRegisterService) {}
 

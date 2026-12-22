@@ -14,11 +14,15 @@ import { UpdateCategoryDto } from './dto/update-category.dto';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { ModuleGuard } from '../entitlements/module.guard';
+import { RequiresModule } from '../entitlements/requires-module.decorator';
+import { ModuleKey } from '../entitlements/module-keys';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../users/entities/user.entity';
 
 @Controller('categories')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
+@RequiresModule(ModuleKey.ESTOQUE)
 export class CategoryController {
   constructor(private readonly categoryService: CategoryService) {}
 

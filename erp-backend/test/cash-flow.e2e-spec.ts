@@ -6,6 +6,7 @@ import { randomBytes } from 'crypto';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { User, UserRole } from '../src/modules/users/entities/user.entity';
+import { EntitlementsService } from '../src/modules/entitlements/entitlements.service';
 import { Tenant } from '../src/modules/tenant/entities/tenant.entity';
 
 /**
@@ -48,6 +49,8 @@ describe('Cash flow e2e (QA regressions)', () => {
     tenant = await ds
       .getRepository(Tenant)
       .save({ name: `E2E ${slug}`, slug, isActive: true });
+    // Fixture bypasses TenantService, so grant the default module set explicitly.
+    await moduleRef.get(EntitlementsService).seedDefaults(tenant.id);
     const user = await ds.getRepository(User).save({
       tenantId: tenant.id,
       email: `e2e-cash-${run}@example.test`,
