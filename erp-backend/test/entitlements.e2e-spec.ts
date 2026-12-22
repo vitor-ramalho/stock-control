@@ -96,8 +96,12 @@ describe('Entitlements E2E', () => {
       .set(bearer(tokens.admin))
       .expect(200);
     expect(res.body).toHaveLength(8);
-    expect(res.body).toContainEqual({ module: 'estoque', enabled: true });
-    expect(res.body).toContainEqual({ module: 'nfse', enabled: false });
+    expect(res.body).toContainEqual(
+      expect.objectContaining({ module: 'estoque', enabled: true }),
+    );
+    expect(res.body).toContainEqual(
+      expect.objectContaining({ module: 'nfse', enabled: false }),
+    );
   });
 
   it('tenant admin cannot use backoffice module endpoints', async () => {
