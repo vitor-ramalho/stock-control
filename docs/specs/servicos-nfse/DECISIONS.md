@@ -31,3 +31,12 @@ flow. No production deploys.
   NFS-e client is validated against the **homologation** endpoint when it is reachable.
   Otherwise it is validated against a local contract-faithful stub. The report must say which one was
   used.
+
+## Gate notes after T2 (Orchestrator)
+- **Fiscal configuration page.** Visible when `nfce` OR `nfse` is enabled; T7 changes the gate.
+  The NFC-e documents list stays `nfce` only.
+- **Superadmin.** Follows its own tenant's modules; this is accepted. Backoffice routes are not gated.
+- **Custom tabs, switch and title tooltip.** Accepted, with no new dependency.
+- **Dependency rules.** The backoffice modules endpoint will return `requires` per module
+  (follow-up, T7/T9), so the client copy of the rules can be removed.
+- **Audit actor name.** Show the actor's name, not the id (follow-up, small backend join).
