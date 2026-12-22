@@ -16,8 +16,10 @@ import {
   CashRegister,
   CashRegisterStatus,
 } from '../cash-register/entities/cash-register.entity';
-import { FinancialEntryService } from '../financial-entry/financial-entry.service';
-import { EntryType } from '../financial-entry/entities/financial-entry.entity';
+import {
+  EntryType,
+  FinancialEntry,
+} from '../financial-entry/entities/financial-entry.entity';
 import {
   formatOsNumber,
   ServiceOrder,
@@ -50,10 +52,7 @@ export class ServiceOrdersService {
     @InjectDataSource() private readonly dataSource: DataSource,
     @InjectRepository(ServiceOrder)
     private readonly orders: Repository<ServiceOrder>,
-    @InjectRepository(CashRegister)
-    private readonly registers: Repository<CashRegister>,
     private readonly sequences: SequenceService,
-    private readonly financialEntries: FinancialEntryService,
   ) {}
 
   // ---------- queries ----------
@@ -204,30 +203,29 @@ export class ServiceOrdersService {
     dto: BillServiceOrderDto,
     userId: string,
   ): Promise<ServiceOrder> {
-    const billed = await this.transition(tenantId, id, 'bill', (_m, o) => {
+    // Status flip and cash entry commit together (entry only when the user has an open register).
+    return this.transition(tenantId, id, 'bill', async (m, o) => {
       o.status = nextStatus(o.status, 'bill');
       o.paymentMethod = dto.paymentMethod;
       o.billedAt = new Date();
+      const register = await m.findOne(CashRegister, {
+        where: { tenantId, userId, status: CashRegisterStatus.OPEN },
+      });
+      if (register) {
+        await m.save(
+          FinancialEntry,
+          m.create(FinancialEntry, {
+            type: EntryType.IN,
+            value: o.total,
+            description: formatOsNumber(o.number),
+            category: 'servicos',
+            paymentMethod: dto.paymentMethod,
+            tenantId,
+            cashRegisterId: register.id,
+          }),
+        );
+      }
     });
-    // shortcut: entry is created after the status commit (FinancialEntryService has its own
-    // repositories, not the tx manager); upgrade by passing the manager through if atomicity matters.
-    const register = await this.registers.findOne({
-      where: { tenantId, userId, status: CashRegisterStatus.OPEN },
-    });
-    if (register) {
-      await this.financialEntries.createEntry(
-        {
-          type: EntryType.IN,
-          value: billed.total,
-          description: formatOsNumber(billed.number),
-          category: 'servicos',
-          paymentMethod: dto.paymentMethod,
-        },
-        userId,
-        tenantId,
-      );
-    }
-    return billed;
   }
 
   // ---------- integration (inbound agendador / recurrence) ----------

@@ -308,6 +308,40 @@ describe('Service orders E2E', () => {
       .expect(409);
   });
 
+  it('bill is atomic: a failing FinancialEntry insert leaves the OS concluida', async () => {
+    const { body } = await create({
+      customerId: ids.cust,
+      items: [
+        { type: 'service', description: 'S', quantity: 1, unitPrice: 20 },
+      ],
+    }).expect(201);
+    for (const a of ['start', 'conclude'])
+      await http()
+        .post(`/service-orders/${body.id}/${a}`)
+        .set(bearer(tok.admin))
+        .expect(201);
+    await ds.query(`CREATE OR REPLACE FUNCTION fe_fail_${suffix}() RETURNS trigger AS $$
+      BEGIN RAISE EXCEPTION 'boom'; END; $$ LANGUAGE plpgsql`);
+    await ds.query(
+      `CREATE TRIGGER fe_fail_${suffix} BEFORE INSERT ON financial_entries FOR EACH ROW WHEN (NEW."tenantId" = '${ids.a}') EXECUTE FUNCTION fe_fail_${suffix}()`,
+    );
+    try {
+      await http()
+        .post(`/service-orders/${body.id}/bill`)
+        .set(bearer(tok.admin))
+        .send({ paymentMethod: 'pix' })
+        .expect(500);
+    } finally {
+      await ds.query(`DROP TRIGGER fe_fail_${suffix} ON financial_entries`);
+      await ds.query(`DROP FUNCTION fe_fail_${suffix}()`);
+    }
+    const [row] = await ds.query(
+      `SELECT status, "billedAt" FROM service_orders WHERE id=$1`,
+      [body.id],
+    );
+    expect(row.status).toBe('concluida');
+    expect(row.billedAt).toBeNull();
+  });
   it('list filters and paginates', async () => {
     const r = await http()
       .get(

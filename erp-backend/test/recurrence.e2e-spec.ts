@@ -287,6 +287,7 @@ describe('Recurrence E2E', () => {
       (x: { contractId: string }) => x.contractId === c.id,
     );
     expect(run.status).toBe('billed');
+    expect(run.note).toContain('sem caixa aberto: sem lançamento');
     expect(run.note).toContain('módulo NFS-e não contratado');
     expect(
       await ds.query(

@@ -238,6 +238,11 @@ export class RecurrenceService {
             c.createdBy as string,
           );
           st = 'faturada';
+          const open: unknown[] = await this.dataSource.query(
+            `SELECT 1 FROM cash_registers WHERE "tenantId"=$1 AND "userId"=$2 AND status='open' LIMIT 1`,
+            [c.tenantId, c.createdBy],
+          );
+          if (!open.length) notes.push('sem caixa aberto: sem lançamento');
         } else if (c.autoBill) {
           notes.push('Sem forma de pagamento: OS concluída, não faturada');
         }
