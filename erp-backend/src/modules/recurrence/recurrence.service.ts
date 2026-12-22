@@ -12,6 +12,7 @@ import { Customer } from '../customers/entities/customer.entity';
 import { ServiceOrderOrigin } from '../service-orders/entities/service-order.entity';
 import { ServiceOrdersService } from '../service-orders/service-orders.service';
 import { ModuleKey } from '../entitlements/module-keys';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import {
   ContractStatus,
   RecurringContract,
@@ -28,6 +29,7 @@ import {
   RecurrenceNfseEmitter,
 } from './recurrence.types';
 
+const NFSE_OFF = 'NFS-e pendente: módulo NFS-e não contratado';
 const NFSE_MISSING = 'NFS-e pendente: módulo não disponível';
 const day = (s: string) => s.slice(0, 10);
 
@@ -42,6 +44,7 @@ export class RecurrenceService {
     private readonly runs: Repository<RecurringRun>,
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly orders: ServiceOrdersService,
+    private readonly entitlements: EntitlementsService,
     @Optional()
     @Inject(RECURRENCE_NFSE_EMITTER)
     private readonly nfse?: RecurrenceNfseEmitter,
@@ -51,6 +54,7 @@ export class RecurrenceService {
 
   async create(tenantId: string, dto: CreateContractDto, userId: string) {
     await this.assertCustomer(tenantId, dto.customerId);
+    await this.assertNfseAllowed(tenantId, dto.autoNfse);
     if (dto.endDate && day(dto.endDate) < day(dto.startDate)) {
       throw new BadRequestException('endDate anterior a startDate');
     }
@@ -78,6 +82,7 @@ export class RecurrenceService {
     if (c.status === ContractStatus.ENCERRADO) {
       throw new BadRequestException('Contrato encerrado não pode ser editado');
     }
+    await this.assertNfseAllowed(tenantId, dto.autoNfse);
     const { endDate, ...rest } = dto;
     Object.assign(c, rest);
     if (endDate) c.endDate = day(endDate);
@@ -98,6 +103,14 @@ export class RecurrenceService {
       },
     );
     return this.get(tenantId, id);
+  }
+
+  private async assertNfseAllowed(tenantId: string, autoNfse?: boolean) {
+    if (
+      autoNfse &&
+      !(await this.entitlements.isEnabled(tenantId, ModuleKey.NFSE))
+    )
+      throw new BadRequestException(NFSE_OFF);
   }
 
   pause(tenantId: string, id: string) {
@@ -232,7 +245,11 @@ export class RecurrenceService {
       if (st === 'faturada') {
         status = RunStatus.BILLED;
         if (c.autoNfse) {
-          if (this.nfse) {
+          if (
+            !(await this.entitlements.isEnabled(c.tenantId, ModuleKey.NFSE))
+          ) {
+            notes.push(NFSE_OFF);
+          } else if (this.nfse) {
             await this.nfse.requestEmissionForOrder(
               c.tenantId,
               orderId,

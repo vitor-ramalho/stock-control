@@ -257,6 +257,48 @@ describe('Recurrence E2E', () => {
       .set(bearer(tok.adminC));
   });
 
+  it('autoNfse requires the nfse module: 400 on create/update, run note when off', async () => {
+    await http()
+      .post('/recurring-contracts')
+      .set(bearer(tok.admin))
+      .send(body({ autoNfse: true }))
+      .expect(400);
+    const c = (
+      await http()
+        .post('/recurring-contracts')
+        .set(bearer(tok.admin))
+        .send(body({}))
+        .expect(201)
+    ).body as { id: string };
+    await http()
+      .put(`/recurring-contracts/${c.id}`)
+      .set(bearer(tok.admin))
+      .send({ autoNfse: true })
+      .expect(400);
+    await ds.query(
+      `UPDATE recurring_contracts SET "autoNfse"=true WHERE id=$1`,
+      [c.id],
+    );
+    const r = await http()
+      .post('/recurring-contracts/run-due')
+      .set(bearer(tok.admin))
+      .expect(201);
+    const run = r.body.find(
+      (x: { contractId: string }) => x.contractId === c.id,
+    );
+    expect(run.status).toBe('billed');
+    expect(run.note).toContain('módulo NFS-e não contratado');
+    expect(
+      await ds.query(
+        `SELECT 1 FROM fiscal_documents WHERE "serviceOrderId"=$1`,
+        [run.serviceOrderId],
+      ),
+    ).toHaveLength(0);
+    await http()
+      .post(`/recurring-contracts/${c.id}/end`)
+      .set(bearer(tok.admin));
+  });
+
   it('concurrent runs still produce one OS', async () => {
     const c = await mk();
     await Promise.all([runDue(), runDue(), runDue()]);
