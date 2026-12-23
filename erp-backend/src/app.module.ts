@@ -22,6 +22,7 @@ import { NfseModule } from './modules/nfse/nfse.module';
 import { ServiceOrdersModule } from './modules/service-orders/service-orders.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { RecurrenceModule } from './modules/recurrence/recurrence.module';
+import { FinanceModule } from './modules/finance/finance.module';
 
 import { validateEnv } from './config/env.validation';
 
@@ -74,6 +75,7 @@ const envFilePath = [
     NfseModule,
     IntegrationsModule,
     RecurrenceModule,
+    FinanceModule,
   ],
   controllers: [AppController],
   providers: [
