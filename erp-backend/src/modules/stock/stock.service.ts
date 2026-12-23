@@ -9,6 +9,7 @@ import { StockMovement, MovementType } from './entities/stock-movement.entity';
 import { Product } from '../products/entities/product.entity';
 import { CreateStockInDto } from './dto/create-stock-in.dto';
 import { CreateStockOutDto } from './dto/create-stock-out.dto';
+import { assertQuantity, formatQty } from '../../common/quantity';
 
 @Injectable()
 export class StockService {
@@ -18,6 +19,22 @@ export class StockService {
     @InjectRepository(Product)
     private productRepository: Repository<Product>,
   ) {}
+
+  private insufficientMsg(product: Product, quantity: number, named = false) {
+    return `Estoque insuficiente${named ? ` para ${product.name}` : ''}. Disponível: ${formatQty(product.quantity, product.unit)}, solicitado: ${formatQty(quantity, product.unit)}`;
+  }
+
+  /** Guarded decrement; exact numeric arithmetic with a bound parameter. */
+  private decrement(productId: string, tenantId: string, quantity: number) {
+    return this.productRepository
+      .createQueryBuilder()
+      .update(Product)
+      .set({ quantity: () => 'quantity - :qty' })
+      .where('id = :id AND "tenantId" = :tenantId', { id: productId, tenantId })
+      .andWhere('quantity >= :qty')
+      .setParameter('qty', quantity)
+      .execute();
+  }
 
   /**
    * Manual stock input (type = 'in')
@@ -35,10 +52,19 @@ export class StockService {
     });
 
     if (!product) {
-      throw new NotFoundException(
-        'Produto não encontrado',
-      );
+      throw new NotFoundException('Produto não encontrado');
     }
+
+    assertQuantity(product.unit, quantity);
+
+    // Exact numeric arithmetic in SQL, parameterized (no JS float / string concat)
+    await this.productRepository
+      .createQueryBuilder()
+      .update(Product)
+      .set({ quantity: () => 'quantity + :qty' })
+      .where('id = :id AND "tenantId" = :tenantId', { id: productId, tenantId })
+      .setParameter('qty', quantity)
+      .execute();
 
     // Create stock movement
     const movement = this.stockMovementRepository.create({
@@ -50,13 +76,7 @@ export class StockService {
       reason: reason || null,
     });
 
-    const savedMovement = await this.stockMovementRepository.save(movement);
-
-    // Update product quantity
-    product.quantity += quantity;
-    await this.productRepository.save(product);
-
-    return savedMovement;
+    return this.stockMovementRepository.save(movement);
   }
 
   /**
@@ -75,31 +95,20 @@ export class StockService {
     });
 
     if (!product) {
-      throw new NotFoundException(
-        'Produto não encontrado',
-      );
+      throw new NotFoundException('Produto não encontrado');
     }
+
+    assertQuantity(product.unit, quantity);
 
     // Check if there's enough stock
     if (product.quantity < quantity) {
-      throw new BadRequestException(
-        `Estoque insuficiente. Disponível: ${product.quantity}, solicitado: ${quantity}`,
-      );
+      throw new BadRequestException(this.insufficientMsg(product, quantity));
     }
 
-    const updateResult = await this.productRepository
-      .createQueryBuilder()
-      .update(Product)
-      .set({ quantity: () => `quantity - ${quantity}` })
-      .where('id = :id', { id: productId })
-      .andWhere('"tenantId" = :tenantId', { tenantId })
-      .andWhere('quantity >= :qty', { qty: quantity })
-      .execute();
+    const updateResult = await this.decrement(productId, tenantId, quantity);
 
     if (!updateResult.affected || updateResult.affected === 0) {
-      throw new BadRequestException(
-        `Estoque insuficiente. Disponível: ${product.quantity}, solicitado: ${quantity}`,
-      );
+      throw new BadRequestException(this.insufficientMsg(product, quantity));
     }
 
     // Create stock movement
@@ -131,30 +140,23 @@ export class StockService {
     });
 
     if (!product) {
-      throw new NotFoundException(
-        'Produto não encontrado',
-      );
+      throw new NotFoundException('Produto não encontrado');
     }
+
+    assertQuantity(product.unit, quantity);
 
     // Check if there's enough stock
     if (product.quantity < quantity) {
       throw new BadRequestException(
-        `Estoque insuficiente para ${product.name}. Disponível: ${product.quantity}, solicitado: ${quantity}`,
+        this.insufficientMsg(product, quantity, true),
       );
     }
 
-    const updateResult = await this.productRepository
-      .createQueryBuilder()
-      .update(Product)
-      .set({ quantity: () => `quantity - ${quantity}` })
-      .where('id = :id', { id: productId })
-      .andWhere('"tenantId" = :tenantId', { tenantId })
-      .andWhere('quantity >= :qty', { qty: quantity })
-      .execute();
+    const updateResult = await this.decrement(productId, tenantId, quantity);
 
     if (!updateResult.affected || updateResult.affected === 0) {
       throw new BadRequestException(
-        `Estoque insuficiente para ${product.name}. Disponível: ${product.quantity}, solicitado: ${quantity}`,
+        this.insufficientMsg(product, quantity, true),
       );
     }
 
@@ -184,9 +186,7 @@ export class StockService {
     });
 
     if (!product) {
-      throw new NotFoundException(
-        'Produto não encontrado',
-      );
+      throw new NotFoundException('Produto não encontrado');
     }
 
     return this.stockMovementRepository.find({

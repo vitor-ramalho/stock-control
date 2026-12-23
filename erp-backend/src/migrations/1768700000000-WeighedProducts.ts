@@ -23,7 +23,9 @@ export class WeighedProducts1768700000000 implements MigrationInterface {
     await queryRunner.query(
       `ALTER TABLE "fiscal_document_items" ADD COLUMN "unit" varchar(2) NOT NULL DEFAULT 'UN'`,
     );
-    await queryRunner.query(`ALTER TABLE "tenants" ADD COLUMN "scaleLabelConfig" jsonb NULL`);
+    await queryRunner.query(
+      `ALTER TABLE "tenants" ADD COLUMN "scaleLabelConfig" jsonb NULL`,
+    );
     await queryRunner.query(`
       CREATE UNIQUE INDEX "UQ_products_tenant_scalecode" ON "products" ("tenantId", "scaleCode")
       WHERE "scaleCode" IS NOT NULL AND "isActive"`);
@@ -41,8 +43,12 @@ export class WeighedProducts1768700000000 implements MigrationInterface {
       }
     }
     await queryRunner.query(`DROP INDEX "UQ_products_tenant_scalecode"`);
-    await queryRunner.query(`ALTER TABLE "tenants" DROP COLUMN "scaleLabelConfig"`);
-    await queryRunner.query(`ALTER TABLE "fiscal_document_items" DROP COLUMN "unit"`);
+    await queryRunner.query(
+      `ALTER TABLE "tenants" DROP COLUMN "scaleLabelConfig"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "fiscal_document_items" DROP COLUMN "unit"`,
+    );
     await queryRunner.query(`ALTER TABLE "sale_items" DROP COLUMN "unit"`);
     await queryRunner.query(
       `ALTER TABLE "products" DROP COLUMN "scaleCode", DROP COLUMN "unit"`,

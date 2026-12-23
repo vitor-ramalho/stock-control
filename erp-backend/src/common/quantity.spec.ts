@@ -24,7 +24,9 @@ describe('quantity', () => {
   });
 
   it('assertQuantity enforces integers only for UN', () => {
-    expect(() => assertQuantity(ProductUnit.UN, 2.5)).toThrow(BadRequestException);
+    expect(() => assertQuantity(ProductUnit.UN, 2.5)).toThrow(
+      BadRequestException,
+    );
     expect(() => assertQuantity(ProductUnit.UN, 2)).not.toThrow();
     expect(() => assertQuantity(ProductUnit.KG, 0.001)).not.toThrow();
   });

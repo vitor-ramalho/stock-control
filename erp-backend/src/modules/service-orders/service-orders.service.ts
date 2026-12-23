@@ -8,6 +8,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { Customer } from '../customers/entities/customer.entity';
 import { Product } from '../products/entities/product.entity';
+import { assertQuantity, formatQty, round3 } from '../../common/quantity';
 import {
   MovementType,
   StockMovement,
@@ -381,7 +382,7 @@ export class ServiceOrdersService {
     for (const p of parts) {
       byProduct.set(
         p.productId!,
-        (byProduct.get(p.productId!) ?? 0) + p.quantity,
+        round3((byProduct.get(p.productId!) ?? 0) + p.quantity),
       );
     }
     const ref = formatOsNumber(order.number);
@@ -404,7 +405,7 @@ export class ServiceOrdersService {
       if (!res.affected) {
         const p = await m.findOne(Product, { where: { id: productId } });
         short.push(
-          `${p?.name ?? productId} (solicitado: ${qty}, disponível: ${p?.quantity ?? 0})`,
+          `${p?.name ?? productId} (solicitado: ${formatQty(qty, p?.unit)}, disponível: ${formatQty(p?.quantity ?? 0, p?.unit)})`,
         );
         continue;
       }
@@ -499,18 +500,23 @@ export class ServiceOrdersService {
     items: ServiceOrderItemDto[],
   ) {
     const parts = items.filter((i) => i.type === ServiceOrderItemType.PART);
-    for (const p of parts) {
-      if (!Number.isInteger(p.quantity)) {
-        throw new BadRequestException(
-          `Quantidade de peça deve ser inteira: ${p.description}`,
-        );
-      }
-    }
     const ids = [...new Set(parts.map((p) => p.productId!))];
     if (!ids.length) return;
-    const found = await m.count(Product, { where: { id: In(ids), tenantId } });
-    if (found !== ids.length) {
+    const found = await m.find(Product, {
+      where: { id: In(ids), tenantId },
+      select: { id: true, unit: true },
+    });
+    if (found.length !== ids.length) {
       throw new BadRequestException('Produto não encontrado para este tenant');
+    }
+    const unitById = new Map(found.map((p) => [p.id, p.unit]));
+    for (const p of parts) {
+      if (Math.abs(round3(p.quantity) - p.quantity) > 1e-9) {
+        throw new BadRequestException(
+          `Quantidade aceita no máximo 3 casas decimais: ${p.description}`,
+        );
+      }
+      assertQuantity(unitById.get(p.productId!)!, p.quantity);
     }
   }
 }

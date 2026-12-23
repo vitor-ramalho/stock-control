@@ -9,6 +9,7 @@ import { Repository, Like, ILike } from 'typeorm';
 import { Product } from './entities/product.entity';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { assertQuantity, ProductUnit } from '../../common/quantity';
 
 @Injectable()
 export class ProductService {
@@ -31,13 +32,21 @@ export class ProductService {
     });
 
     if (existingProduct) {
-      throw new ConflictException(
-        'Já existe um produto com este SKU',
-      );
+      throw new ConflictException('Já existe um produto com este SKU');
     }
+
+    const unit = createProductDto.unit ?? ProductUnit.UN;
+    assertQuantity(unit, createProductDto.quantity ?? 0);
+    await this.assertScaleCode(
+      tenantId,
+      unit,
+      createProductDto.scaleCode ?? null,
+      createProductDto.isActive ?? true,
+    );
 
     const product = this.productRepository.create({
       ...createProductDto,
+      unit,
       tenantId,
     });
 
@@ -79,11 +88,31 @@ export class ProductService {
       });
 
       if (existingProduct) {
-        throw new ConflictException(
-          'Já existe um produto com este SKU',
-        );
+        throw new ConflictException('Já existe um produto com este SKU');
       }
     }
+
+    const unit = updateProductDto.unit ?? product.unit;
+    const quantity = updateProductDto.quantity ?? product.quantity;
+    if (updateProductDto.quantity === undefined && unit === ProductUnit.UN) {
+      // Unit switched to UN while the current stock is fractional
+      if (!Number.isInteger(quantity)) {
+        throw new BadRequestException(
+          'Zere ou ajuste o estoque para um valor inteiro antes de mudar para UN',
+        );
+      }
+    } else {
+      assertQuantity(unit, quantity);
+    }
+    await this.assertScaleCode(
+      tenantId,
+      unit,
+      updateProductDto.scaleCode === undefined
+        ? product.scaleCode
+        : updateProductDto.scaleCode,
+      updateProductDto.isActive ?? product.isActive,
+      product.id,
+    );
 
     Object.assign(product, updateProductDto);
     return this.productRepository.save(product);
@@ -128,23 +157,28 @@ export class ProductService {
     });
   }
 
-  async updateQuantity(
-    id: string,
-    quantity: number,
+  /** PLU rules: only KG/L/M, unique among the tenant's active products. */
+  private async assertScaleCode(
     tenantId: string,
-  ): Promise<Product> {
-    const product = await this.findOne(id, tenantId);
-    product.quantity = quantity;
-    return this.productRepository.save(product);
-  }
-
-  async adjustQuantity(
-    id: string,
-    adjustment: number,
-    tenantId: string,
-  ): Promise<Product> {
-    const product = await this.findOne(id, tenantId);
-    product.quantity += adjustment;
-    return this.productRepository.save(product);
+    unit: ProductUnit,
+    scaleCode: number | null,
+    isActive: boolean,
+    selfId?: string,
+  ): Promise<void> {
+    if (scaleCode === null) return;
+    if (unit === ProductUnit.UN) {
+      throw new BadRequestException(
+        'Código de balança exige unidade KG, L ou M',
+      );
+    }
+    if (!isActive) return;
+    const clash = await this.productRepository.findOne({
+      where: { tenantId, scaleCode, isActive: true },
+    });
+    if (clash && clash.id !== selfId) {
+      throw new ConflictException(
+        `Código de balança já usado por ${clash.name}`,
+      );
+    }
   }
 }
