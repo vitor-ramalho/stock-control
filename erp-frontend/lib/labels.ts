@@ -90,6 +90,7 @@ export const MODULE_KEYS = [
   'recorrencia',
   'integracao_agendador',
   'financeiro',
+  'cobranca',
 ] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
@@ -103,6 +104,7 @@ export const MODULE_INFO: Record<ModuleKey, { label: string; description: string
   recorrencia: { label: 'Recorrência', description: 'Contratos que geram cobranças automaticamente.' },
   integracao_agendador: { label: 'Integração Agendador', description: 'Recebe ordens de serviço do sistema de agendamento.' },
   financeiro: { label: 'Financeiro', description: 'Contas a pagar e receber, fluxo de caixa e DRE.' },
+  cobranca: { label: 'Cobrança', description: 'Cobrança por PIX, link de pagamento, lembretes e inadimplência.' },
 };
 
 export function moduleLabel(key: string): string {
@@ -218,3 +220,9 @@ export const titleTypeLabel = (t: TitleType) => (t === 'pagar' ? 'Contas a pagar
 
 const TITLE_ORIGIN_LABELS: Record<string, string> = { manual: 'Manual', os: 'Ordem de serviço', recorrencia: 'Recorrência' };
 export const titleOriginLabel = (o?: string | null) => (o ? (TITLE_ORIGIN_LABELS[o] ?? o) : '-');
+
+export const CHARGE_STATE_LABELS = { ativa: 'Ativa', paga: 'Paga', cancelada: 'Cancelada', expirada: 'Expirada' } as const;
+export const chargeStateLabel = (s?: string | null) => (s ? (CHARGE_STATE_LABELS[s as keyof typeof CHARGE_STATE_LABELS] ?? s) : '-');
+
+export const PIX_KEY_TYPE_LABELS = { cpf: 'CPF', cnpj: 'CNPJ', email: 'E-mail', telefone: 'Telefone', evp: 'Chave aleatória' } as const;
+export const REMINDER_KIND_LABELS = { antes: 'Antes do vencimento', hoje: 'No vencimento', atraso: 'Em atraso' } as const;

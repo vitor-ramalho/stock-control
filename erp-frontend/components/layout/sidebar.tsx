@@ -21,6 +21,7 @@ import {
   Repeat,
   Plug,
   Landmark,
+  BellRing,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -47,6 +48,7 @@ const navigation: NavItem[] = [
   { name: 'Serviços', href: '/servicos', icon: Wrench, visible: (p: Perms) => p.canAccessSales, module: 'servicos' },
   { name: 'Recorrência', href: '/recorrencia', icon: Repeat, visible: (p: Perms) => p.canManageProducts, module: 'recorrencia' },
   { name: 'Financeiro', href: '/financeiro', icon: Landmark, visible: (p: Perms) => p.canManageProducts, module: 'financeiro' },
+  { name: 'Cobranças', href: '/cobrancas', icon: BellRing, visible: (p: Perms) => p.canManageProducts, module: 'cobranca' },
   { name: 'Integrações', href: '/integracoes', icon: Plug, visible: (p: Perms) => p.canManageUsers, module: 'integracao_agendador' },
   { name: 'Usuários', href: '/users', icon: UserPlus, visible: (p: ReturnType<typeof usePermissions>) => p.canManageUsers },
   { name: 'Relatórios', href: '/reports', icon: FileText, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessReports },
