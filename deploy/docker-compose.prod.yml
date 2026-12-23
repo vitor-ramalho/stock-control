@@ -32,6 +32,8 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:?FRONTEND_URL is required}
       FISCAL_TRANSMISSION_MODE: ${FISCAL_TRANSMISSION_MODE:?FISCAL_TRANSMISSION_MODE is required}
       SECURE_FILES_ROOT: /data/secure-files
+      # public softV sales contact for the in-app upgrade/contact buttons (not a secret)
+      SALES_WHATSAPP: ${SALES_WHATSAPP:-5531973104849}
     volumes:
       - securefiles:/data/secure-files
 
