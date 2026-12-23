@@ -13,3 +13,21 @@ export const MODULE_BENEFITS: Record<ModuleKey, string[]> = {
   financeiro: ['Contas a pagar e a receber (caderneta/fiado)', 'Fluxo de caixa e resultado do mês', 'Categorias e vencimentos sob controle'],
   cobranca: ['Cobrança por PIX com QR Code e copia e cola', 'Lembretes de vencimento e de atraso', 'Visão clara de quem está inadimplente'],
 };
+
+/** UI hint only (mirror of the backend MODULE_DEPENDENCIES); the API stays the authority (400 PLAN_DEPENDENCY_MISSING). */
+export const MODULE_REQUIRES: Partial<Record<ModuleKey, ModuleKey[]>> = {
+  nfse: ['servicos'],
+  recorrencia: ['servicos'],
+  integracao_agendador: ['servicos'],
+  nfce: ['pdv'],
+  pdv: ['caixa'],
+};
+
+/** Modules `selected` needs but lacks, following the chain nfce -> pdv -> caixa. */
+export function missingDependencies(selected: ReadonlySet<ModuleKey>): ModuleKey[] {
+  const missing = new Set<ModuleKey>();
+  for (const m of selected) {
+    for (const dep of MODULE_REQUIRES[m] ?? []) if (!selected.has(dep)) missing.add(dep);
+  }
+  return [...missing];
+}
