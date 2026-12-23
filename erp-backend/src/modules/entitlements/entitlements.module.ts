@@ -2,6 +2,8 @@ import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BackofficeAuditService } from './backoffice-audit.service';
 import { EntitlementsController } from './entitlements.controller';
+import { PlansController } from './plans.controller';
+import { PlansService } from './plans.service';
 import { EntitlementsService } from './entitlements.service';
 import { BackofficeAuditLog } from './entities/backoffice-audit-log.entity';
 import { Plan } from './entities/plan.entity';
@@ -15,8 +17,8 @@ import { ModuleGuard } from './module.guard';
   imports: [
     TypeOrmModule.forFeature([TenantModuleEntitlement, BackofficeAuditLog, Plan, TenantSubscription]),
   ],
-  controllers: [EntitlementsController],
-  providers: [EntitlementsService, BackofficeAuditService, ModuleGuard],
+  controllers: [EntitlementsController, PlansController],
+  providers: [EntitlementsService, PlansService, BackofficeAuditService, ModuleGuard],
   exports: [EntitlementsService, BackofficeAuditService, ModuleGuard],
 })
 export class EntitlementsModule {}
