@@ -290,3 +290,10 @@ price and derives quantity from current price; config in `tenants.scaleLabelConf
 (admin/manager), dialog from Produtos header; server-only parsing; one line per weighing; default off, when enabled
 4-digit code + price value; OS parts accept decimals; no new ModuleKey. The SQL-interpolated stock arithmetic must be
 parameterized as part of this work.
+
+## Amendment (2026-12-23, orchestrator, after code review)
+Non-UN (KG/L/M) products never block a PDV sale on insufficient stock (scale/label/manual weight): stock may go
+negative and is shown as low stock. UN products keep today's insufficient-stock block. Manual weight dialog shows an
+over-stock warning (not a disabled confirm) for non-UN. Stock-out (manual) and OS parts keep the block.
+Scale labels: any filler digit ≠ 0 → "Etiqueta inválida" (prevents silent undercharge on mis-configured labels).
+PLU must fit the configured codeLength (≤ 10^codeLength − 1) when a label config exists.
