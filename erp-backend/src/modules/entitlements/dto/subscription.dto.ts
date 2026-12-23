@@ -12,7 +12,12 @@ import {
 } from 'class-validator';
 import { SubStatus } from '../subscription-access';
 
-export const SUB_STATUSES: SubStatus[] = ['trial', 'ativo', 'inadimplente', 'cancelado'];
+export const SUB_STATUSES: SubStatus[] = [
+  'trial',
+  'ativo',
+  'inadimplente',
+  'cancelado',
+];
 
 /** PUT replaces the subscription: an absent optional field becomes null. */
 export class SetSubscriptionDto {

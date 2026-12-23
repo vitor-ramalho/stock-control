@@ -1,7 +1,12 @@
 import { ModuleKey as M } from './module-keys';
 import { suggestPlans } from './upsell';
 
-const plan = (slug: string, sortOrder: number, modules: M[], isActive = true) => ({
+const plan = (
+  slug: string,
+  sortOrder: number,
+  modules: M[],
+  isActive = true,
+) => ({
   slug,
   name: slug.toUpperCase(),
   sortOrder,
@@ -13,7 +18,13 @@ describe('suggestPlans', () => {
   const plans = [
     plan('completo', 40, Object.values(M)),
     plan('essencial', 10, [M.CAIXA, M.PDV, M.ESTOQUE, M.NFCE]),
-    plan('servicos', 30, [M.CAIXA, M.ESTOQUE, M.SERVICOS, M.NFSE, M.RECORRENCIA]),
+    plan('servicos', 30, [
+      M.CAIXA,
+      M.ESTOQUE,
+      M.SERVICOS,
+      M.NFSE,
+      M.RECORRENCIA,
+    ]),
     plan('velho', 5, [M.SERVICOS, M.NFSE], false),
   ];
   const effective = new Set([M.CAIXA, M.PDV, M.ESTOQUE, M.NFCE]);

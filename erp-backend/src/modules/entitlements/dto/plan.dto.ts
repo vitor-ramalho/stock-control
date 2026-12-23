@@ -76,4 +76,6 @@ export class CreatePlanDto {
 }
 
 /** slug is immutable: forbidNonWhitelisted turns an attempt into a 400. */
-export class UpdatePlanDto extends PartialType(OmitType(CreatePlanDto, ['slug'] as const)) {}
+export class UpdatePlanDto extends PartialType(
+  OmitType(CreatePlanDto, ['slug'] as const),
+) {}

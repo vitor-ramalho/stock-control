@@ -1,4 +1,8 @@
-import { CallHandler, ExecutionContext, ForbiddenException } from '@nestjs/common';
+import {
+  CallHandler,
+  ExecutionContext,
+  ForbiddenException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { of } from 'rxjs';
 import { DataSource } from 'typeorm';
@@ -19,7 +23,9 @@ function setup(opts: {
   } as unknown as Reflector;
   const access = jest
     .fn()
-    .mockResolvedValue(opts.access ?? { state: 'trial_expired', access: 'restrito' });
+    .mockResolvedValue(
+      opts.access ?? { state: 'trial_expired', access: 'restrito' },
+    );
   const query = jest.fn().mockResolvedValue(opts.receivable ? [{}] : []);
   const interceptor = new SubscriptionAccessInterceptor(
     reflector,
@@ -43,7 +49,12 @@ function setup(opts: {
 }
 
 const tenantUser = { tenantId: 't1', role: UserRole.ADMIN };
-const post = (extra: object = {}) => ({ method: 'POST', path: '/products', user: tenantUser, ...extra });
+const post = (extra: object = {}) => ({
+  method: 'POST',
+  path: '/products',
+  user: tenantUser,
+  ...extra,
+});
 
 describe('SubscriptionAccessInterceptor', () => {
   it('lets GET through without even reading the subscription', async () => {
@@ -67,10 +78,15 @@ describe('SubscriptionAccessInterceptor', () => {
     expect(handle).not.toHaveBeenCalled();
   });
 
-  it.each(['POST', 'PUT', 'PATCH', 'DELETE'])('%s is mutating', async (method) => {
-    const { run } = setup({});
-    await expect(run(post({ method })).result).rejects.toThrow(ForbiddenException);
-  });
+  it.each(['POST', 'PUT', 'PATCH', 'DELETE'])(
+    '%s is mutating',
+    async (method) => {
+      const { run } = setup({});
+      await expect(run(post({ method })).result).rejects.toThrow(
+        ForbiddenException,
+      );
+    },
+  );
 
   it('passes when access is full (grace, ativo, inadimplente)', async () => {
     const { run } = setup({ access: { state: 'grace', access: 'full' } });
@@ -90,19 +106,22 @@ describe('SubscriptionAccessInterceptor', () => {
     const ok = setup({ allowance: 'receivable-title', receivable: true });
     await ok.run(post({ params: { id: TITLE } })).result;
     const no = setup({ allowance: 'receivable-title', receivable: false });
-    await expect(no.run(post({ params: { id: TITLE } })).result).rejects.toThrow(
-      ForbiddenException,
-    );
+    await expect(
+      no.run(post({ params: { id: TITLE } })).result,
+    ).rejects.toThrow(ForbiddenException);
     const bad = setup({ allowance: 'receivable-title', receivable: true });
-    await expect(bad.run(post({ params: { id: "x'; --" } })).result).rejects.toThrow(
-      ForbiddenException,
-    );
+    await expect(
+      bad.run(post({ params: { id: "x'; --" } })).result,
+    ).rejects.toThrow(ForbiddenException);
     expect(bad.query).not.toHaveBeenCalled();
   });
 
   it.each([
     ['no user (login, refresh, API-key inbound)', post({ user: undefined })],
-    ['superadmin', post({ user: { tenantId: 't1', role: UserRole.SUPERADMIN } })],
+    [
+      'superadmin',
+      post({ user: { tenantId: 't1', role: UserRole.SUPERADMIN } }),
+    ],
     ['backoffice path', post({ path: '/backoffice/plans' })],
   ])('skips: %s', async (_name, req) => {
     const { run, access } = setup({});

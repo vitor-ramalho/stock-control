@@ -8,5 +8,6 @@ export const ALLOW_WHEN_RESTRICTED_KEY = 'allowWhenRestricted';
  */
 export type RestrictedAllowance = 'always' | 'receivable-title';
 
-export const AllowWhenRestricted = (allowance: RestrictedAllowance = 'always') =>
-  SetMetadata(ALLOW_WHEN_RESTRICTED_KEY, allowance);
+export const AllowWhenRestricted = (
+  allowance: RestrictedAllowance = 'always',
+) => SetMetadata(ALLOW_WHEN_RESTRICTED_KEY, allowance);

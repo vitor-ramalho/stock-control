@@ -11,7 +11,8 @@ export interface SuggestablePlan {
 function withDependencies(module: ModuleKey, seen = new Set<ModuleKey>()) {
   if (seen.has(module)) return seen;
   seen.add(module);
-  for (const dep of MODULE_DEPENDENCIES[module] ?? []) withDependencies(dep, seen);
+  for (const dep of MODULE_DEPENDENCIES[module] ?? [])
+    withDependencies(dep, seen);
   return seen;
 }
 
@@ -20,12 +21,17 @@ export function suggestPlans(
   plans: readonly SuggestablePlan[],
   effective: ReadonlySet<ModuleKey>,
 ): Partial<Record<ModuleKey, { slug: string; name: string } | null>> {
-  const candidates = plans.filter((p) => p.isActive).sort((a, b) => a.sortOrder - b.sortOrder);
-  const out: Partial<Record<ModuleKey, { slug: string; name: string } | null>> = {};
+  const candidates = plans
+    .filter((p) => p.isActive)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const out: Partial<Record<ModuleKey, { slug: string; name: string } | null>> =
+    {};
   for (const module of MODULE_KEYS) {
     if (effective.has(module)) continue;
     const needed = [...withDependencies(module)];
-    const plan = candidates.find((p) => needed.every((m) => p.modules.includes(m)));
+    const plan = candidates.find((p) =>
+      needed.every((m) => p.modules.includes(m)),
+    );
     out[module] = plan ? { slug: plan.slug, name: plan.name } : null;
   }
   return out;

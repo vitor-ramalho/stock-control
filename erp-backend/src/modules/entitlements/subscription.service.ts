@@ -5,12 +5,17 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { addDays } from '../finance/finance-schedule';
 import { localDay } from '../recurrence/recurrence-schedule';
 import { BackofficeAuditService } from './backoffice-audit.service';
 import { SetSubscriptionDto } from './dto/subscription.dto';
-import { accessOf, EntitlementsService, LimitName, Usage } from './entitlements.service';
+import {
+  accessOf,
+  EntitlementsService,
+  LimitName,
+  Usage,
+} from './entitlements.service';
 import { Plan } from './entities/plan.entity';
 import { TenantSubscription } from './entities/tenant-subscription.entity';
 import { subscriptionAccess } from './subscription-access';
@@ -36,12 +41,25 @@ export class SubscriptionService {
   private async accessContext(tenantId: string) {
     const [state, [tenant], plans] = await Promise.all([
       this.entitlements.state(tenantId),
-      this.dataSource.query<{ name: string }[]>(`SELECT name FROM tenants WHERE id = $1`, [tenantId]),
+      this.dataSource.query<{ name: string }[]>(
+        `SELECT name FROM tenants WHERE id = $1`,
+        [tenantId],
+      ),
       this.dataSource.getRepository(Plan).find(),
     ]);
-    const plan = plans.find((p) => p.id === state.planId) ?? plans.find((p) => p.slug === 'legado');
-    const { state: accessState, access: level, daysLeft, graceDaysLeft } = accessOf(state);
-    const digits = (this.config.get<string>('SALES_WHATSAPP') ?? '').replace(/\D/g, '');
+    const plan =
+      plans.find((p) => p.id === state.planId) ??
+      plans.find((p) => p.slug === 'legado');
+    const {
+      state: accessState,
+      access: level,
+      daysLeft,
+      graceDaysLeft,
+    } = accessOf(state);
+    const digits = (this.config.get<string>('SALES_WHATSAPP') ?? '').replace(
+      /\D/g,
+      '',
+    );
     const access = {
       tenantName: tenant?.name ?? '',
       planName: plan?.name ?? '',
@@ -86,15 +104,22 @@ export class SubscriptionService {
       plan: view,
       modules: { plano: bySource('plano'), adicionais: bySource('addon') },
       limits: view.limits,
-      usage: { ...usage, nfceMonth: fiscal.nfce, nfseMonth: fiscal.nfse, establishments },
+      usage: {
+        ...usage,
+        nfceMonth: fiscal.nfce,
+        nfseMonth: fiscal.nfse,
+        establishments,
+      },
     };
   }
 
   async get(tenantId: string) {
-    const sub = await this.dataSource.getRepository(TenantSubscription).findOne({
-      where: { tenantId },
-      relations: { plan: true },
-    });
+    const sub = await this.dataSource
+      .getRepository(TenantSubscription)
+      .findOne({
+        where: { tenantId },
+        relations: { plan: true },
+      });
     if (!sub) throw new NotFoundException('Assinatura não encontrada');
     return this.view(sub, await this.entitlements.usage(tenantId));
   }
@@ -108,16 +133,26 @@ export class SubscriptionService {
       notes: dto.notes ?? null,
     });
     const view = await this.get(tenantId);
-    const warnings = (Object.keys(view.limits) as LimitName[]).flatMap((limit) => {
-      const max = view.limits[limit];
-      const current = limit === 'maxUsers' ? view.usage.users : view.usage.openCashRegisters;
-      return max !== null && current > max ? [{ limit, max, current }] : [];
-    });
+    const warnings = (Object.keys(view.limits) as LimitName[]).flatMap(
+      (limit) => {
+        const max = view.limits[limit];
+        const current =
+          limit === 'maxUsers'
+            ? view.usage.users
+            : view.usage.openCashRegisters;
+        return max !== null && current > max ? [{ limit, max, current }] : [];
+      },
+    );
     return { ...view, warnings };
   }
 
   /** Backoffice activation: plan + trial of `trialDays` counting today (trialEndsAt = today + N - 1, SP). */
-  async activateTrial(actorUserId: string, tenantId: string, planId: string, trialDays = DEFAULT_TRIAL_DAYS) {
+  async activateTrial(
+    actorUserId: string,
+    tenantId: string,
+    planId: string,
+    trialDays = DEFAULT_TRIAL_DAYS,
+  ) {
     const existing = await this.dataSource
       .getRepository(TenantSubscription)
       .findOne({ where: { tenantId } });
@@ -133,21 +168,45 @@ export class SubscriptionService {
   private async save(
     actorUserId: string,
     tenantId: string,
-    next: Pick<TenantSubscription, 'planId' | 'status' | 'trialEndsAt' | 'billingDay' | 'notes'>,
+    next: Pick<
+      TenantSubscription,
+      'planId' | 'status' | 'trialEndsAt' | 'billingDay' | 'notes'
+    >,
   ) {
-    if (next.trialEndsAt && Number.isNaN(Date.parse(`${next.trialEndsAt}T00:00:00Z`))) {
+    if (
+      next.trialEndsAt &&
+      Number.isNaN(Date.parse(`${next.trialEndsAt}T00:00:00Z`))
+    ) {
       throw new BadRequestException('trialEndsAt inválido');
     }
     try {
       await this.dataSource.transaction(async (manager) => {
-        const plan = await manager.getRepository(Plan).findOne({ where: { id: next.planId } });
+        const plan = await manager
+          .getRepository(Plan)
+          .findOne({ where: { id: next.planId } });
         if (!plan) throw new NotFoundException('Plano não encontrado');
         const repo = manager.getRepository(TenantSubscription);
-        const before = await repo.findOne({ where: { tenantId }, relations: { plan: true } });
-        const effectiveBefore = (await this.entitlements.loadState(tenantId, manager)).effective;
+        const before = await repo.findOne({
+          where: { tenantId },
+          relations: { plan: true },
+        });
+        const effectiveBefore = (
+          await this.entitlements.loadState(tenantId, manager)
+        ).effective;
         await repo.save({ tenantId, ...next, updatedBy: actorUserId });
-        await this.entitlements.seedIfFinanceiroGained(manager, tenantId, effectiveBefore);
-        const snap = (s: Pick<TenantSubscription, 'status' | 'trialEndsAt' | 'billingDay' | 'notes'>, slug: string, planId: string) => ({
+        await this.entitlements.seedIfFinanceiroGained(
+          manager,
+          tenantId,
+          effectiveBefore,
+        );
+        const snap = (
+          s: Pick<
+            TenantSubscription,
+            'status' | 'trialEndsAt' | 'billingDay' | 'notes'
+          >,
+          slug: string,
+          planId: string,
+        ) => ({
           planId,
           planSlug: slug,
           status: s.status,
@@ -160,7 +219,9 @@ export class SubscriptionService {
           tenantId,
           'subscription.set',
           {
-            before: before ? snap(before, before.plan.slug, before.planId) : null,
+            before: before
+              ? snap(before, before.plan.slug, before.planId)
+              : null,
             after: snap(next, plan.slug, plan.id),
           },
           manager,
@@ -179,7 +240,12 @@ export class SubscriptionService {
     );
     return {
       planId: sub.planId,
-      plan: { id: plan.id, name: plan.name, slug: plan.slug, isActive: plan.isActive },
+      plan: {
+        id: plan.id,
+        name: plan.name,
+        slug: plan.slug,
+        isActive: plan.isActive,
+      },
       status: sub.status,
       trialEndsAt: sub.trialEndsAt,
       billingDay: sub.billingDay,

@@ -52,6 +52,8 @@ export function effectiveSet(
   sources: ReadonlyMap<ModuleKey, ModuleSource>,
 ): Set<ModuleKey> {
   return new Set(
-    [...sources].filter(([, s]) => s === 'plano' || s === 'addon').map(([m]) => m),
+    [...sources]
+      .filter(([, s]) => s === 'plano' || s === 'addon')
+      .map(([m]) => m),
   );
 }

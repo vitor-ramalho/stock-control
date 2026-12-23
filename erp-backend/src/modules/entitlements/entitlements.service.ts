@@ -49,7 +49,10 @@ export interface Usage {
 @Injectable()
 export class EntitlementsService {
   // shortcut: per-process cache; a toggle on another instance is seen after <=30s. Move to Redis if scaled out.
-  private readonly cache = new Map<string, { at: number; state: TenantState }>();
+  private readonly cache = new Map<
+    string,
+    { at: number; state: TenantState }
+  >();
 
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
@@ -96,7 +99,8 @@ export class EntitlementsService {
       where: { tenantId },
     });
     const overrides = new Map<ModuleKey, boolean>();
-    for (const r of rows) if (isModuleKey(r.module)) overrides.set(r.module, r.enabled);
+    for (const r of rows)
+      if (isModuleKey(r.module)) overrides.set(r.module, r.enabled);
     const planModules = (sub?.plan.modules ?? []).filter(isModuleKey);
     const sources = effectiveModules(
       planModules,
@@ -216,7 +220,11 @@ export class EntitlementsService {
 
   /** Call before creating or reactivating a non-superadmin user. */
   async assertCanAddUser(tenantId: string) {
-    await this.assertLimit(tenantId, 'maxUsers', (await this.usage(tenantId)).users);
+    await this.assertLimit(
+      tenantId,
+      'maxUsers',
+      (await this.usage(tenantId)).users,
+    );
   }
 
   /** 403 PLAN_LIMIT_REACHED when `current` has already reached the plan limit (null/absent = ilimitado). */

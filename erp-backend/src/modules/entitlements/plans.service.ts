@@ -79,7 +79,10 @@ export class PlansService {
       `SELECT "planId", count(*)::int n FROM tenant_subscriptions GROUP BY "planId"`,
     );
     const byPlan = new Map(counts.map((c) => [c.planId, c.n]));
-    return plans.map((p) => ({ ...toPlanView(p), tenantsCount: byPlan.get(p.id) ?? 0 }));
+    return plans.map((p) => ({
+      ...toPlanView(p),
+      tenantsCount: byPlan.get(p.id) ?? 0,
+    }));
   }
 
   async create(actorUserId: string, dto: CreatePlanDto) {
@@ -125,7 +128,10 @@ export class PlansService {
           ? await this.tenantsOnPlan(manager, id)
           : [];
         const effectiveBefore = await Promise.all(
-          tenantIds.map(async (t) => (await this.entitlements.loadState(t, manager)).effective),
+          tenantIds.map(
+            async (t) =>
+              (await this.entitlements.loadState(t, manager)).effective,
+          ),
         );
 
         Object.assign(plan, {
@@ -139,7 +145,11 @@ export class PlansService {
 
         // D10: the plan change may turn financeiro on for its tenants
         for (const [i, t] of tenantIds.entries()) {
-          await this.entitlements.seedIfFinanceiroGained(manager, t, effectiveBefore[i]);
+          await this.entitlements.seedIfFinanceiroGained(
+            manager,
+            t,
+            effectiveBefore[i],
+          );
         }
         const after = toPlanView(plan);
         const deactivated = before.isActive && !after.isActive;
@@ -191,7 +201,9 @@ export class PlansService {
   }
 
   private countTenants(planId: string) {
-    return this.dataSource.getRepository(TenantSubscription).count({ where: { planId } });
+    return this.dataSource
+      .getRepository(TenantSubscription)
+      .count({ where: { planId } });
   }
 
   private slugTaken(): never {

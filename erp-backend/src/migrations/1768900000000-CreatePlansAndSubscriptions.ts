@@ -66,9 +66,7 @@ const TIERS: {
   },
 ];
 
-export class CreatePlansAndSubscriptions1768900000000
-  implements MigrationInterface
-{
+export class CreatePlansAndSubscriptions1768900000000 implements MigrationInterface {
   name = 'CreatePlansAndSubscriptions1768900000000';
 
   public async up(q: QueryRunner): Promise<void> {
@@ -116,7 +114,14 @@ export class CreatePlansAndSubscriptions1768900000000
       await q.query(
         `INSERT INTO "plans" ("slug","name","description","modules","limits","isActive","sortOrder")
          VALUES ($1,$2,$3,$4,$5,true,$6) ON CONFLICT ("slug") DO NOTHING`,
-        [t.slug, t.name, t.description, t.modules, JSON.stringify(t.limits), t.sortOrder],
+        [
+          t.slug,
+          t.name,
+          t.description,
+          t.modules,
+          JSON.stringify(t.limits),
+          t.sortOrder,
+        ],
       );
     }
 
@@ -127,10 +132,10 @@ export class CreatePlansAndSubscriptions1768900000000
 
   /** Plan `legado` has no modules, so rows alone decide; pruning must not change anything. */
   private async assertNoAccessChange(q: QueryRunner) {
-    const rows: { tenantId: string; modules: string[] }[] = await q.query(
+    const rows = (await q.query(
       `SELECT "tenantId", array_agg("module") AS modules FROM "tenant_modules"
        WHERE "enabled" = true GROUP BY "tenantId"`,
-    );
+    )) as { tenantId: string; modules: string[] }[];
     const broken: string[] = [];
     for (const r of rows) {
       const before = r.modules.filter(isModuleKey);

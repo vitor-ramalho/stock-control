@@ -18,7 +18,12 @@ import { ModuleGuard } from './module.guard';
 @Global()
 @Module({
   imports: [
-    TypeOrmModule.forFeature([TenantModuleEntitlement, BackofficeAuditLog, Plan, TenantSubscription]),
+    TypeOrmModule.forFeature([
+      TenantModuleEntitlement,
+      BackofficeAuditLog,
+      Plan,
+      TenantSubscription,
+    ]),
   ],
   controllers: [EntitlementsController, PlansController],
   providers: [
@@ -29,6 +34,11 @@ import { ModuleGuard } from './module.guard';
     ModuleGuard,
     { provide: APP_INTERCEPTOR, useClass: SubscriptionAccessInterceptor },
   ],
-  exports: [EntitlementsService, SubscriptionService, BackofficeAuditService, ModuleGuard],
+  exports: [
+    EntitlementsService,
+    SubscriptionService,
+    BackofficeAuditService,
+    ModuleGuard,
+  ],
 })
 export class EntitlementsModule {}

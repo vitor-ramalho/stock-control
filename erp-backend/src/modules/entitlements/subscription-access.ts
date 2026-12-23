@@ -18,7 +18,8 @@ export const GRACE_DAYS = 7;
 
 /** Whole days between two YYYY-MM-DD strings (zone-free). */
 function dayDiff(from: string, to: string): number {
-  const ms = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
+  const ms = (d: string) =>
+    Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
   return Math.round((ms(to) - ms(from)) / 86_400_000);
 }
 
@@ -39,7 +40,12 @@ export function subscriptionAccess(
       if (!sub.trialEndsAt) return { state: 'trial', access: 'full', ...none };
       const left = dayDiff(today, sub.trialEndsAt) + 1;
       if (left >= 1)
-        return { state: 'trial', access: 'full', daysLeft: left, graceDaysLeft: null };
+        return {
+          state: 'trial',
+          access: 'full',
+          daysLeft: left,
+          graceDaysLeft: null,
+        };
       const expired = dayDiff(sub.trialEndsAt, today);
       if (expired <= GRACE_DAYS)
         return {
