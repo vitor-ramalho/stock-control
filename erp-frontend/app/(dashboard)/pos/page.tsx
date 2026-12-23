@@ -1,10 +1,16 @@
 'use client';
 
 import { useState } from 'react';
-import { useSearchProducts } from '@/hooks/use-products';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { useSearchProducts, searchProducts, productSearchKey, useScaleLabelLookup } from '@/hooks/use-products';
 import { usePOSCartStore } from '@/store/pos-cart';
 import { useCurrentCashRegister } from '@/hooks/use-cash-register';
-import { CheckoutResponse } from '@/hooks/use-pos';
+import { CheckoutResponse, useScaleLabelConfig } from '@/hooks/use-pos';
+import { usePOSWeightDialog } from '@/store/pos-weight-dialog';
+import { WeightDialogHost } from '@/components/pos/weight-dialog-host';
+import { formatCurrency } from '@/lib/currency';
+import { formatQuantity } from '@/lib/stock';
 import { ProductSearchBar } from '@/components/pos/product-search-bar';
 import { ProductGrid } from '@/components/pos/product-grid';
 import { CartPanel } from '@/components/pos/cart-panel';
@@ -27,7 +33,52 @@ function POSPage() {
 
   const { data: products = [], isLoading } = useSearchProducts(searchQuery);
   const { data: cashRegister } = useCurrentCashRegister();
-  const { items, clearCart } = usePOSCartStore();
+  const { items, clearCart, addItem, addWeighedLine } = usePOSCartStore();
+  const openWeightDialog = usePOSWeightDialog((s) => s.open);
+  const queryClient = useQueryClient();
+  const { data: labelConfig } = useScaleLabelConfig();
+  const labelLookup = useScaleLabelLookup();
+
+  const resetSearch = () => {
+    setSearchQuery('');
+    setSearchResetKey((key) => key + 1);
+  };
+
+  // Enter in the search bar: a scale label (13 digits, leading 2, reading enabled) goes to the server
+  // parser; otherwise exactly one match is added (weighed products open the weight dialog).
+  const handleSearchSubmit = async (value: string) => {
+    if (!value) return;
+
+    if (labelConfig && /^2\d{12}$/.test(value)) {
+      try {
+        const { product, quantity, subtotal } = await labelLookup.mutateAsync(value);
+        if (addWeighedLine(product, quantity, subtotal, value)) {
+          toast.success(`${product.name}: ${formatQuantity(quantity, product.unit)} - ${formatCurrency(subtotal)}`);
+        } else {
+          toast.error(`Estoque insuficiente. Disponível: ${formatQuantity(product.quantity, product.unit)}`);
+        }
+      } catch (error) {
+        const err = error as { response?: { data?: { message?: string } } };
+        toast.error(err.response?.data?.message ?? 'Não foi possível ler a etiqueta');
+      }
+      resetSearch();
+      return;
+    }
+
+    try {
+      const results = await queryClient.fetchQuery({
+        queryKey: productSearchKey(value),
+        queryFn: () => searchProducts(value),
+      });
+      if (results.length !== 1) return;
+      const [product] = results;
+      if (product.unit !== 'UN') openWeightDialog({ product });
+      else addItem(product);
+      resetSearch();
+    } catch {
+      // the debounced search already surfaces its own empty/error state
+    }
+  };
 
   const handleCheckout = () => {
     if (items.length === 0) return;
@@ -48,6 +99,7 @@ function POSPage() {
       items: items.map((item) => ({
         name: item.name,
         quantity: item.quantity,
+        unit: item.unit,
         price: item.price,
         subtotal: item.subtotal,
       })),
@@ -118,6 +170,7 @@ function POSPage() {
               key={searchResetKey}
               value={searchQuery}
               onChange={setSearchQuery}
+              onSubmit={handleSearchSubmit}
               placeholder="Buscar produtos por nome, SKU ou escanear código de barras..."
             />
           </div>
@@ -140,6 +193,8 @@ function POSPage() {
         onOpenChange={setIsCheckoutOpen}
         onSuccess={handleCheckoutSuccess}
       />
+
+      <WeightDialogHost />
 
       <ReceiptDialog
         open={isReceiptOpen}
