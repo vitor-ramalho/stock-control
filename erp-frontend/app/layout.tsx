@@ -14,10 +14,21 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const description = "Caixa, estoque e vendas para o seu negócio";
+
 export const metadata: Metadata = {
-  title: "softV Caixa",
-  description: "Caixa, estoque e vendas para o seu negócio",
-  icons: { apple: "/icons/apple-touch-icon.png" },
+  metadataBase: new URL("https://erp.softv.cloud"),
+  title: { default: "softV Caixa", template: "%s | softV Caixa" },
+  description,
+  icons: { icon: "/icon.svg", apple: "/icons/apple-touch-icon.png" },
+  openGraph: {
+    type: "website",
+    locale: "pt_BR",
+    siteName: "softV Caixa",
+    title: "softV Caixa — estoque, PDV, caixa e NFC-e",
+    description,
+    images: [{ url: "/icons/icon-512.png", width: 512, height: 512, alt: "softV Caixa" }],
+  },
 };
 
 export default function RootLayout({

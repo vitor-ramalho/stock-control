@@ -1,5 +1,5 @@
-// shortcut: WhatsApp number is pending from the stakeholder; until set, the wa.me link has no number. Fill WHATSAPP_NUMBER (digits, with country code) before launch.
-export const WHATSAPP_NUMBER = '';
+// softV sales WhatsApp (+55 31 97310-4849), same number the API uses as SALES_WHATSAPP in production.
+export const WHATSAPP_NUMBER = '5531973104849';
 export const CONTACT_EMAIL = 'softv.admin@gmail.com';
 export const PRODUCT_NAME = 'softV Caixa';
 
