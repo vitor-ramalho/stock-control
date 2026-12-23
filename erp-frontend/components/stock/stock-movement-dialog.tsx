@@ -11,10 +11,10 @@ import { useStockIn, useStockOut } from '@/hooks/use-stock';
 import { Product } from '@/types';
 import { Plus, Minus, AlertCircle } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { isLowStock } from '@/lib/stock';
+import { isLowStock, formatQuantity, parseQuantity, unitSuffix } from '@/lib/stock';
 
 const stockMovementSchema = z.object({
-  quantity: z.number().min(1, 'A quantidade deve ser pelo menos 1'),
+  quantity: z.string(),
   origin: z.string().optional(),
   reason: z.string().max(500, 'Observação muito longa').optional(),
 });
@@ -36,7 +36,7 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
   const form = useForm<StockMovementFormData>({
     resolver: zodResolver(stockMovementSchema),
     defaultValues: {
-      quantity: 1,
+      quantity: '1',
       origin: '',
       reason: '',
     },
@@ -45,17 +45,23 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
   const handleSubmit = async (data: StockMovementFormData) => {
     if (!product) return;
 
+    const parsed = parseQuantity(data.quantity, product.unit);
+    if (parsed.error !== undefined) {
+      form.setError('quantity', { message: parsed.error });
+      return;
+    }
+
     // Validate stock out doesn't exceed current stock
-    if (type === 'out' && data.quantity > product.quantity) {
+    if (type === 'out' && parsed.value > product.quantity) {
       form.setError('quantity', {
-        message: `Não é possível remover mais de ${product.quantity} un.`,
+        message: `Não é possível remover mais de ${formatQuantity(product.quantity, product.unit)}`,
       });
       return;
     }
 
     const payload = {
       productId: product.id,
-      quantity: data.quantity,
+      quantity: parsed.value,
       origin: data.origin || 'Ajuste manual',
       reason: data.reason,
     };
@@ -104,7 +110,7 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
             </div>
             <div className="flex justify-between">
               <span className="text-sm font-medium">Estoque atual:</span>
-              <span className="text-sm font-bold">{product.quantity} un.</span>
+              <span className="text-sm font-bold">{formatQuantity(product.quantity, product.unit)}{product.unit === 'UN' && ' un.'}</span>
             </div>
           </div>
 
@@ -122,7 +128,7 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
             <Alert>
               <AlertCircle className="h-4 w-4" />
               <AlertDescription>
-                Atenção: estoque baixo ({product.quantity} un. restantes).
+                Atenção: estoque baixo ({formatQuantity(product.quantity, product.unit)} restantes).
               </AlertDescription>
             </Alert>
           )}
@@ -135,20 +141,18 @@ export function StockMovementDialog({ product, open, onOpenChange, type }: Stock
                 name="quantity"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Quantidade</FormLabel>
+                    <FormLabel>Quantidade ({unitSuffix(product.unit)})</FormLabel>
                     <FormControl>
                       <Input
-                        type="number"
-                        min="1"
-                        max={type === 'out' ? product.quantity : undefined}
+                        type="text"
+                        inputMode={product.unit === 'UN' ? 'numeric' : 'decimal'}
                         placeholder="Informe a quantidade"
                         {...field}
-                        onChange={(e) => field.onChange(parseInt(e.target.value) || 0)}
                         disabled={mutation.isPending}
                       />
                     </FormControl>
                     <FormDescription>
-                      {type === 'out' && `Máximo: ${product.quantity} un.`}
+                      {type === 'out' && `Máximo: ${formatQuantity(product.quantity, product.unit)}`}
                     </FormDescription>
                     <FormMessage />
                   </FormItem>

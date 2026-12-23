@@ -6,6 +6,7 @@ import { withAuth } from '@/components/auth/with-auth';
 import { useCashReport, useSalesReport, useStockReport } from '@/hooks/use-reports';
 import { useProducts } from '@/hooks/use-products';
 import { formatCurrency } from '@/lib/currency';
+import { formatQuantity } from '@/lib/stock';
 import {
   entryCategoryLabel,
   entryDescriptionLabel,
@@ -255,7 +256,7 @@ function ReportsPage() {
                         <TableCell>{formatDateTime(movement.createdAt)}</TableCell>
                         <TableCell>{movement.product?.name || '-'}</TableCell>
                         <TableCell>{movement.type === 'in' ? 'Entrada' : 'Saída'}</TableCell>
-                        <TableCell>{movement.quantity}</TableCell>
+                        <TableCell>{formatQuantity(movement.quantity, movement.product?.unit)}</TableCell>
                         <TableCell>{stockOriginLabel(movement.origin)}</TableCell>
                         <TableCell className="text-muted-foreground">{movement.reason || '-'}</TableCell>
                       </TableRow>
