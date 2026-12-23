@@ -16,6 +16,11 @@ import { BackofficeAuditService } from '../entitlements/backoffice-audit.service
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { isModuleKey } from '../entitlements/module-keys';
 import { SetModuleDto } from './dto/set-module.dto';
+import {
+  SetSubscriptionDto,
+  UpdateTenantStatusDto,
+} from '../entitlements/dto/subscription.dto';
+import { SubscriptionService } from '../entitlements/subscription.service';
 import { NfseService } from '../nfse/nfse.service';
 import { IntegrationKeysService } from '../integrations/integration-keys.service';
 import { BackofficeService } from './backoffice.service';
@@ -36,6 +41,7 @@ export class BackofficeController {
     private readonly audit: BackofficeAuditService,
     private readonly integrationKeys: IntegrationKeysService,
     private readonly nfse: NfseService,
+    private readonly subscriptions: SubscriptionService,
   ) {}
 
   @Get('tenants')
@@ -107,20 +113,32 @@ export class BackofficeController {
   @Patch('tenants/:id/status')
   updateTenantStatus(
     @Param('id') id: string,
-    @Body() updateDto: { isActive: boolean },
+    @Body() updateDto: UpdateTenantStatusDto,
     @CurrentUser() actor: { userId: string },
   ) {
-    return this.backofficeService.updateTenantStatus(
-      id,
-      updateDto.isActive,
-      actor.userId,
-    );
+    return this.backofficeService.updateTenantStatus(id, updateDto, actor.userId);
+  }
+
+  @Get('tenants/:id/subscription')
+  async getSubscription(@Param('id') id: string) {
+    await this.backofficeService.ensureTenantExists(id);
+    return this.subscriptions.get(id);
+  }
+
+  @Put('tenants/:id/subscription')
+  async setSubscription(
+    @Param('id') id: string,
+    @Body() dto: SetSubscriptionDto,
+    @CurrentUser() actor: { userId: string },
+  ) {
+    await this.backofficeService.ensureTenantExists(id);
+    return this.subscriptions.set(actor.userId, id, dto);
   }
 
   @Get('tenants/:id/modules')
   async listTenantModules(@Param('id') id: string) {
     await this.backofficeService.ensureTenantExists(id);
-    return this.entitlements.list(id);
+    return this.entitlements.listWithOverrides(id);
   }
 
   @Put('tenants/:id/modules/:module')

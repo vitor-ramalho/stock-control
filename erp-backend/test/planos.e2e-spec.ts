@@ -5,6 +5,8 @@ import * as request from 'supertest';
 import { DataSource, QueryRunner } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { CreatePlansAndSubscriptions1768900000000 } from '../src/migrations/1768900000000-CreatePlansAndSubscriptions';
+import { addDays } from '../src/modules/finance/finance-schedule';
+import { localDay } from '../src/modules/recurrence/recurrence-schedule';
 import { EntitlementsService } from '../src/modules/entitlements/entitlements.service';
 
 // Needs a migrated Postgres (see .env). Migration tests run inside a rolled-back transaction.
@@ -317,6 +319,163 @@ describe('Planos E2E', () => {
       expect(rows.map((r: { action: string }) => r.action)).toEqual(['plan.create', 'plan.update']);
       expect(rows[1].payload.before.monthlyPriceCents).toBe(0);
       expect(rows[1].payload.after.monthlyPriceCents).toBe(1500);
+    });
+  });
+
+  describe('subscription and overrides (B3)', () => {
+    let planIds: Record<string, string>;
+    const today = () => localDay(new Date()).date;
+
+    beforeAll(async () => {
+      const rows = await ds.query(`SELECT id, slug FROM plans`);
+      planIds = Object.fromEntries(rows.map((r: { id: string; slug: string }) => [r.slug, r.id]));
+    });
+
+    async function tenantWithAdmin(tag: string, plan: string, status = 'ativo') {
+      const t = await mkTenant(tag);
+      await mkUser(t.id, `${tag}-${suffix}@pl.test`, 'admin');
+      await subscribe(t.id, planIds[plan], status);
+      const token = await login(`${tag}-${suffix}@pl.test`, t.slug);
+      const mods = async () =>
+        (await http().get('/me/modules').set(bearer(token)).expect(200)).body as {
+          module: string;
+          enabled: boolean;
+          source: string;
+        }[];
+      const mod = async (m: string) => (await mods()).find((x) => x.module === m)!;
+      return { ...t, token, mods, mod };
+    }
+    const putMod = (id: string, module: string, enabled: boolean | null) =>
+      http().put(`/backoffice/tenants/${id}/modules/${module}`).set(bearer(root)).send({ enabled });
+    const putSub = (id: string, body: object) =>
+      http().put(`/backoffice/tenants/${id}/subscription`).set(bearer(root)).send(body);
+
+    it('AC8: override on over a plan without the module is an add-on', async () => {
+      const t = await tenantWithAdmin('ac8', 'essencial');
+      expect(await t.mod('financeiro')).toMatchObject({ enabled: false, source: 'off' });
+      const res = await putMod(t.id, 'financeiro', true).expect(200);
+      expect(res.body.find((m: { module: string }) => m.module === 'financeiro')).toMatchObject({
+        enabled: true,
+        source: 'addon',
+        override: true,
+      });
+      expect(await t.mod('financeiro')).toMatchObject({ enabled: true, source: 'addon' });
+    });
+
+    it('AC9: override off removes a plan module; its endpoints answer 403 MODULE_DISABLED', async () => {
+      const t = await tenantWithAdmin('ac9', 'comercio-plus');
+      expect(await t.mod('cobranca')).toMatchObject({ enabled: true, source: 'plano' });
+      await putMod(t.id, 'cobranca', false).expect(200);
+      expect(await t.mod('cobranca')).toMatchObject({ enabled: false, source: 'removido' });
+      const res = await http().get('/charges').set(bearer(t.token)).expect(403);
+      expect(res.body.code).toBe('MODULE_DISABLED');
+    });
+
+    it('AC10: add-on without its dependency is rejected, and reported inativo_dependencia after a plan change', async () => {
+      const t = await tenantWithAdmin('ac10', 'essencial');
+      const res = await putMod(t.id, 'cobranca', true).expect(400);
+      expect(res.body.code).toBe('MODULE_DEPENDENCY_MISSING');
+      // valid on comercio-plus-like state, then the plan changes underneath the override
+      await putMod(t.id, 'financeiro', true).expect(200);
+      await putMod(t.id, 'cobranca', true).expect(200);
+      await putMod(t.id, 'financeiro', null).expect(200);
+      expect(await t.mod('cobranca')).toMatchObject({ enabled: false, source: 'inativo_dependencia' });
+    });
+
+    it('AC11: "Seguir plano" (null) deletes the override row', async () => {
+      const t = await tenantWithAdmin('ac11', 'comercio-plus');
+      await putMod(t.id, 'cobranca', false).expect(200);
+      const res = await putMod(t.id, 'cobranca', null).expect(200);
+      expect(res.body.find((m: { module: string }) => m.module === 'cobranca')).toMatchObject({
+        enabled: true,
+        source: 'plano',
+        override: null,
+      });
+      const rows = await ds.query(`SELECT 1 FROM tenant_modules WHERE "tenantId" = $1 AND module = 'cobranca'`, [t.id]);
+      expect(rows).toHaveLength(0);
+      await putMod(t.id, 'cobranca', 'yes' as never).expect(400);
+    });
+
+    it('AC13: a plan change above a limit is allowed with a warning', async () => {
+      const t = await tenantWithAdmin('ac13', 'completo');
+      for (const n of [1, 2, 3, 4]) await mkUser(t.id, `u${n}-${suffix}@ac13.test`, 'cashier');
+      // admin + 4 cashiers = 5 active users; essencial allows 3
+      const res = await putSub(t.id, { planId: planIds['essencial'], status: 'ativo' }).expect(200);
+      expect(res.body.warnings).toEqual([{ limit: 'maxUsers', max: 3, current: 5 }]);
+      expect(res.body.usage.users).toBe(5);
+    });
+
+    it('AC22/23: status drives access; extending the trial or setting ativo restores it at once', async () => {
+      const t = await tenantWithAdmin('ac22', 'essencial', 'trial');
+      await putSub(t.id, { planId: planIds['essencial'], status: 'trial', trialEndsAt: addDays(today(), -10) }).expect(200);
+      let sub = (await http().get(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).expect(200)).body;
+      expect(sub.access).toMatchObject({ state: 'trial_expired', access: 'restrito' });
+      await putSub(t.id, { planId: planIds['essencial'], status: 'cancelado' }).expect(200);
+      sub = (await http().get(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).expect(200)).body;
+      expect(sub.access).toMatchObject({ state: 'cancelado', access: 'restrito' });
+      await putSub(t.id, { planId: planIds['essencial'], status: 'ativo' }).expect(200);
+      expect(await ent.access(t.id)).toMatchObject({ state: 'ativo', access: 'full' });
+      await putSub(t.id, { planId: planIds['essencial'], status: 'trial', trialEndsAt: addDays(today(), -2) }).expect(200);
+      expect(await ent.access(t.id)).toMatchObject({ state: 'grace', graceDaysLeft: 6 });
+    });
+
+    it('validates the subscription body (billing day, status, unknown plan)', async () => {
+      const t = await tenantWithAdmin('val', 'essencial');
+      const base = { planId: planIds['essencial'], status: 'ativo' };
+      await putSub(t.id, { ...base, billingDay: 29 }).expect(400);
+      await putSub(t.id, { ...base, status: 'pago' }).expect(400);
+      await putSub(t.id, { ...base, trialEndsAt: '10/01/2027' }).expect(400);
+      await putSub(t.id, { ...base, planId: '00000000-0000-4000-8000-000000000000' }).expect(404);
+    });
+
+    it('AC24: subscription changes are audited with before/after and listed on the tenant', async () => {
+      const t = await tenantWithAdmin('ac24', 'essencial');
+      await putSub(t.id, { planId: planIds['completo'], status: 'trial', trialEndsAt: addDays(today(), 5), billingDay: 10, notes: 'acordo' }).expect(200);
+      await putMod(t.id, 'nfse', false).expect(200);
+      const audit = (await http().get(`/backoffice/tenants/${t.id}/audit`).set(bearer(root)).expect(200)).body.items;
+      const sub = audit.find((a: { action: string }) => a.action === 'subscription.set');
+      expect(sub.payload.before).toMatchObject({ planSlug: 'essencial', status: 'ativo' });
+      expect(sub.payload.after).toMatchObject({ status: 'trial', billingDay: 10, notes: 'acordo' });
+      const mod = audit.find((a: { action: string }) => a.action === 'module.set');
+      expect(mod.payload).toMatchObject({ module: 'nfse', before: null, after: false });
+    });
+
+    it('D10: moving to a plan with financeiro seeds the categories', async () => {
+      const t = await tenantWithAdmin('d10', 'essencial');
+      const count = async () =>
+        (await ds.query(`SELECT count(*)::int n FROM financial_categories WHERE "tenantId" = $1`, [t.id]))[0].n;
+      expect(await count()).toBe(0);
+      await putSub(t.id, { planId: planIds['comercio-plus'], status: 'ativo' }).expect(200);
+      expect(await count()).toBeGreaterThan(0);
+    });
+
+    it('activation with a plan starts a trial: trialEndsAt = today + N - 1 (default 14)', async () => {
+      const t = await mkTenant('act');
+      await ds.query(`UPDATE tenants SET "isActive" = false WHERE id = $1`, [t.id]);
+      await ds.query(`INSERT INTO tenant_subscriptions ("tenantId","planId",status) VALUES ($1,$2,'trial')`, [t.id, planIds['essencial']]);
+      await http().patch(`/backoffice/tenants/${t.id}/status`).set(bearer(root)).send({ isActive: true, planId: planIds['servicos'] }).expect(200);
+      let sub = (await http().get(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).expect(200)).body;
+      expect(sub).toMatchObject({ status: 'trial', trialEndsAt: addDays(today(), 13) });
+      expect(sub.plan.slug).toBe('servicos');
+      await http().patch(`/backoffice/tenants/${t.id}/status`).set(bearer(root)).send({ isActive: true, planId: planIds['servicos'], trialDays: 3 }).expect(200);
+      sub = (await http().get(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).expect(200)).body;
+      expect(sub.trialEndsAt).toBe(addDays(today(), 2));
+      await http().patch(`/backoffice/tenants/${t.id}/status`).set(bearer(root)).send({ isActive: true, trialDays: 0 }).expect(400);
+      // plain toggle keeps the subscription untouched
+      await http().patch(`/backoffice/tenants/${t.id}/status`).set(bearer(root)).send({ isActive: false }).expect(200);
+      sub = (await http().get(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).expect(200)).body;
+      expect(sub.trialEndsAt).toBe(addDays(today(), 2));
+    });
+
+    it('tenant list carries planName, subscriptionStatus and accessState', async () => {
+      const t = await tenantWithAdmin('lst', 'servicos', 'inadimplente');
+      const res = await http().get(`/backoffice/tenants?search=pl-lst-${suffix}`).set(bearer(root)).expect(200);
+      expect(res.body.items[0]).toMatchObject({
+        id: t.id,
+        planName: 'Serviços',
+        subscriptionStatus: 'inadimplente',
+        accessState: 'inadimplente',
+      });
     });
   });
 });

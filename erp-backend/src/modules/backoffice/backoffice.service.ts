@@ -4,12 +4,17 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ILike, Repository } from 'typeorm';
+import { ILike, In, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { Tenant } from '../tenant/entities/tenant.entity';
 import { User } from '../users/entities/user.entity';
 import { revokesSessions } from '../users/session-revocation';
 import { BackofficeAuditService } from '../entitlements/backoffice-audit.service';
+import { UpdateTenantStatusDto } from '../entitlements/dto/subscription.dto';
+import { TenantSubscription } from '../entitlements/entities/tenant-subscription.entity';
+import { SubscriptionService } from '../entitlements/subscription.service';
+import { subscriptionAccess } from '../entitlements/subscription-access';
+import { localDay } from '../recurrence/recurrence-schedule';
 import { CreateTenantUserDto } from './dto/create-tenant-user.dto';
 import { UpdateTenantUserDto } from './dto/update-tenant-user.dto';
 
@@ -21,6 +26,7 @@ export class BackofficeService {
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
     private readonly audit: BackofficeAuditService,
+    private readonly subscriptions: SubscriptionService,
   ) {}
 
   async findAllTenants(page = 1, pageSize = 20, search?: string) {
@@ -36,15 +42,32 @@ export class BackofficeService {
       take: size,
     });
 
+    const subs = tenants.length
+      ? await this.tenantRepository.manager
+          .getRepository(TenantSubscription)
+          .find({
+            where: { tenantId: In(tenants.map((t) => t.id)) },
+            relations: { plan: true },
+          })
+      : [];
+    const subByTenant = new Map(subs.map((s) => [s.tenantId, s]));
+    const today = localDay(new Date()).date;
+
     return {
-      items: tenants.map((tenant) => ({
-        id: tenant.id,
-        name: tenant.name,
-        slug: tenant.slug,
-        isActive: tenant.isActive,
-        createdAt: tenant.createdAt,
-        updatedAt: tenant.updatedAt,
-      })),
+      items: tenants.map((tenant) => {
+        const sub = subByTenant.get(tenant.id);
+        return {
+          id: tenant.id,
+          name: tenant.name,
+          slug: tenant.slug,
+          isActive: tenant.isActive,
+          createdAt: tenant.createdAt,
+          updatedAt: tenant.updatedAt,
+          planName: sub?.plan.name ?? null,
+          subscriptionStatus: sub?.status ?? null,
+          accessState: sub ? subscriptionAccess(sub, today).state : null,
+        };
+      }),
       total,
       page: current,
       pageSize: size,
@@ -199,7 +222,12 @@ export class BackofficeService {
     };
   }
 
-  async updateTenantStatus(id: string, isActive: boolean, actorUserId: string) {
+  async updateTenantStatus(
+    id: string,
+    dto: UpdateTenantStatusDto,
+    actorUserId: string,
+  ) {
+    const { isActive } = dto;
     const tenant = await this.tenantRepository.findOne({
       where: { id },
     });
@@ -208,6 +236,15 @@ export class BackofficeService {
       throw new NotFoundException(`Tenant with ID ${id} not found`);
     }
 
+    // Activation with a plan starts the trial (before the flag flips, so an unknown plan changes nothing).
+    if (isActive && dto.planId) {
+      await this.subscriptions.activateTrial(
+        actorUserId,
+        id,
+        dto.planId,
+        dto.trialDays,
+      );
+    }
     tenant.isActive = isActive;
     await this.tenantRepository.save(tenant);
     await this.audit.record(actorUserId, id, 'tenant.status', { isActive });
