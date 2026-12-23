@@ -50,6 +50,12 @@ describe('scale label', () => {
     );
   });
 
+  it('rejects a label whose filler digits are not all 0', () => {
+    expect(() => parseScaleLabel(withDv('200121000350'), price4)).toThrow(
+      'Etiqueta inválida',
+    );
+  });
+
   it('rejects a zero value', () => {
     expect(() => parseScaleLabel(withDv('200120000000'), price4)).toThrow(
       'Etiqueta com peso/valor zero',
@@ -88,11 +94,12 @@ describe('scale label', () => {
         valueType: 'weight',
       }).scaleCode,
     ).toBe(12);
-    expect(
+    // codeLength too short for this label: the leftover code digits are non-zero filler
+    expect(() =>
       parseScaleLabel(withDv('200001200350'), {
         codeLength: 4,
         valueType: 'weight',
-      }).scaleCode,
-    ).toBe(0);
+      }),
+    ).toThrow('Etiqueta inválida');
   });
 });

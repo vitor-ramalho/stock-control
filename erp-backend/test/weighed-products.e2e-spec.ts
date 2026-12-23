@@ -424,6 +424,26 @@ describe('Weighed products E2E', () => {
       expect(got.body).toEqual({ codeLength: 4, valueType: 'price' });
     });
 
+    it('PLU must fit the configured codeLength', async () => {
+      const r = await mkProduct({
+        name: 'Longo',
+        sku: `LG-${suffix}`,
+        price: 1,
+        unit: 'KG',
+        scaleCode: 10000,
+      }).expect(400);
+      expect(r.body.message).toBe(
+        'Código de balança maior que o configurado na etiqueta (4 dígitos)',
+      );
+      await mkProduct({
+        name: 'Longo',
+        sku: `LG-${suffix}`,
+        price: 1,
+        unit: 'KG',
+        scaleCode: 9999,
+      }).expect(201);
+    });
+
     it('lookup (AC17, 19, 20, 24)', async () => {
       const ok = await lookup(priceLabel).expect(200);
       expect(ok.body).toMatchObject({
@@ -593,13 +613,26 @@ describe('Weighed products E2E', () => {
         [{ productId: un, quantity: 1.5, unitPrice: 2 }],
         3,
       ).expect(400);
+      // Amendment: weighed products never block on stock (may go negative); UN does.
+      const kg = (
+        await mkProduct({
+          name: 'Negativo',
+          sku: `NG-${suffix}`,
+          price: 10,
+          unit: 'KG',
+          quantity: 0.2,
+        })
+      ).body.id;
+      await checkout(
+        [{ productId: kg, quantity: 0.35, unitPrice: 10 }],
+        3.5,
+      ).expect(201);
+      expect(await dbQty(kg)).toBe('-0.150');
       const r = await checkout(
-        [{ productId: queijo, quantity: 999, unitPrice: 39.9 }],
-        39860.1,
+        [{ productId: un, quantity: 11, unitPrice: 2 }],
+        22,
       ).expect(400);
-      expect(r.body.message).toMatch(
-        /Estoque insuficiente para "Queijo"\. Disponível: .* kg, solicitado: 999,000 kg/,
-      );
+      expect(r.body.message).toMatch(/Estoque insuficiente para "Agua"/);
     });
 
     it('AC28: stats count UN quantity plus 1 per non-UN line', async () => {

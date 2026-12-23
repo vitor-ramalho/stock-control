@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { QueryFailedError, Repository } from 'typeorm';
 import { ProductService } from './product.service';
 import { Product } from './entities/product.entity';
 import { Tenant } from '../tenant/entities/tenant.entity';
@@ -116,6 +116,22 @@ describe('ProductService', () => {
       repository.findOne
         .mockResolvedValueOnce(null) // sku
         .mockResolvedValueOnce({ id: 'other', name: 'Presunto' } as Product);
+      await expect(
+        service.create({ ...base, unit: 'KG' as never, scaleCode: 12 }, 'tenant-1'),
+      ).rejects.toThrow(new ConflictException('Código de balança já usado por Presunto'));
+    });
+
+    it('maps a unique-index race on the PLU to the same 409 (23505)', async () => {
+      repository.findOne
+        .mockResolvedValueOnce(null) // sku
+        .mockResolvedValueOnce(null) // pre-check passes
+        .mockResolvedValueOnce({ id: 'other', name: 'Presunto' } as Product); // after the race
+      repository.create.mockReturnValue({ tenantId: 'tenant-1', scaleCode: 12 } as Product);
+      const err = new QueryFailedError('INSERT', [], Object.assign(new Error('dup'), {
+        code: '23505',
+        constraint: 'UQ_products_tenant_scalecode',
+      }));
+      repository.save.mockRejectedValue(err);
       await expect(
         service.create({ ...base, unit: 'KG' as never, scaleCode: 12 }, 'tenant-1'),
       ).rejects.toThrow(new ConflictException('Código de balança já usado por Presunto'));

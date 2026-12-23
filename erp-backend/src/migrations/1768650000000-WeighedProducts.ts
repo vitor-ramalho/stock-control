@@ -2,8 +2,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 
 const QTY_TABLES = ['products', 'sale_items', 'stock_movements'] as const;
 
-export class WeighedProducts1768700000000 implements MigrationInterface {
-  name = 'WeighedProducts1768700000000';
+export class WeighedProducts1768650000000 implements MigrationInterface {
+  name = 'WeighedProducts1768650000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     for (const t of QTY_TABLES) {

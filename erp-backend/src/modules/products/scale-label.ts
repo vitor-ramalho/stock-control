@@ -28,6 +28,10 @@ export function parseScaleLabel(
   if (checkDigit(d) !== d[12]) {
     throw new BadRequestException('Etiqueta inválida (dígito verificador)');
   }
+  // Filler digits must be 0, or a mis-configured codeLength would silently undercharge.
+  if (!/^0*$/.test(code.slice(1 + cfg.codeLength, 7))) {
+    throw new BadRequestException('Etiqueta inválida');
+  }
   const value = Number(code.slice(7, 12));
   if (value === 0) throw new BadRequestException(ZERO_VALUE_MSG);
   return { scaleCode: Number(code.slice(1, 1 + cfg.codeLength)), value };

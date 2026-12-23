@@ -5,13 +5,15 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, ILike, Not } from 'typeorm';
+import { Repository, ILike, Not, QueryFailedError } from 'typeorm';
 import { Product } from './entities/product.entity';
 import { Tenant } from '../tenant/entities/tenant.entity';
 import { parseScaleLabel, resolveScaleLabel } from './scale-label';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { assertQuantity, ProductUnit } from '../../common/quantity';
+
+const pluTakenMsg = (name: string) => `Código de balança já usado por ${name}`;
 
 @Injectable()
 export class ProductService {
@@ -54,7 +56,7 @@ export class ProductService {
       tenantId,
     });
 
-    return this.productRepository.save(product);
+    return this.saveCatchingPluRace(product);
   }
 
   async findAll(tenantId: string): Promise<Product[]> {
@@ -119,7 +121,7 @@ export class ProductService {
     );
 
     Object.assign(product, updateProductDto);
-    return this.productRepository.save(product);
+    return this.saveCatchingPluRace(product);
   }
 
   async remove(id: string, tenantId: string): Promise<void> {
@@ -169,7 +171,9 @@ export class ProductService {
     });
     const cfg = tenant?.scaleLabelConfig;
     if (!cfg) {
-      throw new BadRequestException('Leitura de etiqueta de balança desativada');
+      throw new BadRequestException(
+        'Leitura de etiqueta de balança desativada',
+      );
     }
     const parsed = parseScaleLabel(code, cfg);
     const product = await this.productRepository.findOne({
@@ -186,8 +190,39 @@ export class ProductService {
         `Produto de balança ${String(parsed.scaleCode).padStart(cfg.codeLength, '0')} não encontrado`,
       );
     }
-    const { quantity, subtotal } = resolveScaleLabel(parsed, Number(product.price), cfg);
+    const { quantity, subtotal } = resolveScaleLabel(
+      parsed,
+      Number(product.price),
+      cfg,
+    );
     return { product, quantity, subtotal, valueType: cfg.valueType };
+  }
+
+  /** A concurrent writer can slip past the pre-check; map the unique-index hit to the same 409. */
+  private async saveCatchingPluRace(product: Product): Promise<Product> {
+    try {
+      return await this.productRepository.save(product);
+    } catch (e) {
+      if (
+        e instanceof QueryFailedError &&
+        (e.driverError as { code?: string; constraint?: string })?.code ===
+          '23505' &&
+        (e.driverError as { constraint?: string }).constraint ===
+          'UQ_products_tenant_scalecode'
+      ) {
+        const clash = await this.productRepository.findOne({
+          where: {
+            tenantId: product.tenantId,
+            scaleCode: product.scaleCode ?? undefined,
+            isActive: true,
+          },
+        });
+        throw new ConflictException(
+          pluTakenMsg(clash?.name ?? 'outro produto'),
+        );
+      }
+      throw e;
+    }
   }
 
   /** PLU rules: only KG/L/M, unique among the tenant's active products. */
@@ -204,14 +239,22 @@ export class ProductService {
         'Código de balança exige unidade KG, L ou M',
       );
     }
+    const tenant = await this.tenantRepository.findOne({
+      where: { id: tenantId },
+      select: { id: true, scaleLabelConfig: true },
+    });
+    const digits = tenant?.scaleLabelConfig?.codeLength;
+    if (digits && scaleCode > 10 ** digits - 1) {
+      throw new BadRequestException(
+        `Código de balança maior que o configurado na etiqueta (${digits} dígitos)`,
+      );
+    }
     if (!isActive) return;
     const clash = await this.productRepository.findOne({
       where: { tenantId, scaleCode, isActive: true },
     });
     if (clash && clash.id !== selfId) {
-      throw new ConflictException(
-        `Código de balança já usado por ${clash.name}`,
-      );
+      throw new ConflictException(pluTakenMsg(clash.name));
     }
   }
 }

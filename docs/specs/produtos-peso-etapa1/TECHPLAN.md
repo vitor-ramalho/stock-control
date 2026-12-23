@@ -91,7 +91,7 @@ type ScaleLabelConfig = { codeLength: 4 | 5 | 6; valueType: 'price' | 'weight' }
 ## Impact map
 **Backend (`erp-backend/src`)**
 - **New:** `common/numeric.transformer.ts`; `common/quantity.ts` + spec; `products/scale-label.ts` + spec;
-  `migrations/1768700000000-WeighedProducts.ts`; `pos/dto/scale-label-config.dto.ts`.
+  `migrations/1768650000000-WeighedProducts.ts`; `pos/dto/scale-label-config.dto.ts`.
 - **Entities:** `product.entity.ts` (quantity numeric + transformer, `unit`, `scaleCode`); `sale-item.entity.ts`
   (quantity numeric + transformer, `unit`); `stock-movement.entity.ts` (quantity numeric + transformer);
   `fiscal-document-item.entity.ts` (`unit`); `tenant.entity.ts` (`scaleLabelConfig`);
