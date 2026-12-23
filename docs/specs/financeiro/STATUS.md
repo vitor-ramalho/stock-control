@@ -1,6 +1,6 @@
 # STATUS — financeiro + cobrança + planos · resume point · 2026-12-23
 
-Branch `feat/financeiro-cobranca` (worktree stock-control-financeiro; not pushed, not deployed). All PRDs/TECHPLANs
+**DEPLOYED 2026-12-23** — merged with feat/produtos-peso and pushed to master as eff1023 (CI test+preflight+migrations+smoke green). All PRDs/TECHPLANs
 approved by the orchestrator under delegation. One consolidated review+QA fix pass applied (c1d1389, b8d39d5,
 fa8b850, e44b77f).
 
