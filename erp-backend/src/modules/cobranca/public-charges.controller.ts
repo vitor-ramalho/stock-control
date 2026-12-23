@@ -1,6 +1,9 @@
 import {
   Controller,
   Get,
+  Headers,
+  HttpCode,
+  Post,
   HttpException,
   Param,
   Req,
@@ -32,5 +35,15 @@ export class PublicChargesController {
     if (limited(`ip:${req.ip}`))
       throw new HttpException('Too many requests', 429);
     return this.charges.publicView(token);
+  }
+
+  @Post('payments/webhook/:provider')
+  @HttpCode(200)
+  webhook(
+    @Param('provider') provider: string,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Req() req: Request & { rawBody?: Buffer },
+  ) {
+    return this.charges.webhook(provider, headers, req.rawBody);
   }
 }

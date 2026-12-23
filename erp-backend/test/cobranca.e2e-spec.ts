@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import * as request from 'supertest';
@@ -11,6 +12,12 @@ import { localDay } from '../src/modules/recurrence/recurrence-schedule';
 
 // Needs a migrated Postgres (see .env). Creates its own tenants/users, cleans up after.
 // A: financeiro+cobranca (via backoffice) · B: same, other tenant · C: financeiro only · D: nothing.
+const prevEnv = {
+  mode: process.env.PAYMENT_PROVIDER_MODE,
+  secret: process.env.PAYMENT_STUB_SECRET,
+};
+const SECRET = 'stub-test-secret';
+
 describe('Cobranca E2E', () => {
   let app: INestApplication;
   let ds: DataSource;
@@ -127,10 +134,12 @@ describe('Cobranca E2E', () => {
   };
 
   beforeAll(async () => {
+    process.env.PAYMENT_PROVIDER_MODE = 'STUB';
+    process.env.PAYMENT_STUB_SECRET = SECRET;
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication({ rawBody: true });
     app.useGlobalPipes(
       new ValidationPipe({ whitelist: true, transform: true }),
     );
@@ -180,6 +189,10 @@ describe('Cobranca E2E', () => {
     }
     await ds.query(`DELETE FROM tenants WHERE id = ANY($1)`, [t]);
     await app.close();
+    const restore = (k: string, v?: string) =>
+      v === undefined ? delete process.env[k] : (process.env[k] = v);
+    restore('PAYMENT_PROVIDER_MODE', prevEnv.mode);
+    restore('PAYMENT_STUB_SECRET', prevEnv.secret);
   });
 
   describe('B3 entitlement, settings, charges, public view', () => {
@@ -249,7 +262,7 @@ describe('Cobranca E2E', () => {
       const v = r1.body;
       expect(v).toMatchObject({
         state: 'ativa',
-        provider: 'STATIC_PIX',
+        provider: 'STUB',
         amountDue: 250.5,
         fees: null,
         title: { customerPhone: '(31) 99999-1234', balance: 250.5 },
@@ -412,7 +425,182 @@ describe('Cobranca E2E', () => {
         .get(`/public/charges/${tokenOf(c.link)}`)
         .expect(200);
     });
+  });
 
+  describe('B4 payments, fees, STUB webhook', () => {
+    const payBody = (amount: number, key = randomUUID(), over = {}) => ({
+      amount,
+      paymentMethod: 'pix',
+      idempotencyKey: key,
+      ...over,
+    });
+    const payments = (titleId: string) =>
+      ds.query(
+        `SELECT amount::float AS amount, source, "externalRef" FROM financial_title_payments WHERE "titleId" = $1 AND "reversedAt" IS NULL ORDER BY "createdAt"`,
+        [titleId],
+      );
+    const setFees = (feesEnabled: boolean) =>
+      http()
+        .put('/charges/settings')
+        .set(bearer(tok.admin))
+        .send(settingsBody({ feesEnabled }))
+        .expect(200);
+
+    it('AC15/16/18: partial pay changes the QR; full pay marks paga; replay is idempotent; overpay 422; paid 409', async () => {
+      const t = await mkTitle(ids.a, 2, 300);
+      const c = (await post('/charges', tok.admin, { titleId: t.id })).body;
+      expect(brAmount(c.brCode)).toBe(300);
+      await post(`/charges/${c.id}/payments`, tok.admin, payBody(400)).expect(
+        422,
+      );
+      const key = randomUUID();
+      const part = await post(
+        `/charges/${c.id}/payments`,
+        tok.admin,
+        payBody(100, key),
+      ).expect(201);
+      expect(part.body).toMatchObject({
+        principalPaid: 100,
+        feesPaid: 0,
+        alreadyApplied: false,
+      });
+      expect(part.body.charge.state).toBe('ativa');
+      expect(part.body.charge.title.status).toBe('parcial');
+      expect(brAmount(part.body.charge.brCode)).toBe(200);
+      const replay = await post(
+        `/charges/${c.id}/payments`,
+        tok.admin,
+        payBody(100, key),
+      ).expect(201);
+      expect(replay.body.alreadyApplied).toBe(true);
+      expect(await payments(t.id)).toHaveLength(1);
+      const full = await post(
+        `/charges/${c.id}/payments`,
+        tok.manager,
+        payBody(200),
+      ).expect(201);
+      expect(full.body.charge.state).toBe('paga');
+      expect(full.body.charge.brCode).toBeNull();
+      const row = await ds.query(`SELECT status FROM charges WHERE id = $1`, [
+        c.id,
+      ]);
+      expect(row[0].status).toBe('paga');
+      const again = await post(
+        `/charges/${c.id}/payments`,
+        tok.admin,
+        payBody(1),
+      ).expect(409);
+      expect(again.body.code).toBe('TITLE_NOT_OPEN');
+      await post(`/charges/${c.id}/payments`, tok.cashier, payBody(1)).expect(
+        403,
+      );
+      const pub = await http()
+        .get(`/public/charges/${tokenOf(c.link)}`)
+        .expect(200);
+      expect(pub.body).toMatchObject({ state: 'paga', brCode: null });
+    });
+
+    it('AC22: late fees on the QR; paying balance+fees creates and settles a "Multa e juros" title', async () => {
+      await setFees(true);
+      const cust = await mkCustomer(ids.a, 'Bruno Alves', null);
+      const t = await mkTitle(ids.a, -10, 100, cust, 'Conserto');
+      const c = (await post('/charges', tok.admin, { titleId: t.id })).body;
+      expect(c.fees).toEqual({
+        fine: 2,
+        interest: 0.33,
+        total: 2.33,
+        daysLate: 10,
+      });
+      expect(c.amountDue).toBe(102.33);
+      expect(brAmount(c.brCode)).toBe(102.33);
+      await post(
+        `/charges/${c.id}/payments`,
+        tok.admin,
+        payBody(102.34),
+      ).expect(422);
+      const res = await post(
+        `/charges/${c.id}/payments`,
+        tok.admin,
+        payBody(102.33),
+      ).expect(201);
+      expect(res.body).toMatchObject({ principalPaid: 100, feesPaid: 2.33 });
+      expect(res.body.charge.state).toBe('paga');
+      const fee = await ds.query(
+        `SELECT t.id, t.status, t.amount::float AS amount, t.description, t."customerId", c.name AS cat
+           FROM financial_titles t JOIN financial_categories c ON c.id = t."categoryId"
+          WHERE t."tenantId" = $1 AND t.description LIKE 'Multa e juros%Conserto'`,
+        [ids.a],
+      );
+      expect(fee).toHaveLength(1);
+      expect(fee[0]).toMatchObject({
+        status: 'pago',
+        amount: 2.33,
+        cat: 'Juros e multas recebidos',
+        customerId: cust,
+      });
+      expect((await payments(t.id))[0].source).toBe('cobranca');
+      await setFees(false);
+    });
+
+    it('fee replay with the same key creates no second fee title', async () => {
+      await setFees(true);
+      const t = await mkTitle(ids.a, -5, 50, null, 'Replay multa');
+      const c = (await post('/charges', tok.admin, { titleId: t.id })).body;
+      const key = randomUUID();
+      const first = await post(
+        `/charges/${c.id}/payments`,
+        tok.admin,
+        payBody(c.amountDue, key),
+      ).expect(201);
+      expect(first.body.feesPaid).toBeGreaterThan(0);
+      const second = await post(
+        `/charges/${c.id}/payments`,
+        tok.admin,
+        payBody(c.amountDue, key),
+      ).expect(201);
+      expect(second.body).toMatchObject({
+        alreadyApplied: true,
+        feesPaid: first.body.feesPaid,
+      });
+      const n = await ds.query(
+        `SELECT count(*)::int AS n FROM financial_titles WHERE "tenantId" = $1 AND description LIKE 'Multa e juros%Replay multa'`,
+        [ids.a],
+      );
+      expect(n[0].n).toBe(1);
+      await setFees(false);
+    });
+
+    it('AC17: STUB webhook settles once on replay, 401 on bad secret, 404 on unknown txid/provider', async () => {
+      const t = await mkTitle(ids.a, 1, 120);
+      const c = (await post('/charges', tok.admin, { titleId: t.id })).body;
+      const body = {
+        eventId: `evt-${suffix}`,
+        txid: c.txid,
+        amount: 120,
+        paidAt: new Date().toISOString(),
+      };
+      const hook = (provider: string, secret: string | null, b: object) => {
+        const r = http().post(`/public/payments/webhook/${provider}`);
+        return (secret ? r.set('x-stub-secret', secret) : r).send(b);
+      };
+      await hook('stub', 'wrong', body).expect(401);
+      await hook('stub', null, body).expect(401);
+      await hook('asaas', SECRET, body).expect(404);
+      await hook('stub', SECRET, { ...body, txid: 'nope' }).expect(404);
+      await hook('stub', SECRET, { ...body, amount: 'x' }).expect(400);
+      expect((await hook('stub', SECRET, body).expect(200)).body).toEqual({
+        ok: true,
+      });
+      await hook('stub', SECRET, body).expect(200);
+      const p = await payments(t.id);
+      expect(p).toHaveLength(1);
+      expect(p[0]).toMatchObject({ amount: 120, source: 'cobranca' });
+      const v = await get(`/charges/by-title/${t.id}`, tok.admin);
+      expect(v.body.state).toBe('paga');
+    });
+  });
+
+  describe('public rate limit', () => {
     it('AC14: public endpoint answers 429 once the per-IP window is exhausted', async () => {
       const statuses: number[] = [];
       for (let i = 0; i < 40; i++)

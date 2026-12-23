@@ -11,18 +11,21 @@ import { DataSource, EntityManager, In } from 'typeorm';
 import { Customer } from '../customers/entities/customer.entity';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { ModuleKey } from '../entitlements/module-keys';
+import { ensureSystemCategory } from '../finance/finance-categories.seed';
+import { FinancialTitlePayment } from '../finance/entities/financial-title-payment.entity';
 import { FinancialTitle } from '../finance/entities/financial-title.entity';
 import { FinanceService } from '../finance/finance.service';
 import { TitleView } from '../finance/finance.types';
 import { fromCents, toCents } from '../finance/money';
+import { PaymentMethod } from '../pos/entities/sale.entity';
 import { localDay } from '../recurrence/recurrence-schedule';
 import { resolveChargeState } from './charge-state';
 import { ChargeSettingsService } from './charge-settings.service';
 import { ChargeView, Fees } from './cobranca.types';
-import { ListChargesDto } from './dto/cobranca.dto';
+import { ChargePaymentDto, ListChargesDto } from './dto/cobranca.dto';
 import { Charge } from './entities/charge.entity';
 import { ChargeSettings } from './entities/charge-settings.entity';
-import { computeLateFees } from './late-fees';
+import { allocatePayment, computeLateFees } from './late-fees';
 import { txidFromId } from './pix-brcode';
 import { PaymentProviderPort } from './ports/payment-provider.port';
 import {
@@ -351,6 +354,164 @@ export class ChargesService {
     charge.expiresAt = expiryFor(title.dueDate, new Date());
     await this.dataSource.manager.save(charge);
     return (await this.toViews(tenantId, [{ charge, title }]))[0];
+  }
+
+  // ---------- B4 payments ----------
+
+  /**
+   * Principal first, excess to a separate "Multa e juros" title, all in ONE transaction.
+   * Refs `cob:<key>:p|f` make double clicks / webhook replays settle once.
+   */
+  async applyPayment(
+    tenantId: string,
+    charge: Charge,
+    p: {
+      amountCents: number;
+      method: PaymentMethod;
+      paidAt?: string;
+      key: string;
+      userId: string | null;
+    },
+  ): Promise<{
+    principalPaid: number;
+    feesPaid: number;
+    alreadyApplied: boolean;
+  }> {
+    const refP = `cob:${p.key}:p`;
+    const refF = `cob:${p.key}:f`;
+    const settings = await this.settings.find(tenantId);
+    return this.dataSource.transaction(async (m) => {
+      const title = await this.finance.getTitle(tenantId, charge.titleId, m);
+      const prior = await m.findOneBy(FinancialTitlePayment, {
+        tenantId,
+        externalRef: refP,
+      });
+      if (prior) {
+        if (prior.titleId !== title.id)
+          throw new ConflictException({
+            code: 'EXTERNAL_REF_REUSED',
+            message: 'Chave de idempotência já usada em outro título',
+          });
+        const fee = await m.findOneBy(FinancialTitlePayment, {
+          tenantId,
+          externalRef: refF,
+        });
+        return {
+          principalPaid: Number(prior.amount),
+          feesPaid: fee ? Number(fee.amount) : 0,
+          alreadyApplied: true,
+        };
+      }
+      if (!OPEN.includes(title.status))
+        throw new ConflictException({
+          code: 'TITLE_NOT_OPEN',
+          message: 'O título não está em aberto',
+        });
+      const { balanceCents, feeCents } = amountsFor(
+        title,
+        settings,
+        new Date(),
+      );
+      const alloc = allocatePayment(p.amountCents, balanceCents, feeCents);
+      if (!alloc)
+        throw new UnprocessableEntityException({
+          code: 'AMOUNT_EXCEEDS_BALANCE',
+          balance: fromCents(balanceCents + feeCents),
+          message: 'O valor excede o saldo em aberto mais encargos',
+        });
+      const base = {
+        paymentMethod: p.method,
+        paidAt: p.paidAt,
+        source: 'cobranca' as const,
+      };
+      await this.finance.settle(
+        tenantId,
+        title.id,
+        { ...base, amount: fromCents(alloc.principalCents), externalRef: refP },
+        p.userId,
+        m,
+      );
+      if (alloc.feeCents > 0) {
+        const [feeTitle] = await this.finance.createTitles(
+          tenantId,
+          {
+            type: 'receber',
+            description: `Multa e juros — ${title.description}`.slice(0, 200),
+            categoryId: await ensureSystemCategory(
+              m,
+              tenantId,
+              'Juros e multas recebidos',
+            ),
+            customerId: title.customerId,
+            dueDate: localDay(new Date()).date,
+            amount: fromCents(alloc.feeCents),
+          },
+          p.userId,
+          m,
+        );
+        await this.finance.settle(
+          tenantId,
+          feeTitle.id,
+          { ...base, amount: fromCents(alloc.feeCents), externalRef: refF },
+          p.userId,
+          m,
+        );
+      }
+      return {
+        principalPaid: fromCents(alloc.principalCents),
+        feesPaid: fromCents(alloc.feeCents),
+        alreadyApplied: false,
+      };
+    });
+  }
+
+  async pay(
+    tenantId: string,
+    userId: string,
+    id: string,
+    dto: ChargePaymentDto,
+  ) {
+    const charge = await this.load(tenantId, id);
+    if (charge.status === 'cancelada')
+      throw new ConflictException({
+        code: 'CHARGE_CANCELLED',
+        message: 'Cobrança cancelada',
+      });
+    const r = await this.applyPayment(tenantId, charge, {
+      amountCents: toCents(dto.amount),
+      method: dto.paymentMethod,
+      paidAt: dto.paidAt,
+      key: dto.idempotencyKey,
+      userId,
+    });
+    return { charge: await this.viewOne(tenantId, charge), ...r };
+  }
+
+  /** Provider webhook (STUB): authenticated by the adapter, idempotent on the event id. */
+  async webhook(
+    providerName: string,
+    headers: Record<string, string | string[] | undefined>,
+    rawBody: Buffer | undefined,
+  ): Promise<{ ok: true }> {
+    if (providerName.toUpperCase() !== this.provider.name)
+      throw new NotFoundException();
+    const ev = this.provider.parseWebhook(headers, rawBody);
+    const charge = await this.dataSource.manager.findOneBy(Charge, {
+      txid: ev.txid,
+    });
+    if (
+      !charge ||
+      !(await this.entitlements.isEnabled(charge.tenantId, ModuleKey.COBRANCA))
+    )
+      throw notFound();
+    await this.applyPayment(charge.tenantId, charge, {
+      amountCents: ev.amountCents,
+      method: PaymentMethod.PIX,
+      paidAt: localDay(new Date(ev.paidAt)).date,
+      key: `${providerName.toLowerCase()}:${ev.eventId}`,
+      userId: null,
+    });
+    return { ok: true };
   }
 
   // ---------- public ----------

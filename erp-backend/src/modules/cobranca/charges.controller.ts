@@ -21,6 +21,7 @@ import { UserRole } from '../users/entities/user.entity';
 import { ChargeSettingsService } from './charge-settings.service';
 import { ChargesService } from './charges.service';
 import {
+  ChargePaymentDto,
   CreateChargeDto,
   ListChargesDto,
   UpsertChargeSettingsDto,
@@ -76,6 +77,16 @@ export class ChargesController {
   ) {
     // null => 200 with an empty body (contract: ChargeView | null).
     return this.charges.byTitle(tenantId, titleId);
+  }
+
+  @Post(':id/payments')
+  pay(
+    @TenantId() tenantId: string,
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChargePaymentDto,
+  ) {
+    return this.charges.pay(tenantId, user.userId, id, dto);
   }
 
   @Post(':id/cancel')
