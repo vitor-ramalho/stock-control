@@ -1,7 +1,7 @@
 import {
   IsUUID,
-  IsInt,
-  Min,
+  IsNumber,
+  IsPositive,
   IsOptional,
   IsString,
   MaxLength,
@@ -11,8 +11,11 @@ export class CreateStockOutDto {
   @IsUUID()
   productId: string;
 
-  @IsInt()
-  @Min(1)
+  @IsNumber(
+    { maxDecimalPlaces: 3 },
+    { message: 'Quantidade aceita no máximo 3 casas decimais' },
+  )
+  @IsPositive()
   quantity: number;
 
   @IsOptional()

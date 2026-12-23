@@ -1,16 +1,25 @@
 'use client';
 
 import { useState } from 'react';
-import { useSearchProducts } from '@/hooks/use-products';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { useSearchProducts, searchProducts, productSearchKey, useScaleLabelLookup } from '@/hooks/use-products';
 import { usePOSCartStore } from '@/store/pos-cart';
 import { useCurrentCashRegister } from '@/hooks/use-cash-register';
-import { CheckoutResponse } from '@/hooks/use-pos';
+import { CheckoutResponse, useScaleLabelConfig } from '@/hooks/use-pos';
+import { usePOSWeightDialog } from '@/store/pos-weight-dialog';
+import { WeightDialogHost } from '@/components/pos/weight-dialog-host';
+import { formatCurrency } from '@/lib/currency';
+import { formatQuantity } from '@/lib/stock';
 import { ProductSearchBar } from '@/components/pos/product-search-bar';
 import { ProductGrid } from '@/components/pos/product-grid';
 import { CartPanel } from '@/components/pos/cart-panel';
 import { CheckoutDialog } from '@/components/pos/checkout-dialog';
 import { ReceiptDialog } from '@/components/pos/receipt-dialog';
-import { Store, AlertCircle } from 'lucide-react';
+import { Store, AlertCircle, Scale } from 'lucide-react';
+import { useScaleConnection } from '@/hooks/use-scale-connection';
+import { ScaleSettingsDialog } from '@/components/pos/scale-settings-dialog';
+import { ScaleStatusChip } from '@/components/pos/scale-status-chip';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
@@ -23,11 +32,76 @@ function POSPage() {
   const [searchResetKey, setSearchResetKey] = useState(0);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
+  const [isScaleOpen, setIsScaleOpen] = useState(false);
   const [receiptData, setReceiptData] = useState<any>(null); // eslint-disable-line @typescript-eslint/no-explicit-any
 
   const { data: products = [], isLoading } = useSearchProducts(searchQuery);
   const { data: cashRegister } = useCurrentCashRegister();
-  const { items, clearCart } = usePOSCartStore();
+  const { items, clearCart, addItem, addWeighedLine } = usePOSCartStore();
+  const openWeightDialog = usePOSWeightDialog((s) => s.open);
+  const queryClient = useQueryClient();
+  const { data: labelConfig } = useScaleLabelConfig();
+  const labelLookup = useScaleLabelLookup();
+
+  useScaleConnection();
+
+  const resetSearch = () => {
+    setSearchQuery('');
+    setSearchResetKey((key) => key + 1);
+  };
+
+  // Exactly one match is added (weighed products open the weight dialog). Returns whether it was handled.
+  const addBySearch = async (value: string) => {
+    try {
+      const results = await queryClient.fetchQuery({
+        queryKey: productSearchKey(value),
+        queryFn: () => searchProducts(value),
+      });
+      if (results.length !== 1) return false;
+      const [product] = results;
+      if (product.unit !== 'UN') openWeightDialog({ product });
+      else addItem(product);
+      return true;
+    } catch {
+      return false; // the debounced search already surfaces its own empty/error state
+    }
+  };
+
+  // Enter in the search bar: a scale label (13 digits, leading 2, reading enabled) goes to the server
+  // parser; otherwise exactly one match is added (weighed products open the weight dialog).
+  const handleSearchSubmit = async (value: string) => {
+    if (!value) return;
+
+    if (labelConfig && /^2\d{12}$/.test(value)) {
+      try {
+        const { product, quantity, subtotal } = await labelLookup.mutateAsync(value);
+        if (addWeighedLine(product, quantity, subtotal, value)) {
+          toast.success(`${product.name}: ${formatQuantity(quantity, product.unit)} - ${formatCurrency(subtotal)}`);
+        } else {
+          toast.error('Quantidade inválida na etiqueta');
+        }
+        resetSearch();
+        return;
+      } catch (error) {
+        const err = error as { response?: { status?: number; data?: { message?: string } } };
+        // Unknown PLU: may still be an in-house prefix-2 barcode, so fall through to the normal search.
+        if (err.response?.status !== 404) {
+          toast.error(err.response?.data?.message ?? 'Não foi possível ler a etiqueta');
+          resetSearch();
+          return;
+        }
+        if (await addBySearch(value)) {
+          resetSearch();
+          return;
+        }
+        toast.error(err.response?.data?.message ?? 'Produto não encontrado');
+        resetSearch();
+        return;
+      }
+    }
+
+    if (await addBySearch(value)) resetSearch();
+  };
 
   const handleCheckout = () => {
     if (items.length === 0) return;
@@ -48,6 +122,7 @@ function POSPage() {
       items: items.map((item) => ({
         name: item.name,
         quantity: item.quantity,
+        unit: item.unit,
         price: item.price,
         subtotal: item.subtotal,
       })),
@@ -102,6 +177,13 @@ function POSPage() {
         <div className="flex items-center gap-2">
           <Store className="h-6 w-6" />
           <h1 className="text-3xl font-bold tracking-tight">Ponto de Venda (PDV)</h1>
+          <div className="ml-auto flex items-center gap-3">
+            <ScaleStatusChip onClick={() => setIsScaleOpen(true)} />
+            <Button variant="outline" size="sm" onClick={() => setIsScaleOpen(true)}>
+              <Scale className="h-4 w-4 mr-2" />
+              Balança
+            </Button>
+          </div>
         </div>
         <p className="text-muted-foreground mt-1">
           Caixa aberto{cashRegister.user?.name ? ` • Operador: ${cashRegister.user.name}` : ''}
@@ -118,6 +200,7 @@ function POSPage() {
               key={searchResetKey}
               value={searchQuery}
               onChange={setSearchQuery}
+              onSubmit={handleSearchSubmit}
               placeholder="Buscar produtos por nome, SKU ou escanear código de barras..."
             />
           </div>
@@ -140,6 +223,10 @@ function POSPage() {
         onOpenChange={setIsCheckoutOpen}
         onSuccess={handleCheckoutSuccess}
       />
+
+      <WeightDialogHost />
+
+      {isScaleOpen && <ScaleSettingsDialog onClose={() => setIsScaleOpen(false)} />}
 
       <ReceiptDialog
         open={isReceiptOpen}

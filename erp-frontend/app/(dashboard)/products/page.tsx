@@ -7,50 +7,66 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { useProducts, useCreateProduct, useUpdateProduct, useDeleteProduct } from '@/hooks/use-products';
 import { useCategories } from '@/hooks/use-categories';
+import { useScaleLabelConfig } from '@/hooks/use-pos';
+import { useModules } from '@/hooks/use-modules';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { CurrencyInput } from '@/components/ui/currency-input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatCurrency } from '@/lib/currency';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, Scale } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { PageLoading } from '@/components/ui/loading-spinner';
 import { ErrorState, EmptyState } from '@/components/ui/states';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Product } from '@/types';
+import { formatQuantity, parseQuantity, unitPriceSuffix } from '@/lib/stock';
+import { ScaleLabelSettingsDialog } from '@/components/products/scale-label-settings-dialog';
+import { ProductFormFields, ProductFormValues, maxPlu } from '@/components/products/product-form-fields';
 import { withAuth } from '@/components/auth/with-auth';
 import { withModule } from '@/components/module-gate';
 
-const productSchema = z.object({
-  name: z.string().min(1, 'Nome é obrigatório'),
-  sku: z.string().min(1, 'SKU é obrigatório'),
-  barcode: z.string().optional(),
-  description: z.string().optional(),
-  price: z.number().min(0, 'Preço deve ser positivo'),
-  cost: z.number().min(0, 'Custo deve ser positivo'),
-  quantity: z.number().min(0, 'Quantidade deve ser positiva'),
-  categoryId: z.string().optional(),
-});
-
-type ProductFormData = z.infer<typeof productSchema>;
+const productSchema = z
+  .object({
+    name: z.string().min(1, 'Nome é obrigatório'),
+    sku: z.string().min(1, 'SKU é obrigatório'),
+    barcode: z.string().optional(),
+    description: z.string().optional(),
+    price: z.number().min(0, 'Preço deve ser positivo'),
+    cost: z.number().min(0, 'Custo deve ser positivo'),
+    quantity: z.string(),
+    unit: z.enum(['UN', 'KG', 'L', 'M']),
+    scaleCode: z
+      .string()
+      .regex(/^\d{0,6}$/, 'Use apenas números (até 6 dígitos)')
+      .refine((v) => v === '' || Number(v) >= 1, 'Código deve ser maior que zero')
+      .optional(),
+    categoryId: z.string().optional(),
+  })
+  .superRefine((v, ctx) => {
+    const q = parseQuantity(v.quantity, v.unit, true);
+    if (q.error !== undefined) ctx.addIssue({ code: 'custom', path: ['quantity'], message: q.error });
+  });
 
 function ProductsPage() {
   const restrictedProps = useRestrictedProps();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [isScaleOpen, setIsScaleOpen] = useState(false);
 
   const { data: products, isLoading, error } = useProducts();
   const { data: categories } = useCategories();
+  const { data: labelConfig } = useScaleLabelConfig();
+  const { isEnabled } = useModules();
   const createMutation = useCreateProduct();
   const updateMutation = useUpdateProduct();
   const deleteMutation = useDeleteProduct();
 
-  const form = useForm<ProductFormData>({
+  const form = useForm<ProductFormValues>({
     resolver: zodResolver(productSchema),
     defaultValues: {
       name: '',
@@ -59,22 +75,44 @@ function ProductsPage() {
       description: '',
       price: 0,
       cost: 0,
-      quantity: 0,
+      quantity: '0',
+      unit: 'UN',
+      scaleCode: '',
       categoryId: '',
     },
   });
 
-  const onSubmit = async (formData: ProductFormData) => {
+  const onSubmit = async (formData: ProductFormValues) => {
+    // schema already validated the text; this only converts it
+    const quantity = parseQuantity(formData.quantity, formData.unit, true).value ?? 0;
     // backend validates categoryId as UUID, so "no category" must be omitted, not ''
-    const data = { ...formData, categoryId: formData.categoryId || undefined };
-    if (editingProduct) {
-      await updateMutation.mutateAsync({ id: editingProduct.id, data });
-      setEditingProduct(null);
-    } else {
-      await createMutation.mutateAsync(data);
-      setIsCreateOpen(false);
+    const data = {
+      ...formData,
+      quantity,
+      scaleCode: formData.scaleCode ? Number(formData.scaleCode) : null,
+      categoryId: formData.categoryId || undefined,
+    };
+    const max = maxPlu(labelConfig);
+    if (max !== null && data.scaleCode !== null && data.scaleCode > max) {
+      form.setError('scaleCode', { message: `Código acima do limite da etiqueta (máx. ${max})` });
+      return;
     }
-    form.reset();
+    try {
+      if (editingProduct) {
+        await updateMutation.mutateAsync({ id: editingProduct.id, data });
+        setEditingProduct(null);
+      } else {
+        await createMutation.mutateAsync(data);
+        setIsCreateOpen(false);
+      }
+      form.reset();
+    } catch (error) {
+      // the hook already toasts (except 409): a duplicate PLU is shown only on its field
+      const err = error as { response?: { status?: number; data?: { message?: string } } };
+      if (err.response?.status === 409) {
+        form.setError('scaleCode', { message: err.response.data?.message ?? 'Código de balança já usado' });
+      }
+    }
   };
 
   const handleEdit = (product: Product) => {
@@ -86,7 +124,9 @@ function ProductsPage() {
       description: product.description || '',
       price: Number(product.price),
       cost: Number(product.cost),
-      quantity: product.quantity,
+      quantity: String(product.quantity).replace('.', ','),
+      unit: product.unit,
+      scaleCode: product.scaleCode ? String(product.scaleCode) : '',
       categoryId: product.categoryId || '',
     });
   };
@@ -108,6 +148,12 @@ function ProductsPage() {
           <h1 className="text-3xl font-bold">Produtos</h1>
           <p className="text-muted-foreground">Gerencie seu catálogo de produtos</p>
         </div>
+        <div className="flex gap-2">
+        {isEnabled('pdv') && (
+          <Button variant="outline" onClick={() => setIsScaleOpen(true)}>
+            <Scale className="mr-2 h-4 w-4" />Etiqueta de balança
+          </Button>
+        )}
         <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
           <DialogTrigger asChild>
             <Button {...restrictedProps}><Plus className="mr-2 h-4 w-4" />Adicionar Produto</Button>
@@ -141,49 +187,7 @@ function ProductsPage() {
                       </FormItem>
                     )}
                   />
-                  <FormField
-                    control={form.control}
-                    name="price"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Preço</FormLabel>
-                        <FormControl>
-                          <CurrencyInput value={field.value} onValueChange={field.onChange} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="cost"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Custo</FormLabel>
-                        <FormControl>
-                          <CurrencyInput value={field.value} onValueChange={field.onChange} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="quantity"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Quantidade</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="number"
-                            {...field}
-                            onChange={(e) => field.onChange(parseInt(e.target.value) || 0)}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                  <ProductFormFields form={form} />
                   <FormField
                     control={form.control}
                     name="categoryId"
@@ -238,7 +242,10 @@ function ProductsPage() {
             </Form>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
+
+      <ScaleLabelSettingsDialog open={isScaleOpen} onOpenChange={setIsScaleOpen} />
 
       <Card>
         <CardHeader>
@@ -274,11 +281,18 @@ function ProductsPage() {
                   <TableRow key={product.id}>
                     <TableCell className="font-medium">{product.name}</TableCell>
                     <TableCell>{product.sku}</TableCell>
-                    <TableCell>{formatCurrency(product.price)}</TableCell>
+                    <TableCell>
+                      {formatCurrency(product.price)}{unitPriceSuffix(product.unit)}
+                    </TableCell>
                     <TableCell>
                       <Badge variant={product.quantity > 10 ? 'default' : 'destructive'}>
-                        {product.quantity}
+                        {formatQuantity(product.quantity, product.unit)}
                       </Badge>
+                      {product.scaleCode != null && (
+                        <Badge variant="outline" className="ml-2">
+                          Balança {String(product.scaleCode).padStart(4, '0')}
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell>{product.category?.name || '-'}</TableCell>
                     <TableCell>
@@ -320,21 +334,7 @@ function ProductsPage() {
                 <FormField control={form.control} name="sku" render={({ field }) => (
                   <FormItem><FormLabel>SKU</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                 )} />
-                <FormField control={form.control} name="price" render={({ field }) => (
-                  <FormItem><FormLabel>Preço</FormLabel><FormControl>
-                    <CurrencyInput value={field.value} onValueChange={field.onChange} />
-                  </FormControl><FormMessage /></FormItem>
-                )} />
-                <FormField control={form.control} name="cost" render={({ field }) => (
-                  <FormItem><FormLabel>Custo</FormLabel><FormControl>
-                    <CurrencyInput value={field.value} onValueChange={field.onChange} />
-                  </FormControl><FormMessage /></FormItem>
-                )} />
-                <FormField control={form.control} name="quantity" render={({ field }) => (
-                  <FormItem><FormLabel>Quantidade</FormLabel><FormControl>
-                    <Input type="number" {...field} onChange={(e) => field.onChange(parseInt(e.target.value) || 0)} />
-                  </FormControl><FormMessage /></FormItem>
-                )} />
+                <ProductFormFields form={form} />
                 <FormField control={form.control} name="categoryId" render={({ field }) => (
                   <FormItem><FormLabel>Categoria</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>

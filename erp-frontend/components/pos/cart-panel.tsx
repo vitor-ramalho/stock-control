@@ -1,13 +1,14 @@
 'use client';
 
 import { formatCurrency } from '@/lib/currency';
-import { usePOSCartStore, cartSubtotal, cartUnitCount } from '@/store/pos-cart';
+import { usePOSCartStore, cartSubtotal, cartUnitCount, type POSCartItem } from '@/store/pos-cart';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { CartItemComponent } from './cart-item';
 import { ShoppingCart, Trash2, CreditCard } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { usePOSWeightDialog } from '@/store/pos-weight-dialog';
 
 interface CartPanelProps {
   onCheckout: () => void;
@@ -22,6 +23,22 @@ export function CartPanel({ onCheckout }: CartPanelProps) {
     updateQuantity,
     clearCart,
   } = usePOSCartStore();
+  const openWeightDialog = usePOSWeightDialog((s) => s.open);
+
+  const openLine = (item: POSCartItem, forceScale: boolean) =>
+    openWeightDialog({
+      lineId: item.lineId,
+      initialQuantity: item.quantity,
+      forceScale,
+      product: {
+        id: item.productId,
+        name: item.name,
+        sku: item.sku,
+        price: item.price,
+        quantity: item.stock,
+        unit: item.unit,
+      },
+    });
 
   const subtotal = cartSubtotal(items);
   const total = subtotal;
@@ -68,14 +85,16 @@ export function CartPanel({ onCheckout }: CartPanelProps) {
               <div className="space-y-3">
                 {items.map((item) => (
                   <CartItemComponent
-                    key={item.productId}
+                    key={item.lineId}
                     item={item}
-                    onIncrement={() => incrementQuantity(item.productId)}
-                    onDecrement={() => decrementQuantity(item.productId)}
+                    onIncrement={() => incrementQuantity(item.lineId)}
+                    onDecrement={() => decrementQuantity(item.lineId)}
                     onUpdateQuantity={(quantity) =>
-                      updateQuantity(item.productId, quantity)
+                      updateQuantity(item.lineId, quantity)
                     }
-                    onRemove={() => removeItem(item.productId)}
+                    onRemove={() => removeItem(item.lineId)}
+                    onEditWeight={() => openLine(item, false)}
+                    onReweigh={() => openLine(item, true)}
                   />
                 ))}
               </div>

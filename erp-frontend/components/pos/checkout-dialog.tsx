@@ -109,6 +109,7 @@ export function CheckoutDialog({ open, onOpenChange, onSuccess }: CheckoutDialog
         productId: item.productId,
         quantity: item.quantity,
         unitPrice: item.price,
+        scaleLabel: item.scaleLabel,
       })),
       paymentMethod: data.paymentMethod,
       customerName: data.customerName || undefined,

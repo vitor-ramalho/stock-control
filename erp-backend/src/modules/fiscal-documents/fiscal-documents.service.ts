@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Not, Repository } from 'typeorm';
 import { FiscalDocumentModel } from '../fiscal-config/enums/fiscal.enums';
+import { formatQty } from '../../common/quantity';
 import { Sale, SaleStatus } from '../pos/entities/sale.entity';
 import { SaleItem } from '../pos/entities/sale-item.entity';
 import { Product } from '../products/entities/product.entity';
@@ -299,6 +300,7 @@ export class FiscalDocumentsService {
             ncm: '99999999',
             cfop: '5102',
             cest: null,
+            unit: item.unit,
             quantity: item.quantity,
             unitPrice: item.unitPrice,
             grossTotal: item.subtotal,
@@ -634,7 +636,7 @@ export class FiscalDocumentsService {
         <tr>
           <td>${this.escapeXml(String(item.lineNumber))}</td>
           <td>${this.escapeXml(String(item.description))}</td>
-          <td>${Number(item.quantity).toFixed(2)}</td>
+          <td>${this.escapeXml(formatQty(Number(item.quantity), item.unit || 'UN') + (item.unit && item.unit !== 'UN' ? '' : ' UN'))}</td>
           <td>R$ ${Number(item.unitPrice).toFixed(2)}</td>
           <td>R$ ${Number(item.grossTotal).toFixed(2)}</td>
         </tr>`,

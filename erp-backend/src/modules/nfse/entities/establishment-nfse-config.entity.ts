@@ -10,11 +10,7 @@ import {
 } from 'typeorm';
 import { Establishment } from '../../fiscal-config/entities/establishment.entity';
 import { FiscalEnvironment } from '../../fiscal-config/enums/fiscal.enums';
-
-const numeric = {
-  to: (v: number | null) => v,
-  from: (v: string | null) => (v === null ? v : Number(v)),
-};
+import { numeric } from '../../../common/numeric.transformer';
 
 /**
  * One row per establishment. Separate from EstablishmentFiscalProfile, which is per model+env

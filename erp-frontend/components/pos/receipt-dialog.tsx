@@ -11,6 +11,8 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
+import { formatQuantity } from '@/lib/stock';
+import type { ProductUnit } from '@/types';
 import { CheckCircle, Printer } from 'lucide-react';
 
 interface ReceiptData {
@@ -25,6 +27,7 @@ interface ReceiptData {
   items: Array<{
     name: string;
     quantity: number;
+    unit?: ProductUnit;
     price: number;
     subtotal: number;
   }>;
@@ -95,7 +98,7 @@ export function ReceiptDialog({ open, onOpenChange, data, onNewSale }: ReceiptDi
                   <div className="flex-1">
                     <span className="font-medium">{item.name}</span>
                     <span className="text-muted-foreground ml-2">
-                      × {item.quantity}
+                      × {formatQuantity(item.quantity, item.unit)}
                     </span>
                   </div>
                   <span className="font-medium">{formatCurrency(item.subtotal)}</span>

@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useProducts } from '@/hooks/use-products';
 import type { ServiceOrder, ServiceOrderInput } from '@/hooks/use-service-orders';
 import { formatCurrency } from '@/lib/currency';
+import { formatQuantity } from '@/lib/stock';
 import type { Customer } from '@/types';
 
 interface Line {
@@ -75,6 +76,8 @@ export function OrderForm({ initial, saving, onSubmit, onCancel }: Props) {
     if (p) patch(key, { productId, description: p.name, unitPrice: Number(p.price) });
   };
 
+  const partUnit = (productId: string) => activeProducts.find((x) => x.id === productId)?.unit ?? 'UN';
+
   const validate = () => {
     const e: Record<string, string> = {};
     if (!customer) e.customer = 'Selecione o cliente';
@@ -82,7 +85,7 @@ export function OrderForm({ initial, saving, onSubmit, onCancel }: Props) {
       if (l.type === 'part' && !l.productId) e[`product-${l.key}`] = 'Selecione o produto';
       if (l.type === 'service' && !l.description.trim()) e[`desc-${l.key}`] = 'Informe a descrição';
       if (!(l.quantity > 0)) e[`qty-${l.key}`] = 'Quantidade deve ser maior que zero';
-      else if (l.type === 'part' && !Number.isInteger(l.quantity)) e[`qty-${l.key}`] = 'Quantidade deve ser inteira';
+      else if (l.type === 'part' && partUnit(l.productId) === 'UN' && !Number.isInteger(l.quantity)) e[`qty-${l.key}`] = 'Quantidade deve ser inteira';
     });
     if (discount > subtotal) e.discount = 'O desconto não pode exceder o subtotal';
     setErrors(e);
@@ -131,7 +134,7 @@ export function OrderForm({ initial, saving, onSubmit, onCancel }: Props) {
                     <SelectTrigger aria-label={`Produto da linha ${idx + 1}`}><SelectValue placeholder="Selecione o produto" /></SelectTrigger>
                     <SelectContent>
                       {activeProducts.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>{p.name} (estoque: {p.quantity})</SelectItem>
+                        <SelectItem key={p.id} value={p.id}>{p.name} (estoque: {formatQuantity(p.quantity, p.unit)})</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -150,8 +153,8 @@ export function OrderForm({ initial, saving, onSubmit, onCancel }: Props) {
                 <Label>Qtd</Label>
                 <Input
                   type="number"
-                  min={l.type === 'part' ? 1 : 0.001}
-                  step={l.type === 'part' ? 1 : 0.001}
+                  min={l.type === 'part' && partUnit(l.productId) === 'UN' ? 1 : 0.001}
+                  step={l.type === 'part' && partUnit(l.productId) === 'UN' ? 1 : 0.001}
                   aria-label={`Quantidade da linha ${idx + 1}`}
                   value={l.quantity}
                   onChange={(e) => patch(l.key, { quantity: Number(e.target.value) })}

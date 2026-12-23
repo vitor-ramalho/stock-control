@@ -6,12 +6,14 @@ import {
   Param,
   UseGuards,
   Query,
+  Put,
 } from '@nestjs/common';
 import { PosService } from './pos.service';
 import { CreateSaleDto } from './dto/create-sale.dto';
 import { AddSaleItemDto } from './dto/add-sale-item.dto';
 import { CloseSaleDto } from './dto/close-sale.dto';
 import { CheckoutDto } from './dto/checkout.dto';
+import { ScaleLabelConfigDto } from './dto/scale-label-config.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { ModuleGuard } from '../entitlements/module.guard';
@@ -103,6 +105,24 @@ export class PosController {
     @TenantId() tenantId: string,
   ) {
     return this.posService.checkout(checkoutDto, user.userId, tenantId);
+  }
+
+  /** Readable by cashiers too: the PDV search bar needs to know whether labels are on. */
+  @Get('scale-label-config')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.CASHIER)
+  getScaleLabelConfig(@TenantId() tenantId: string) {
+    return this.posService.getScaleLabelConfig(tenantId);
+  }
+
+  // settings change, not part of the shift: blocked while restricted despite the class allowance
+  @AllowWhenRestricted('never')
+  @Put('scale-label-config')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
+  setScaleLabelConfig(
+    @Body() dto: ScaleLabelConfigDto,
+    @TenantId() tenantId: string,
+  ) {
+    return this.posService.setScaleLabelConfig(dto, tenantId);
   }
 
   /**

@@ -1,12 +1,14 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { toast } from 'sonner';
+import { ScaleLabelConfig } from '@/types';
 
 export interface CheckoutPayload {
   items: Array<{
     productId: string;
     quantity: number;
     unitPrice: number;
+    scaleLabel?: string;
   }>;
   paymentMethod: 'cash' | 'credit_card' | 'debit_card' | 'pix';
   customerName?: string;
@@ -67,6 +69,35 @@ export function useQuickSale() {
     onError: (error) => {
       const err = error as { response?: { data?: { message?: string } } };
       toast.error(err.response?.data?.message || 'Falha na venda rápida');
+    },
+  });
+}
+
+// null = scale-label reading is off for this tenant (the default)
+export function useScaleLabelConfig() {
+  return useQuery<ScaleLabelConfig | null>({
+    queryKey: ['pos', 'scale-label-config'],
+    queryFn: async () => {
+      const response = await api.get('/pos/scale-label-config');
+      return response.data || null;
+    },
+  });
+}
+
+export function useUpdateScaleLabelConfig() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (config: ScaleLabelConfig | { disabled: true }) => {
+      const response = await api.put('/pos/scale-label-config', config);
+      return (response.data || null) as ScaleLabelConfig | null;
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(['pos', 'scale-label-config'], data);
+      toast.success('Configuração da etiqueta salva');
+    },
+    onError: (error) => {
+      const err = error as { response?: { data?: { message?: string } } };
+      toast.error(err.response?.data?.message || 'Falha ao salvar a configuração');
     },
   });
 }

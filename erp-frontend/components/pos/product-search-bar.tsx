@@ -8,9 +8,11 @@ interface ProductSearchBarProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  /** Enter (barcode scanners end with it): receives the raw text */
+  onSubmit?: (value: string) => void;
 }
 
-export function ProductSearchBar({ value, onChange, placeholder }: ProductSearchBarProps) {
+export function ProductSearchBar({ value, onChange, placeholder, onSubmit }: ProductSearchBarProps) {
   const [localValue, setLocalValue] = useState(value);
 
   // Debounce search
@@ -26,6 +28,7 @@ export function ProductSearchBar({ value, onChange, placeholder }: ProductSearch
     // Support for barcode scanners (typically end with Enter)
     if (e.key === 'Enter') {
       onChange(localValue);
+      onSubmit?.(localValue.trim());
     }
   };
 
@@ -33,6 +36,7 @@ export function ProductSearchBar({ value, onChange, placeholder }: ProductSearch
     <div className="relative">
       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
       <Input
+        id="pos-search-input"
         type="text"
         placeholder={placeholder || 'Buscar por nome, SKU ou código de barras...'}
         value={localValue}

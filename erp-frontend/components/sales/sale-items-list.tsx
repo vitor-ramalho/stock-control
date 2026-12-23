@@ -1,6 +1,7 @@
 'use client';
 
 import { formatCurrency } from '@/lib/currency';
+import { formatQuantity } from '@/lib/stock';
 import { SaleItem } from '@/types';
 import {
   Table,
@@ -54,7 +55,7 @@ export function SaleItemsList({ items }: SaleItemsListProps) {
                   </div>
                 </TableCell>
                 <TableCell className="text-center font-medium">
-                  {quantity}
+                  {formatQuantity(quantity, item.unit)}
                 </TableCell>
                 <TableCell className="text-right">
                   {formatCurrency(unitPrice)}

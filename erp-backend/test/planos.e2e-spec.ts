@@ -646,6 +646,8 @@ describe('Planos E2E', () => {
           'GET /pos/sale/:id [always]', // PosController is allowlisted as a class; GETs are never blocked anyway
           'GET /pos/sales [always]',
           'GET /pos/stats [always]',
+          'GET /pos/scale-label-config [always]',
+          'PUT /pos/scale-label-config [never]', // label settings are not part of the shift
           'POST /pos/sale [always]',
           'POST /pos/sale/:id/items [always]',
           'POST /pos/sale/:id/close [always]',

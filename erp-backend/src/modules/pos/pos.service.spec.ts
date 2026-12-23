@@ -9,6 +9,7 @@ import { Product } from '../products/entities/product.entity';
 import { CashRegister, CashRegisterStatus } from '../cash-register/entities/cash-register.entity';
 import { StockService } from '../stock/stock.service';
 import { FinancialEntryService } from '../financial-entry/financial-entry.service';
+import { Tenant } from '../tenant/entities/tenant.entity';
 import { Establishment } from '../fiscal-config/entities/establishment.entity';
 import { FiscalDocumentsService } from '../fiscal-documents/fiscal-documents.service';
 
@@ -58,6 +59,10 @@ describe('PosService', () => {
             save: jest.fn(),
             create: jest.fn(),
           },
+        },
+        {
+          provide: getRepositoryToken(Tenant),
+          useValue: { findOne: jest.fn(), update: jest.fn() },
         },
         {
           provide: getRepositoryToken(Establishment),

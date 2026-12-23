@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Plus, Minus } from 'lucide-react';
 import { formatDateTime } from '@/lib/labels';
-import { isLowStock } from '@/lib/stock';
+import { isLowStock, formatQuantity } from '@/lib/stock';
 
 interface StockTableProps {
   products: Product[];
@@ -70,8 +70,8 @@ export function StockTable({ products, onStockIn, onStockOut }: StockTableProps)
                 <TableCell className="font-mono text-sm">{product.sku}</TableCell>
                 <TableCell className="text-center">
                   <div className="flex items-center justify-center gap-2">
-                    <span className="text-2xl font-bold">{product.quantity}</span>
-                    <span className="text-sm text-muted-foreground">un.</span>
+                    <span className="text-2xl font-bold">{formatQuantity(product.quantity, product.unit)}</span>
+                    {product.unit === 'UN' && <span className="text-sm text-muted-foreground">un.</span>}
                   </div>
                 </TableCell>
                 <TableCell>

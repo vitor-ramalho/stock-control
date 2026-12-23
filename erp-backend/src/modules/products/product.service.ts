@@ -5,16 +5,23 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like, ILike } from 'typeorm';
+import { Repository, ILike, Not, QueryFailedError } from 'typeorm';
 import { Product } from './entities/product.entity';
+import { Tenant } from '../tenant/entities/tenant.entity';
+import { parseScaleLabel, resolveScaleLabel } from './scale-label';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { assertQuantity, ProductUnit } from '../../common/quantity';
+
+const pluTakenMsg = (name: string) => `Código de balança já usado por ${name}`;
 
 @Injectable()
 export class ProductService {
   constructor(
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
+    @InjectRepository(Tenant)
+    private readonly tenantRepository: Repository<Tenant>,
   ) {}
 
   async create(
@@ -31,17 +38,25 @@ export class ProductService {
     });
 
     if (existingProduct) {
-      throw new ConflictException(
-        'Já existe um produto com este SKU',
-      );
+      throw new ConflictException('Já existe um produto com este SKU');
     }
+
+    const unit = createProductDto.unit ?? ProductUnit.UN;
+    assertQuantity(unit, createProductDto.quantity ?? 0);
+    await this.assertScaleCode(
+      tenantId,
+      unit,
+      createProductDto.scaleCode ?? null,
+      createProductDto.isActive ?? true,
+    );
 
     const product = this.productRepository.create({
       ...createProductDto,
+      unit,
       tenantId,
     });
 
-    return this.productRepository.save(product);
+    return this.saveCatchingPluRace(product);
   }
 
   async findAll(tenantId: string): Promise<Product[]> {
@@ -79,14 +94,34 @@ export class ProductService {
       });
 
       if (existingProduct) {
-        throw new ConflictException(
-          'Já existe um produto com este SKU',
-        );
+        throw new ConflictException('Já existe um produto com este SKU');
       }
     }
 
+    const unit = updateProductDto.unit ?? product.unit;
+    const quantity = updateProductDto.quantity ?? product.quantity;
+    if (updateProductDto.quantity === undefined && unit === ProductUnit.UN) {
+      // Unit switched to UN while the current stock is fractional
+      if (!Number.isInteger(quantity)) {
+        throw new BadRequestException(
+          'Zere ou ajuste o estoque para um valor inteiro antes de mudar para UN',
+        );
+      }
+    } else {
+      assertQuantity(unit, quantity);
+    }
+    await this.assertScaleCode(
+      tenantId,
+      unit,
+      updateProductDto.scaleCode === undefined
+        ? product.scaleCode
+        : updateProductDto.scaleCode,
+      updateProductDto.isActive ?? product.isActive,
+      product.id,
+    );
+
     Object.assign(product, updateProductDto);
-    return this.productRepository.save(product);
+    return this.saveCatchingPluRace(product);
   }
 
   async remove(id: string, tenantId: string): Promise<void> {
@@ -128,23 +163,98 @@ export class ProductService {
     });
   }
 
-  async updateQuantity(
-    id: string,
-    quantity: number,
-    tenantId: string,
-  ): Promise<Product> {
-    const product = await this.findOne(id, tenantId);
-    product.quantity = quantity;
-    return this.productRepository.save(product);
+  /** GET /products/scale-label/:code. Parses the label and prices it against the current product. */
+  async scaleLabelLookup(code: string, tenantId: string) {
+    const tenant = await this.tenantRepository.findOne({
+      where: { id: tenantId },
+      select: { id: true, scaleLabelConfig: true },
+    });
+    const cfg = tenant?.scaleLabelConfig;
+    if (!cfg) {
+      throw new BadRequestException(
+        'Leitura de etiqueta de balança desativada',
+      );
+    }
+    const parsed = parseScaleLabel(code, cfg);
+    const product = await this.productRepository.findOne({
+      where: {
+        tenantId,
+        scaleCode: parsed.scaleCode,
+        isActive: true,
+        unit: Not(ProductUnit.UN),
+      },
+      relations: ['category'],
+    });
+    if (!product) {
+      throw new NotFoundException(
+        `Produto de balança ${String(parsed.scaleCode).padStart(cfg.codeLength, '0')} não encontrado`,
+      );
+    }
+    const { quantity, subtotal } = resolveScaleLabel(
+      parsed,
+      Number(product.price),
+      cfg,
+    );
+    return { product, quantity, subtotal, valueType: cfg.valueType };
   }
 
-  async adjustQuantity(
-    id: string,
-    adjustment: number,
+  /** A concurrent writer can slip past the pre-check; map the unique-index hit to the same 409. */
+  private async saveCatchingPluRace(product: Product): Promise<Product> {
+    try {
+      return await this.productRepository.save(product);
+    } catch (e) {
+      if (
+        e instanceof QueryFailedError &&
+        (e.driverError as { code?: string; constraint?: string })?.code ===
+          '23505' &&
+        (e.driverError as { constraint?: string }).constraint ===
+          'UQ_products_tenant_scalecode'
+      ) {
+        const clash = await this.productRepository.findOne({
+          where: {
+            tenantId: product.tenantId,
+            scaleCode: product.scaleCode ?? undefined,
+            isActive: true,
+          },
+        });
+        throw new ConflictException(
+          pluTakenMsg(clash?.name ?? 'outro produto'),
+        );
+      }
+      throw e;
+    }
+  }
+
+  /** PLU rules: only KG/L/M, unique among the tenant's active products. */
+  private async assertScaleCode(
     tenantId: string,
-  ): Promise<Product> {
-    const product = await this.findOne(id, tenantId);
-    product.quantity += adjustment;
-    return this.productRepository.save(product);
+    unit: ProductUnit,
+    scaleCode: number | null,
+    isActive: boolean,
+    selfId?: string,
+  ): Promise<void> {
+    if (scaleCode === null) return;
+    if (unit === ProductUnit.UN) {
+      throw new BadRequestException(
+        'Código de balança exige unidade KG, L ou M',
+      );
+    }
+    const tenant = await this.tenantRepository.findOne({
+      where: { id: tenantId },
+      select: { id: true, scaleLabelConfig: true },
+    });
+    const digits = tenant?.scaleLabelConfig?.codeLength;
+    if (digits && scaleCode > 10 ** digits - 1) {
+      throw new BadRequestException(
+        `Código de balança maior que o configurado na etiqueta (${digits} dígitos)`,
+      );
+    }
+    if (!isActive) return;
+    const clash = await this.productRepository.findOne({
+      where: { tenantId, scaleCode, isActive: true },
+    });
+    if (clash && clash.id !== selfId) {
+      throw new ConflictException(pluTakenMsg(clash.name));
+    }
   }
 }

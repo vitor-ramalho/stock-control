@@ -1,10 +1,13 @@
-import { IsUUID, IsInt, Min } from 'class-validator';
+import { IsUUID, IsNumber, IsPositive } from 'class-validator';
 
 export class AddSaleItemDto {
   @IsUUID()
   productId: string;
 
-  @IsInt()
-  @Min(1)
+  @IsNumber(
+    { maxDecimalPlaces: 3 },
+    { message: 'Quantidade aceita no máximo 3 casas decimais' },
+  )
+  @IsPositive()
   quantity: number;
 }

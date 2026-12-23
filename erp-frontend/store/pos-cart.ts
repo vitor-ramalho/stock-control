@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { Product } from '@/types';
+import { Product, ProductUnit } from '@/types';
+import { itemCount, lineSubtotal } from '@/lib/stock';
 
 export interface POSCartItem {
+  lineId: string; // one line per weighing; UN products still merge into one line
   productId: string;
   name: string;
   sku: string;
@@ -10,25 +12,48 @@ export interface POSCartItem {
   quantity: number;
   subtotal: number;
   stock: number;
+  unit: ProductUnit;
+  scaleLabel?: string; // 13-digit label this line came from; the server re-validates it
+  weightSource?: WeightSource; // client-only compliance evidence; never sent to the server
 }
+
+export type WeightSource = 'scale' | 'manual' | 'label';
+
+/** The product fields the cart needs to build a weighed line. */
+export type WeighableProduct = Pick<Product, 'id' | 'name' | 'sku' | 'price' | 'quantity' | 'unit'>;
 
 interface POSCartStore {
   items: POSCartItem[];
   addItem: (product: Product) => void;
-  removeItem: (productId: string) => void;
-  updateQuantity: (productId: string, quantity: number) => void;
-  incrementQuantity: (productId: string) => void;
-  decrementQuantity: (productId: string) => void;
+  addWeighedLine: (
+    product: WeighableProduct,
+    quantity: number,
+    subtotal?: number,
+    scaleLabel?: string,
+    weightSource?: WeightSource
+  ) => boolean;
+  replaceWeight: (lineId: string, quantity: number, source?: 'scale' | 'manual') => void;
+  removeItem: (lineId: string) => void;
+  updateQuantity: (lineId: string, quantity: number) => void;
+  incrementQuantity: (lineId: string) => void;
+  decrementQuantity: (lineId: string) => void;
   clearCart: () => void;
 }
 
 // Derived values are plain functions of `items`, not store getters: with the React Compiler a
 // stable getter call is memoized and never recomputes (the "Cart (0)" bug).
 export const cartSubtotal = (items: POSCartItem[]) =>
-  items.reduce((sum, item) => sum + item.subtotal, 0);
+  Math.round(items.reduce((sum, item) => sum + item.subtotal, 0) * 100) / 100;
 
-export const cartUnitCount = (items: POSCartItem[]) =>
-  items.reduce((sum, item) => sum + item.quantity, 0);
+// AC28: UN adds its quantity, any other unit adds 1 per line.
+export const cartUnitCount = (items: POSCartItem[]) => itemCount(items);
+
+/** Quantity of a product already in the cart, optionally ignoring one line (the one being edited). */
+export const reservedQuantity = (items: POSCartItem[], productId: string, exceptLineId?: string) =>
+  items.reduce(
+    (sum, i) => (i.productId === productId && i.lineId !== exceptLineId ? sum + i.quantity : sum),
+    0
+  );
 
 export const usePOSCartStore = create<POSCartStore>()(
   persist(
@@ -36,6 +61,7 @@ export const usePOSCartStore = create<POSCartStore>()(
       items: [],
 
       addItem: (product: Product) => {
+        if (product.unit && product.unit !== 'UN') return; // weighed products go through addWeighedLine
         const { items } = get();
         const existingItem = items.find((item) => item.productId === product.id);
         const price = Number(product.price);
@@ -49,11 +75,11 @@ export const usePOSCartStore = create<POSCartStore>()(
 
           set({
             items: items.map((item) =>
-              item.productId === product.id
+              item.lineId === existingItem.lineId
                 ? {
                     ...item,
                     quantity: item.quantity + 1,
-                    subtotal: (item.quantity + 1) * item.price,
+                    subtotal: lineSubtotal(item.quantity + 1, item.price),
                   }
                 : item
             ),
@@ -65,6 +91,7 @@ export const usePOSCartStore = create<POSCartStore>()(
           }
 
           const newItem: POSCartItem = {
+            lineId: crypto.randomUUID(),
             productId: product.id,
             name: product.name,
             sku: product.sku,
@@ -72,25 +99,70 @@ export const usePOSCartStore = create<POSCartStore>()(
             quantity: 1,
             subtotal: price,
             stock,
+            unit: 'UN',
           };
 
           set({ items: [...items, newItem] });
         }
       },
 
-      removeItem: (productId: string) => {
-        set({ items: get().items.filter((item) => item.productId !== productId) });
+      // Always a new line: two weighings are two packages.
+      addWeighedLine: (product, quantity, subtotal, scaleLabel, weightSource) => {
+        const { items } = get();
+        const stock = Number(product.quantity);
+        const price = Number(product.price);
+        // non-UN products never block on stock (PRD amendment): stock may go negative
+        if (quantity <= 0) return false;
+
+        set({
+          items: [
+            ...items,
+            {
+              lineId: crypto.randomUUID(),
+              productId: product.id,
+              name: product.name,
+              sku: product.sku,
+              price,
+              quantity,
+              subtotal: subtotal ?? lineSubtotal(quantity, price),
+              stock,
+              unit: product.unit,
+              scaleLabel,
+              weightSource: scaleLabel ? 'label' : (weightSource ?? 'manual'),
+            },
+          ],
+        });
+        return true;
       },
 
-      updateQuantity: (productId: string, quantity: number) => {
+      // A new weighing (scale re-read or typed) replaces the line's weight and its source.
+      replaceWeight: (lineId, quantity, source = 'scale') => {
         const { items } = get();
-        const item = items.find((i) => i.productId === productId);
+        const item = items.find((i) => i.lineId === lineId);
+        if (!item || quantity <= 0) return;
+
+        set({
+          items: items.map((i) =>
+            i.lineId === lineId
+              ? { ...i, quantity, subtotal: lineSubtotal(quantity, i.price), scaleLabel: undefined, weightSource: source }
+              : i
+          ),
+        });
+      },
+
+      removeItem: (lineId: string) => {
+        set({ items: get().items.filter((item) => item.lineId !== lineId) });
+      },
+
+      updateQuantity: (lineId: string, quantity: number) => {
+        const { items } = get();
+        const item = items.find((i) => i.lineId === lineId);
 
         if (!item) return;
 
         // Validate quantity
         if (quantity <= 0) {
-          get().removeItem(productId);
+          get().removeItem(lineId);
           return;
         }
 
@@ -100,28 +172,28 @@ export const usePOSCartStore = create<POSCartStore>()(
 
         set({
           items: items.map((i) =>
-            i.productId === productId
+            i.lineId === lineId
               ? {
                   ...i,
                   quantity,
-                  subtotal: quantity * i.price,
+                  subtotal: lineSubtotal(quantity, i.price),
                 }
               : i
           ),
         });
       },
 
-      incrementQuantity: (productId: string) => {
-        const item = get().items.find((i) => i.productId === productId);
+      incrementQuantity: (lineId: string) => {
+        const item = get().items.find((i) => i.lineId === lineId);
         if (item && item.quantity < item.stock) {
-          get().updateQuantity(productId, item.quantity + 1);
+          get().updateQuantity(lineId, item.quantity + 1);
         }
       },
 
-      decrementQuantity: (productId: string) => {
-        const item = get().items.find((i) => i.productId === productId);
+      decrementQuantity: (lineId: string) => {
+        const item = get().items.find((i) => i.lineId === lineId);
         if (item) {
-          get().updateQuantity(productId, item.quantity - 1);
+          get().updateQuantity(lineId, item.quantity - 1);
         }
       },
 
@@ -131,6 +203,19 @@ export const usePOSCartStore = create<POSCartStore>()(
     }),
     {
       name: 'pos-cart-storage',
+      version: 1,
+      // v0 lines had no lineId/unit: the product id was the line key and every product was UN
+      migrate: (persisted) => {
+        const state = persisted as { items?: Array<Partial<POSCartItem> & { productId: string }> };
+        return {
+          ...state,
+          items: (state.items ?? []).map((i) => ({
+            ...i,
+            lineId: i.lineId ?? i.productId,
+            unit: i.unit ?? 'UN',
+          })),
+        };
+      },
     }
   )
 );

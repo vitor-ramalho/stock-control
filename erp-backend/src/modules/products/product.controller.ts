@@ -46,6 +46,11 @@ export class ProductController {
     return this.productService.search(query, tenantId);
   }
 
+  @Get('scale-label/:code')
+  scaleLabel(@Param('code') code: string, @TenantId() tenantId: string) {
+    return this.productService.scaleLabelLookup(code, tenantId);
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string, @TenantId() tenantId: string) {
     return this.productService.findOne(id, tenantId);

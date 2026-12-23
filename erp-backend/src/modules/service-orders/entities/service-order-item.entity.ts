@@ -6,16 +6,12 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { ServiceOrder } from './service-order.entity';
+import { numeric } from '../../../common/numeric.transformer';
 
 export enum ServiceOrderItemType {
   SERVICE = 'service',
   PART = 'part',
 }
-
-const numeric = {
-  to: (v: number) => v,
-  from: (v: string | null) => (v === null ? v : Number(v)),
-};
 
 @Entity('service_order_items')
 export class ServiceOrderItem {

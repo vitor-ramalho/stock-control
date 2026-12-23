@@ -5,8 +5,12 @@ import {
   IsOptional,
   IsUUID,
   IsBoolean,
+  IsEnum,
+  IsInt,
   Min,
+  Max,
 } from 'class-validator';
+import { ProductUnit } from '../../../common/quantity';
 
 export class CreateProductDto {
   @IsString()
@@ -26,10 +30,24 @@ export class CreateProductDto {
   @IsOptional()
   cost?: number;
 
-  @IsNumber()
+  @IsNumber(
+    { maxDecimalPlaces: 3 },
+    { message: 'Quantidade aceita no máximo 3 casas decimais' },
+  )
   @Min(0)
   @IsOptional()
   quantity?: number;
+
+  @IsEnum(ProductUnit)
+  @IsOptional()
+  unit?: ProductUnit;
+
+  /** PLU printed on scale labels (null clears it). */
+  @IsInt()
+  @Min(1)
+  @Max(999999)
+  @IsOptional()
+  scaleCode?: number | null;
 
   @IsUUID()
   @IsOptional()

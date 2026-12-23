@@ -46,6 +46,8 @@ export interface Customer {
   updatedAt: string;
 }
 
+export type ProductUnit = 'UN' | 'KG' | 'L' | 'M';
+
 export interface Product {
   id: string;
   name: string;
@@ -55,6 +57,8 @@ export interface Product {
   price: string | number;
   cost: string | number;
   quantity: number;
+  unit: ProductUnit;
+  scaleCode: number | null;
   isActive: boolean;
   categoryId?: string;
   category?: Category;
@@ -145,6 +149,7 @@ export interface Sale {
 export interface SaleItem {
   id: string;
   quantity: number;
+  unit?: ProductUnit;
   unitPrice: string | number;
   subtotal: string | number;
   saleId: string;
@@ -257,6 +262,8 @@ export interface ProductFormData {
   price: number;
   cost: number;
   quantity: number;
+  unit?: ProductUnit;
+  scaleCode?: number | null;
   categoryId?: string;
 }
 
@@ -543,4 +550,18 @@ export interface FiscalStateHistoryEntry {
   toState: FiscalDocument['state'];
   reason: string;
   createdAt: string;
+}
+
+export type ScaleLabelValueType = 'price' | 'weight';
+
+export interface ScaleLabelConfig {
+  codeLength: 4 | 5 | 6;
+  valueType: ScaleLabelValueType;
+}
+
+export interface ScaleLabelLookup {
+  product: Product;
+  quantity: number;
+  subtotal: number;
+  valueType: ScaleLabelValueType;
 }

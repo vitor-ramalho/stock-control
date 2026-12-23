@@ -54,8 +54,10 @@ describe('Service orders E2E', () => {
     return res.body.access_token as string;
   }
   const stock = async () =>
-    (await ds.query(`SELECT quantity FROM products WHERE id=$1`, [ids.prod]))[0]
-      .quantity as number;
+    Number(
+      (await ds.query(`SELECT quantity FROM products WHERE id=$1`, [ids.prod]))[0]
+        .quantity,
+    );
   const orderBody = (qty = 2) => ({
     customerId: ids.cust,
     discount: 5,
@@ -179,7 +181,8 @@ describe('Service orders E2E', () => {
       `SELECT type, origin, quantity FROM stock_movements WHERE "productId"=$1`,
       [ids.prod],
     );
-    expect(mv).toMatchObject({ type: 'out', origin: 'os', quantity: 2 });
+    expect(mv).toMatchObject({ type: 'out', origin: 'os' });
+    expect(Number(mv.quantity)).toBe(2);
 
     await http()
       .put(`/service-orders/${id}`)

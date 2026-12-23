@@ -11,11 +11,12 @@ import { Customer } from '../customers/entities/customer.entity';
 import { StockModule } from '../stock/stock.module';
 import { FinancialEntryModule } from '../financial-entry/financial-entry.module';
 import { FiscalDocumentsModule } from '../fiscal-documents/fiscal-documents.module';
+import { Tenant } from '../tenant/entities/tenant.entity';
 import { Establishment } from '../fiscal-config/entities/establishment.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Sale, SaleItem, Product, CashRegister, Customer, Establishment]),
+    TypeOrmModule.forFeature([Sale, SaleItem, Product, CashRegister, Customer, Establishment, Tenant]),
     StockModule, // Import to use StockService
     FinancialEntryModule, // Import to use FinancialEntryService
     FiscalDocumentsModule,

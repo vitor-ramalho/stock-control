@@ -6,8 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { Package, AlertTriangle, Plus } from 'lucide-react';
-import { usePOSCartStore } from '@/store/pos-cart';
-import { isLowStock } from '@/lib/stock';
+import { usePOSCartStore, reservedQuantity } from '@/store/pos-cart';
+import { isLowStock, formatQuantity, unitPriceSuffix } from '@/lib/stock';
+import { usePOSWeightDialog } from '@/store/pos-weight-dialog';
 
 // Columns follow the space actually left beside the 400px cart, so cards stay >= 160px (badges/prices never clip)
 const GRID_CLASS = 'grid grid-cols-[repeat(auto-fill,minmax(min(160px,100%),1fr))] gap-4';
@@ -20,6 +21,7 @@ interface ProductGridProps {
 export function ProductGrid({ products, isLoading }: ProductGridProps) {
   const addItem = usePOSCartStore((state) => state.addItem);
   const cartItems = usePOSCartStore((state) => state.items);
+  const openWeightDialog = usePOSWeightDialog((state) => state.open);
 
   if (isLoading) {
     return (
@@ -56,16 +58,22 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
         const stock = Number(product.quantity);
         const lowStock = isLowStock(stock);
         const isOutOfStock = stock <= 0;
-        const cartQuantity = cartItems.find((item) => item.productId === product.id)?.quantity ?? 0;
+        // non-UN products sell past zero stock (the weight dialog warns); UN is blocked
+        const blocked = isOutOfStock && product.unit === 'UN';
+        // weighed products can have several lines: sum them
+        const cartQuantity = reservedQuantity(cartItems, product.id);
         const inCart = cartQuantity > 0;
 
         return (
           <Card
             key={product.id}
             className={`group cursor-pointer transition-all hover:shadow-md ${
-              isOutOfStock ? 'opacity-50' : ''
+              blocked ? 'opacity-50' : ''
             } ${inCart ? 'ring-2 ring-primary' : ''}`}
-            onClick={() => !isOutOfStock && addItem(product)}
+            onClick={() =>
+              !blocked &&
+              (product.unit !== 'UN' ? openWeightDialog({ product }) : addItem(product))
+            }
           >
             <CardContent className="p-4">
               {/* Product Image Placeholder */}
@@ -76,7 +84,7 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
                 <div className="absolute inset-x-2 top-2 flex flex-wrap items-start justify-between gap-1">
                   {inCart && (
                     <Badge variant="default" className="text-xs">
-                      No carrinho: {cartQuantity}
+                      No carrinho: {formatQuantity(cartQuantity, product.unit)}
                     </Badge>
                   )}
 
@@ -93,14 +101,14 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
                       </Badge>
                     ) : (
                       <Badge variant="secondary" className="text-xs">
-                        {stock}
+                        {formatQuantity(stock, product.unit)}
                       </Badge>
                     )}
                   </div>
                 </div>
 
                 {/* Add Button Overlay */}
-                {!isOutOfStock && (
+                {!blocked && (
                   <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                     <Button size="sm" variant="secondary">
                       <Plus className="h-4 w-4 mr-2" />
@@ -118,7 +126,7 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
                 <p className="text-xs text-muted-foreground">{product.sku}</p>
                 <div className="pt-1">
                   <span className="text-lg font-bold text-green-600">
-                    {formatCurrency(price)}
+                    {formatCurrency(price)}{unitPriceSuffix(product.unit)}
                   </span>
                 </div>
               </div>
