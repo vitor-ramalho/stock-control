@@ -6,7 +6,7 @@ import api from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageLoading } from "@/components/ui/loading-spinner";
 import { ErrorState } from "@/components/ui/states";
-import { DollarSign, Package, ShoppingCart } from "lucide-react";
+import { AlertTriangle, ArrowDownCircle, ArrowUpCircle, DollarSign, Package, ShoppingCart } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -15,9 +15,14 @@ import { paymentMethodLabel } from "@/lib/labels";
 import { salesByMethodEntries } from "@/components/cash-register/cash-summary-breakdown";
 import { isLowStock } from "@/lib/stock";
 import { useModules } from "@/hooks/use-modules";
+import { useFinanceSummary } from "@/hooks/use-finance";
+import { usePermissions } from "@/hooks/use-permissions";
 
 export default function DashboardPage() {
   const { isEnabled } = useModules();
+  const { canManageProducts: isManager } = usePermissions();
+  const showFinance = isEnabled("financeiro") && isManager;
+  const { data: finance } = useFinanceSummary(showFinance);
   // Same backend summary as the Caixa page, so both show the same drawer cash.
   const { data: cashRegister } = useCurrentCashRegister();
   const {
@@ -160,6 +165,51 @@ export default function DashboardPage() {
           </Card>
         )}
       </div>
+
+      {showFinance && finance && (
+        <div className="grid gap-4 md:grid-cols-3">
+          <Link href="/financeiro?tab=pagar&status=aberto">
+            <Card className="h-full hover:bg-muted/50">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium">A pagar hoje</CardTitle>
+                <ArrowUpCircle className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{formatCurrency(finance.payToday.sum)}</div>
+                <p className="text-xs text-muted-foreground">{finance.payToday.count} {finance.payToday.count === 1 ? "título" : "títulos"}</p>
+              </CardContent>
+            </Card>
+          </Link>
+          <Link href="/financeiro?tab=receber&status=aberto">
+            <Card className="h-full hover:bg-muted/50">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium">A receber hoje</CardTitle>
+                <ArrowDownCircle className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{formatCurrency(finance.receiveToday.sum)}</div>
+                <p className="text-xs text-muted-foreground">{finance.receiveToday.count} {finance.receiveToday.count === 1 ? "título" : "títulos"}</p>
+              </CardContent>
+            </Card>
+          </Link>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium">Vencidos</CardTitle>
+              <AlertTriangle className="h-4 w-4 text-red-600" />
+            </CardHeader>
+            <CardContent className="space-y-1">
+              <Link href="/financeiro?tab=receber&status=vencido" className="block hover:underline">
+                <span className="text-2xl font-bold">{finance.overdueReceive.count}</span>{" "}
+                <span className="text-xs text-muted-foreground">a receber · {formatCurrency(finance.overdueReceive.sum)}</span>
+              </Link>
+              <Link href="/financeiro?tab=pagar&status=vencido" className="block hover:underline">
+                <span className="text-2xl font-bold">{finance.overduePay.count}</span>{" "}
+                <span className="text-xs text-muted-foreground">a pagar · {formatCurrency(finance.overduePay.sum)}</span>
+              </Link>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       <Card>
         <CardHeader>

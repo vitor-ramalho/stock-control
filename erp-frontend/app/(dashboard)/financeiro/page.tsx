@@ -4,6 +4,8 @@ import { Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { withAuth } from '@/components/auth/with-auth';
 import { TitlesTable } from '@/components/financeiro/titles-table';
+import { CashFlowView } from '@/components/financeiro/cash-flow-view';
+import { DreView } from '@/components/financeiro/dre-view';
 import { CategoriesView } from '@/components/financeiro/categories-view';
 import { withModule } from '@/components/module-gate';
 import { Button } from '@/components/ui/button';
@@ -13,6 +15,8 @@ import { TITLE_STATUSES } from '@/lib/labels';
 const TABS = [
   { key: 'pagar', label: 'Contas a pagar' },
   { key: 'receber', label: 'Contas a receber' },
+  { key: 'fluxo', label: 'Fluxo de caixa' },
+  { key: 'dre', label: 'DRE' },
   { key: 'categorias', label: 'Categorias' },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
@@ -47,6 +51,8 @@ function FinanceiroTabs() {
         ))}
       </div>
       {(tab === 'pagar' || tab === 'receber') && <TitlesTable key={`${tab}-${status}`} type={tab} initialStatus={status} />}
+      {tab === 'fluxo' && <CashFlowView />}
+      {tab === 'dre' && <DreView />}
       {tab === 'categorias' && <CategoriesView />}
     </div>
   );
