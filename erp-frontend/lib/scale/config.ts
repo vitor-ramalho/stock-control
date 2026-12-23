@@ -33,7 +33,8 @@ export const DEFAULT_SCALE_CONFIG: ScaleConfig = {
   simulator: { weightKg: 0.512, unstableReads: 3, mode: "normal" },
 };
 
-// Both operands are inlined at build time (output: 'export').
+// Both operands are inlined at build time (output: 'export'). UI/hook code repeats this test literally at each
+// use (an imported const is not folded, so "Simulador" would stay in prod bundles); keep them in sync.
 export const SIMULATOR_ENABLED =
   process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_SCALE_SIMULATOR === "1";
 

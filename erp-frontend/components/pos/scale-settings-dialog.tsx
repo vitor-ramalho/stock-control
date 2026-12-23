@@ -8,12 +8,13 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { SIMULATOR_ENABLED, SIMULATOR_MODES, isSerialSupported, type ScaleConfig } from '@/lib/scale/config';
+import { SIMULATOR_MODES, isSerialSupported, type ScaleConfig } from '@/lib/scale/config';
 import { ScaleDisconnectedError } from '@/lib/scale/reader';
 import type { Frame } from '@/lib/scale/protocol';
 import { formatQuantity } from '@/lib/stock';
 import { useScaleStore } from '@/store/scale';
 import { connectScale, forgetScalePort, markScaleDisconnected, selectScalePort } from '@/hooks/use-scale-connection';
+
 
 const FRAME_LABEL: Record<Frame['status'], string> = {
   stable: 'Estável',
@@ -109,7 +110,7 @@ export function ScaleSettingsDialog({ onClose }: { onClose: () => void }) {
   const protocols: Array<readonly [ScaleConfig['protocol'], string]> = [
     ['off', 'Desligada'],
     ['toledo-filizola', 'Toledo / Filizola (ENQ → STX…ETX)'],
-    ...(SIMULATOR_ENABLED ? [['simulator', 'Simulador'] as const] : []),
+    ...((process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_SCALE_SIMULATOR === '1') ? [['simulator', 'Simulador'] as const] : []),
   ];
   const serialFields = draft.protocol === 'toledo-filizola';
   const kg = frame?.status === 'stable' ? formatQuantity(frame.kg, 'KG') : '—';
@@ -155,7 +156,7 @@ export function ScaleSettingsDialog({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          {draft.protocol === 'simulator' && SIMULATOR_ENABLED && (
+          {(process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_SCALE_SIMULATOR === '1') && draft.protocol === 'simulator' && (
             <div className="grid grid-cols-2 gap-3 rounded-md border border-amber-300 bg-amber-50 p-3">
               <Field id="sim-weight" label="Peso simulado (kg)">
                 <Input id="sim-weight" inputMode="decimal" defaultValue={String(draft.simulator.weightKg).replace('.', ',')}

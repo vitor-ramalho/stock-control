@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect } from 'react';
-import { isSerialSupported, SIMULATOR_ENABLED, type ScaleConfig } from '@/lib/scale/config';
+import { isSerialSupported, type ScaleConfig } from '@/lib/scale/config';
 import { createScaleReader, type ScalePortLike } from '@/lib/scale/reader';
 import { createSimulatorPort, type SimulatorSettings } from '@/lib/scale/simulator';
 import { useScaleStore, type ScaleStatus } from '@/store/scale';
+
 
 const store = useScaleStore;
 const set = (patch: Partial<ReturnType<typeof store.getState>>) => store.setState(patch);
@@ -65,7 +66,7 @@ export async function connectScale(explicitPort?: SerialPort) {
   let label: string;
   let sim = null;
   if (config.protocol === 'simulator') {
-    if (!SIMULATOR_ENABLED) return fail('off');
+    if (!(process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_SCALE_SIMULATOR === '1')) return fail('off');
     sim = createSimulatorPort(liveSimulatorSettings);
     port = sim;
     label = 'Simulador';
