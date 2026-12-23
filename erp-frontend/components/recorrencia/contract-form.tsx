@@ -35,6 +35,7 @@ interface Props {
 export function ContractForm({ initial, saving, onSubmit, onCancel }: Props) {
   const { isEnabled } = useModules();
   const nfseEnabled = isEnabled('nfse');
+  const financeiro = isEnabled('financeiro');
   const editing = !!initial;
   const [customer, setCustomer] = useState<Customer | undefined>(initial?.customer);
   const [description, setDescription] = useState(initial?.description ?? '');
@@ -47,6 +48,7 @@ export function ContractForm({ initial, saving, onSubmit, onCancel }: Props) {
   const [endDate, setEndDate] = useState(initial?.endDate?.slice(0, 10) ?? '');
   const [autoBill, setAutoBill] = useState(initial?.autoBill ?? false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodKey | ''>(initial?.paymentMethod ?? '');
+  const [dueDays, setDueDays] = useState(initial?.dueDays ?? 5);
   const [autoNfse, setAutoNfse] = useState(nfseEnabled && (initial?.autoNfse ?? false));
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -60,8 +62,9 @@ export function ContractForm({ initial, saving, onSubmit, onCancel }: Props) {
     if (!description.trim()) e.description = 'Informe a descrição';
     if (!Number.isInteger(billingDay) || billingDay < 1 || billingDay > 28) e.billingDay = 'Dia deve estar entre 1 e 28';
     if (!startDate) e.startDate = 'Informe a data de início';
+    if (financeiro && (!Number.isInteger(dueDays) || dueDays < 0 || dueDays > 90)) e.dueDays = 'Prazo deve estar entre 0 e 90 dias';
     if (endDate && startDate && endDate < startDate) e.endDate = 'Término não pode ser anterior ao início';
-    if (autoBill && !paymentMethod) e.paymentMethod = 'Informe a forma de pagamento';
+    if (autoBill && !paymentMethod && !financeiro) e.paymentMethod = 'Informe a forma de pagamento';
     lines.forEach((l) => {
       if (!l.description.trim()) e[`desc-${l.key}`] = 'Informe a descrição';
       if (!(l.quantity > 0)) e[`qty-${l.key}`] = 'Quantidade deve ser maior que zero';
@@ -83,6 +86,7 @@ export function ContractForm({ initial, saving, onSubmit, onCancel }: Props) {
       autoBill,
       paymentMethod: autoBill && paymentMethod ? paymentMethod : undefined,
       autoNfse: nfseEnabled && autoNfse,
+      dueDays: financeiro ? dueDays : undefined,
     });
   };
 
@@ -197,9 +201,9 @@ export function ContractForm({ initial, saving, onSubmit, onCancel }: Props) {
             </label>
             {autoBill && (
               <div className="max-w-xs">
-                <Label>Forma de pagamento</Label>
+                <Label>{financeiro ? 'Forma de pagamento (opcional)' : 'Forma de pagamento'}</Label>
                 <Select value={paymentMethod} onValueChange={(v) => setPaymentMethod(v as PaymentMethodKey)}>
-                  <SelectTrigger aria-label="Forma de pagamento"><SelectValue placeholder="Selecione" /></SelectTrigger>
+                  <SelectTrigger aria-label="Forma de pagamento"><SelectValue placeholder={financeiro ? 'A prazo (sem forma de pagamento)' : 'Selecione'} /></SelectTrigger>
                   <SelectContent>
                     {PAYMENT_METHODS.map((m) => (
                       <SelectItem key={m} value={m}>{paymentMethodLabel(m)}</SelectItem>
@@ -207,6 +211,14 @@ export function ContractForm({ initial, saving, onSubmit, onCancel }: Props) {
                   </SelectContent>
                 </Select>
                 {err('paymentMethod')}
+              </div>
+            )}
+            {autoBill && financeiro && !paymentMethod && (
+              <div className="max-w-xs">
+                <Label htmlFor="dueDays">Prazo de vencimento (dias após a cobrança)</Label>
+                <Input id="dueDays" type="number" min={0} max={90} value={dueDays} onChange={(e) => setDueDays(Number(e.target.value))} />
+                <p className="text-sm text-muted-foreground">Sem forma de pagamento, a OS é faturada a prazo em Contas a receber.</p>
+                {err('dueDays')}
               </div>
             )}
             <div>

@@ -114,14 +114,24 @@ export function useUpdateServiceOrder(id: string) {
 export function useServiceOrderAction(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ action, paymentMethod }: { action: ServiceOrderAction; paymentMethod?: PaymentMethodKey }) =>
-      (await api.post(`/service-orders/${id}/${action}`, action === 'bill' ? { paymentMethod } : undefined))
+    mutationFn: async ({
+      action,
+      paymentMethod,
+      dueDate,
+    }: {
+      action: ServiceOrderAction;
+      paymentMethod?: PaymentMethodKey;
+      /** a prazo (financeiro on): YYYY-MM-DD; sent instead of paymentMethod. */
+      dueDate?: string;
+    }) =>
+      (await api.post(`/service-orders/${id}/${action}`, action === 'bill' ? (dueDate ? { dueDate } : { paymentMethod }) : undefined))
         .data as ServiceOrder,
     onSuccess: () => {
       // conclude/cancel move stock; bill may post to the cash register
       queryClient.invalidateQueries({ queryKey: ['service-orders'] });
       queryClient.invalidateQueries({ queryKey: ['products'] });
       queryClient.invalidateQueries({ queryKey: ['cash-register'] });
+      queryClient.invalidateQueries({ queryKey: ['finance'] });
     },
   });
 }

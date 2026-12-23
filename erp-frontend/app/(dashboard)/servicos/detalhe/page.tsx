@@ -3,6 +3,7 @@
 import { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { addDays, format } from 'date-fns';
 import { ArrowLeft } from 'lucide-react';
 import { withAuth } from '@/components/auth/with-auth';
 import { withModule } from '@/components/module-gate';
@@ -15,11 +16,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { PageLoading } from '@/components/ui/loading-spinner';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ErrorState } from '@/components/ui/states';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useCurrentCashRegister } from '@/hooks/use-cash-register';
+import { useModules } from '@/hooks/use-modules';
 import { usePermissions } from '@/hooks/use-permissions';
 import {
   apiErrorMessage,
@@ -43,7 +47,11 @@ function OrderDetail({ id }: { id: string }) {
   const [editing, setEditing] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [billing, setBilling] = useState(false);
+  const { isEnabled } = useModules();
+  const financeiro = isEnabled('financeiro');
   const [method, setMethod] = useState<PaymentMethodKey>('cash');
+  const [terms, setTerms] = useState<'vista' | 'prazo'>('vista');
+  const [dueDate, setDueDate] = useState(() => format(addDays(new Date(), 30), 'yyyy-MM-dd'));
   const [actionError, setActionError] = useState<string | null>(null);
 
   if (isLoading) return <PageLoading />;
@@ -51,10 +59,10 @@ function OrderDetail({ id }: { id: string }) {
     return <ErrorState title="Erro" message="Falha ao carregar a ordem de serviço" retry={() => refetch()} />;
   }
 
-  const run = (action: ServiceOrderAction, paymentMethod?: PaymentMethodKey) => {
+  const run = (action: ServiceOrderAction, paymentMethod?: PaymentMethodKey, due?: string) => {
     setActionError(null);
     act.mutate(
-      { action, paymentMethod },
+      { action, paymentMethod, dueDate: due },
       { onError: (e) => setActionError(apiErrorMessage(e, 'Falha ao executar a ação')) },
     );
   };
@@ -75,6 +83,7 @@ function OrderDetail({ id }: { id: string }) {
 
   const { status } = order;
   const busy = act.isPending;
+  const prazo = financeiro && terms === 'prazo';
   const timeline = [
     { label: 'Criada', at: order.createdAt },
     { label: 'Concluída', at: order.concludedAt },
@@ -201,10 +210,27 @@ function OrderDetail({ id }: { id: string }) {
             <DialogTitle>Faturar {serviceOrderNumber(order.number)}</DialogTitle>
             <DialogDescription>
               Total {formatCurrency(order.total)}.{' '}
-              {cash ? 'O valor será lançado no caixa aberto.' : 'Não há caixa aberto: nenhum lançamento financeiro será criado.'}
+              {prazo
+                ? 'O valor entra em Contas a receber e não movimenta o caixa agora.'
+                : cash ? 'O valor será lançado no caixa aberto.' : 'Não há caixa aberto: nenhum lançamento financeiro será criado.'}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2">
+          {financeiro && (
+            <div className="space-y-2">
+              <Label>Pagamento</Label>
+              <RadioGroup value={terms} onValueChange={(v) => setTerms(v as 'vista' | 'prazo')} className="flex gap-6">
+                <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="vista" aria-label="À vista" />À vista</label>
+                <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="prazo" aria-label="A prazo" />A prazo</label>
+              </RadioGroup>
+            </div>
+          )}
+          {prazo && (
+            <div className="space-y-2">
+              <Label htmlFor="bill-due">Vencimento</Label>
+              <Input id="bill-due" type="date" min={format(new Date(), 'yyyy-MM-dd')} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+            </div>
+          )}
+          {!prazo && <div className="space-y-2">
             <Label>Forma de pagamento</Label>
             <Select value={method} onValueChange={(v) => setMethod(v as PaymentMethodKey)}>
               <SelectTrigger aria-label="Forma de pagamento"><SelectValue /></SelectTrigger>
@@ -214,14 +240,15 @@ function OrderDetail({ id }: { id: string }) {
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          </div>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setBilling(false)}>Voltar</Button>
             <Button
-              disabled={busy}
+              disabled={busy || (prazo && !dueDate)}
               onClick={() => {
                 setBilling(false);
-                run('bill', method);
+                if (prazo) run('bill', undefined, dueDate);
+                else run('bill', method);
               }}
             >
               Confirmar faturamento

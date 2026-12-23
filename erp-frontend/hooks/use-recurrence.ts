@@ -32,6 +32,7 @@ export interface RecurringContract {
   autoBill: boolean;
   paymentMethod: PaymentMethodKey | null;
   autoNfse: boolean;
+  dueDays?: number;
   runs?: RecurringRun[];
 }
 
@@ -45,6 +46,8 @@ export interface ContractInput {
   autoBill: boolean;
   paymentMethod?: PaymentMethodKey;
   autoNfse: boolean;
+  /** Days after the run date for the receivable (financeiro on, billed a prazo). */
+  dueDays?: number;
 }
 
 export interface ContractFilters {
