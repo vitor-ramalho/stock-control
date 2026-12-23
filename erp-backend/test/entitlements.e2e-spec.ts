@@ -95,7 +95,7 @@ describe('Entitlements E2E', () => {
       .get('/me/modules')
       .set(bearer(tokens.admin))
       .expect(200);
-    expect(res.body).toHaveLength(8);
+    expect(res.body).toHaveLength(9);
     expect(res.body).toContainEqual(
       expect.objectContaining({ module: 'estoque', enabled: true }),
     );

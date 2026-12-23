@@ -1,5 +1,10 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { assertToggleAllowed, ModuleKey as K } from './module-keys';
+import {
+  assertToggleAllowed,
+  DEFAULT_MODULES,
+  MODULE_DEPENDENCIES,
+  ModuleKey as K,
+} from './module-keys';
 
 const on = (...keys: K[]) => new Set(keys);
 
@@ -43,5 +48,13 @@ describe('assertToggleAllowed', () => {
     expect(() =>
       assertToggleAllowed(on(K.SERVICOS, K.NFSE), K.NFSE, false),
     ).not.toThrow();
+  });
+});
+
+describe('financeiro module key', () => {
+  it('has no dependency and is not a default module (sold separately)', () => {
+    expect(MODULE_DEPENDENCIES[K.FINANCEIRO]).toBeUndefined();
+    expect(DEFAULT_MODULES).not.toContain(K.FINANCEIRO);
+    expect(() => assertToggleAllowed(on(), K.FINANCEIRO, true)).not.toThrow();
   });
 });

@@ -45,6 +45,9 @@ export class FinancialEntry {
   @Column('decimal', { precision: 10, scale: 2 })
   value: number;
 
+  @Column({ type: 'uuid', nullable: true })
+  titleId: string | null;
+
   @Column({ type: 'text', nullable: true })
   description: string;
 

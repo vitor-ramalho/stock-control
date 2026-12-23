@@ -64,6 +64,10 @@ export class RecurringContract {
   @Column({ type: 'varchar', length: 20, nullable: true })
   paymentMethod: PaymentMethod | null;
 
+  /** Days after the run date a prazo bills fall due (financeiro only). */
+  @Column({ type: 'int', default: 5 })
+  dueDays: number;
+
   @Column({ type: 'boolean', default: false })
   autoNfse: boolean;
 

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
+import { seedFinanceCategories } from '../finance/finance-categories.seed';
 import { BackofficeAuditService } from './backoffice-audit.service';
 import { TenantModuleEntitlement } from './entities/tenant-module.entity';
 import {
@@ -71,6 +72,9 @@ export class EntitlementsService {
         const current = new Set(rows.map((r) => r.module).filter(isModuleKey));
         assertToggleAllowed(current, module, enabled);
         await repo.save({ tenantId, module, enabled, updatedBy: actorUserId });
+        if (enabled && module === ModuleKey.FINANCEIRO) {
+          await seedFinanceCategories(manager, tenantId);
+        }
         await this.audit.record(
           actorUserId,
           tenantId,

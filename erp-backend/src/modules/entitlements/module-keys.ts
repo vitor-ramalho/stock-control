@@ -9,6 +9,7 @@ export enum ModuleKey {
   NFSE = 'nfse',
   RECORRENCIA = 'recorrencia',
   INTEGRACAO_AGENDADOR = 'integracao_agendador',
+  FINANCEIRO = 'financeiro',
 }
 
 export const MODULE_KEYS: ModuleKey[] = Object.values(ModuleKey);
