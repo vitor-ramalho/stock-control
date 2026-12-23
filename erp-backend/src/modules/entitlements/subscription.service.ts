@@ -3,17 +3,19 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { addDays } from '../finance/finance-schedule';
 import { localDay } from '../recurrence/recurrence-schedule';
 import { BackofficeAuditService } from './backoffice-audit.service';
 import { SetSubscriptionDto } from './dto/subscription.dto';
-import { EntitlementsService, LimitName, Usage } from './entitlements.service';
+import { accessOf, EntitlementsService, LimitName, Usage } from './entitlements.service';
 import { Plan } from './entities/plan.entity';
 import { TenantSubscription } from './entities/tenant-subscription.entity';
 import { subscriptionAccess } from './subscription-access';
 import { toPlanView } from './plans.service';
+import { suggestPlans } from './upsell';
 
 export const DEFAULT_TRIAL_DAYS = 14;
 
@@ -23,7 +25,70 @@ export class SubscriptionService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly audit: BackofficeAuditService,
     private readonly entitlements: EntitlementsService,
+    private readonly config: ConfigService,
   ) {}
+
+  /** GET /me/access: any role; no prices. */
+  async meAccess(tenantId: string) {
+    return (await this.accessContext(tenantId)).access;
+  }
+
+  private async accessContext(tenantId: string) {
+    const [state, [tenant], plans] = await Promise.all([
+      this.entitlements.state(tenantId),
+      this.dataSource.query<{ name: string }[]>(`SELECT name FROM tenants WHERE id = $1`, [tenantId]),
+      this.dataSource.getRepository(Plan).find(),
+    ]);
+    const plan = plans.find((p) => p.id === state.planId) ?? plans.find((p) => p.slug === 'legado');
+    const { state: accessState, access: level, daysLeft, graceDaysLeft } = accessOf(state);
+    const digits = (this.config.get<string>('SALES_WHATSAPP') ?? '').replace(/\D/g, '');
+    const access = {
+      tenantName: tenant?.name ?? '',
+      planName: plan?.name ?? '',
+      status: state.status ?? 'ativo',
+      state: accessState,
+      access: level,
+      trialEndsAt: state.trialEndsAt,
+      daysLeft,
+      graceDaysLeft,
+      salesWhatsapp: digits || null,
+      suggestions: suggestPlans(plans, state.effective),
+    };
+    return { access, plan, state };
+  }
+
+  /** GET /me/plan: ADMIN only (shows pricing and usage). */
+  async mePlan(tenantId: string) {
+    const { access, plan, state } = await this.accessContext(tenantId);
+    if (!plan) throw new NotFoundException('Plano não encontrado');
+    const view = toPlanView(plan);
+    const [usage, [fiscal], [{ n: establishments }]] = await Promise.all([
+      this.entitlements.usage(tenantId),
+      this.dataSource.query<{ nfce: number; nfse: number }[]>(
+        // calendar month in America/Sao_Paulo (createdAt is stored as UTC)
+        `SELECT count(*) FILTER (WHERE "documentModel" = 'NFCE_65')::int AS nfce,
+                count(*) FILTER (WHERE "documentModel" = 'NFSE')::int AS nfse
+         FROM fiscal_documents
+         WHERE "tenantId" = $1
+           AND date_trunc('month', ("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo')
+             = date_trunc('month', now() AT TIME ZONE 'America/Sao_Paulo')`,
+        [tenantId],
+      ),
+      this.dataSource.query<{ n: number }[]>(
+        `SELECT count(*)::int AS n FROM establishments WHERE "tenantId" = $1`,
+        [tenantId],
+      ),
+    ]);
+    const bySource = (source: string) =>
+      [...state.sources].filter(([, s]) => s === source).map(([m]) => m);
+    return {
+      ...access,
+      plan: view,
+      modules: { plano: bySource('plano'), adicionais: bySource('addon') },
+      limits: view.limits,
+      usage: { ...usage, nfceMonth: fiscal.nfce, nfseMonth: fiscal.nfse, establishments },
+    };
+  }
 
   async get(tenantId: string) {
     const sub = await this.dataSource.getRepository(TenantSubscription).findOne({

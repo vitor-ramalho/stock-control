@@ -773,4 +773,103 @@ describe('Planos E2E', () => {
       await ds.query(`DELETE FROM customers WHERE "tenantId" = $1`, [t.id]);
     });
   });
+
+  describe('me/access and me/plan (B6)', () => {
+    let planIds: Record<string, string>;
+    beforeAll(async () => {
+      const rows = await ds.query(`SELECT id, slug FROM plans`);
+      planIds = Object.fromEntries(rows.map((r: { id: string; slug: string }) => [r.slug, r.id]));
+    });
+
+    async function tenantWith(tag: string, plan: string, status = 'ativo', trialEndsAt: string | null = null) {
+      const t = await mkTenant(tag);
+      await subscribe(t.id, planIds[plan], status);
+      await ds.query(`UPDATE tenant_subscriptions SET "trialEndsAt" = $2 WHERE "tenantId" = $1`, [t.id, trialEndsAt]);
+      const tokens: Record<string, string> = {};
+      for (const role of ['admin', 'manager', 'cashier']) {
+        await mkUser(t.id, `${role}-${tag}-${suffix}@pl.test`, role);
+        tokens[role] = await login(`${role}-${tag}-${suffix}@pl.test`, t.slug);
+      }
+      return { ...t, tokens };
+    }
+
+    it('AC25: ADMIN gets /me/plan; MANAGER and CASHIER get 403; /me/access works for every role', async () => {
+      const t = await tenantWith('pln', 'essencial', 'trial', localDay(new Date()).date);
+      await http().get('/me/plan').set(bearer(t.tokens.manager)).expect(403);
+      await http().get('/me/plan').set(bearer(t.tokens.cashier)).expect(403);
+      for (const role of ['admin', 'manager', 'cashier']) {
+        await http().get('/me/access').set(bearer(t.tokens[role])).expect(200);
+      }
+      const plan = (await http().get('/me/plan').set(bearer(t.tokens.admin)).expect(200)).body;
+      expect(plan).toMatchObject({
+        tenantName: `pl-pln-${suffix}`,
+        planName: 'Essencial',
+        status: 'trial',
+        state: 'trial',
+        access: 'full',
+        daysLeft: 1,
+        graceDaysLeft: null,
+        plan: { slug: 'essencial', monthlyPriceCents: 0, limits: { maxUsers: 3, maxOpenCashRegisters: 1 } },
+        limits: { maxUsers: 3, maxOpenCashRegisters: 1 },
+        usage: { users: 3, openCashRegisters: 0, nfceMonth: 0, nfseMonth: 0, establishments: 0 },
+      });
+      expect(plan.plan.tenantsCount).toBeUndefined();
+      expect(plan.modules.adicionais).toEqual([]);
+      expect([...plan.modules.plano].sort()).toEqual(['caixa', 'estoque', 'nfce', 'pdv']);
+    });
+
+    it('/me/access exposes the WhatsApp number from SALES_WHATSAPP (digits only) or null', async () => {
+      const t = await tenantWith('wpp', 'essencial');
+      const res = (await http().get('/me/access').set(bearer(t.tokens.cashier)).expect(200)).body;
+      expect(res.salesWhatsapp).toBe(process.env.SALES_WHATSAPP?.replace(/\D/g, '') || null);
+      expect(res.tenantName).toBe(`pl-wpp-${suffix}`);
+    });
+
+    it('/me/plan splits plan modules from add-ons', async () => {
+      const t = await tenantWith('mod', 'essencial');
+      await http().put(`/backoffice/tenants/${t.id}/modules/financeiro`).set(bearer(root)).send({ enabled: true }).expect(200);
+      const plan = (await http().get('/me/plan').set(bearer(t.tokens.admin)).expect(200)).body;
+      expect(plan.modules.adicionais).toEqual(['financeiro']);
+      expect(plan.modules.plano).not.toContain('financeiro');
+    });
+
+    it('AC26: suggestions name the cheapest-order active plan per locked module, null when none', async () => {
+      const t = await tenantWith('sug', 'essencial');
+      const sug = (await http().get('/me/access').set(bearer(t.tokens.cashier)).expect(200)).body.suggestions;
+      expect(sug.servicos).toEqual({ slug: 'servicos', name: 'Serviços' });
+      expect(sug.nfse).toEqual({ slug: 'servicos', name: 'Serviços' });
+      expect(sug.financeiro).toEqual({ slug: 'comercio-plus', name: 'Comércio+' });
+      expect(sug.pdv).toBeUndefined(); // already effective
+      // a deactivated plan is never suggested
+      const comercio = (await http().get('/backoffice/plans').set(bearer(root)).expect(200)).body.find((p: { slug: string }) => p.slug === 'comercio-plus');
+      await http().patch(`/backoffice/plans/${comercio.id}`).set(bearer(root)).send({ isActive: false }).expect(200);
+      try {
+        const after = (await http().get('/me/access').set(bearer(t.tokens.cashier)).expect(200)).body.suggestions;
+        expect(after.financeiro).toEqual({ slug: 'completo', name: 'Completo' });
+      } finally {
+        await http().patch(`/backoffice/plans/${comercio.id}`).set(bearer(root)).send({ isActive: true }).expect(200);
+      }
+    });
+
+    it('AC16: NFC-e/NFS-e usage counts the Sao Paulo month and never blocks anything', async () => {
+      const t = await tenantWith('fis', 'completo');
+      const [{ id: est }] = await ds.query(
+        `INSERT INTO establishments ("tenantId","legalName",cnpj) VALUES ($1,'E','11222333000181') RETURNING id`,
+        [t.id],
+      );
+      const first = `${localDay(new Date()).competence}-01`;
+      const doc = (model: string, n: number, createdAt: string) =>
+        ds.query(
+          `INSERT INTO fiscal_documents ("tenantId","establishmentId","documentModel",environment,series,number,state,"schemaVersion","createdByUserId","createdAt")
+           VALUES ($1,$2,$3,'HOMOLOGATION',1,$4,'PREPARED','1',$5,$6)`,
+          [t.id, est, model, n, rootId, createdAt],
+        );
+      await doc('NFCE_65', 1, `${first}T03:30:00Z`); // 00:30 SP on the 1st: this month
+      await doc('NFCE_65', 2, `${first}T02:30:00Z`); // 23:30 SP on the last day of the previous month
+      await doc('NFSE', 3, `${first}T12:00:00Z`);
+      await doc('NFSE', 4, '2020-01-15T12:00:00Z');
+      const { usage } = (await http().get('/me/plan').set(bearer(t.tokens.admin)).expect(200)).body;
+      expect(usage).toMatchObject({ nfceMonth: 1, nfseMonth: 1, establishments: 1 });
+    });
+  });
 });
