@@ -14,7 +14,10 @@ export interface POSCartItem {
   stock: number;
   unit: ProductUnit;
   scaleLabel?: string; // 13-digit label this line came from; the server re-validates it
+  weightSource?: WeightSource; // client-only compliance evidence; never sent to the server
 }
+
+export type WeightSource = 'scale' | 'manual' | 'label';
 
 /** The product fields the cart needs to build a weighed line. */
 export type WeighableProduct = Pick<Product, 'id' | 'name' | 'sku' | 'price' | 'quantity' | 'unit'>;
@@ -22,8 +25,15 @@ export type WeighableProduct = Pick<Product, 'id' | 'name' | 'sku' | 'price' | '
 interface POSCartStore {
   items: POSCartItem[];
   addItem: (product: Product) => void;
-  addWeighedLine: (product: WeighableProduct, quantity: number, subtotal?: number, scaleLabel?: string) => boolean;
+  addWeighedLine: (
+    product: WeighableProduct,
+    quantity: number,
+    subtotal?: number,
+    scaleLabel?: string,
+    weightSource?: WeightSource
+  ) => boolean;
   updateWeighedLine: (lineId: string, quantity: number) => void;
+  replaceWeight: (lineId: string, quantity: number, source?: 'scale' | 'manual') => void;
   removeItem: (lineId: string) => void;
   updateQuantity: (lineId: string, quantity: number) => void;
   incrementQuantity: (lineId: string) => void;
@@ -98,7 +108,7 @@ export const usePOSCartStore = create<POSCartStore>()(
       },
 
       // Always a new line: two weighings are two packages.
-      addWeighedLine: (product, quantity, subtotal, scaleLabel) => {
+      addWeighedLine: (product, quantity, subtotal, scaleLabel, weightSource) => {
         const { items } = get();
         const stock = Number(product.quantity);
         const price = Number(product.price);
@@ -118,6 +128,7 @@ export const usePOSCartStore = create<POSCartStore>()(
               stock,
               unit: product.unit,
               scaleLabel,
+              weightSource: scaleLabel ? 'label' : (weightSource ?? 'manual'),
             },
           ],
         });
@@ -125,7 +136,10 @@ export const usePOSCartStore = create<POSCartStore>()(
       },
 
       // Editing the weight invalidates a scanned label: the line is repriced at the product price.
-      updateWeighedLine: (lineId, quantity) => {
+      updateWeighedLine: (lineId, quantity) => get().replaceWeight(lineId, quantity, 'manual'),
+
+      // A new weighing (scale re-read or typed) replaces the line's weight and its source.
+      replaceWeight: (lineId, quantity, source = 'scale') => {
         const { items } = get();
         const item = items.find((i) => i.lineId === lineId);
         if (!item || quantity <= 0) return;
@@ -134,7 +148,7 @@ export const usePOSCartStore = create<POSCartStore>()(
         set({
           items: items.map((i) =>
             i.lineId === lineId
-              ? { ...i, quantity, subtotal: lineSubtotal(quantity, i.price), scaleLabel: undefined }
+              ? { ...i, quantity, subtotal: lineSubtotal(quantity, i.price), scaleLabel: undefined, weightSource: source }
               : i
           ),
         });

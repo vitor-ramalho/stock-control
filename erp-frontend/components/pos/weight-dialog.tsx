@@ -8,6 +8,8 @@ import { Label } from '@/components/ui/label';
 import { formatCurrency } from '@/lib/currency';
 import { formatQuantity, lineSubtotal, parseQuantity, unitPriceSuffix } from '@/lib/stock';
 import type { ProductUnit } from '@/types';
+import type { ScaleReader } from '@/lib/scale/reader';
+import { useScaleRead, type ScaleReadPhase } from '@/hooks/use-scale-read';
 
 /** Props of the field that produces the quantity text. Etapa 2 swaps this for a scale-reading field. */
 export interface QuantitySourceProps {
@@ -43,10 +45,22 @@ interface WeightDialogProps {
   price: number;
   available: number; // stock not already in other cart lines
   initialQuantity?: number;
-  onConfirm: (quantity: number) => void;
+  onConfirm: (quantity: number, source: 'scale' | 'manual') => void;
+  /** 'scale' reads the weight from the checkout scale (read-only); 'manual' is the typed flow. */
+  initialMode?: 'scale' | 'manual';
+  reader?: ScaleReader | null;
   /** Seam for the quantity source; defaults to typing it by hand. */
   quantitySource?: (props: QuantitySourceProps) => ReactNode;
 }
+
+const SCALE_MESSAGE: Partial<Record<ScaleReadPhase['name'], string>> = {
+  waiting: 'Coloque o produto na balança',
+  unstable: 'Estabilizando…',
+  negative: 'Peso negativo: zere a balança',
+  overload: 'Acima da capacidade da balança',
+  timeout: 'Não foi possível ler um peso estável',
+  disconnected: 'Balança desconectada',
+};
 
 const quantityLabel = (unit: ProductUnit) => (unit === 'KG' ? 'Peso (kg)' : `Quantidade (${unit === 'L' ? 'L' : 'm'})`);
 
@@ -59,10 +73,16 @@ export function WeightDialog({
   available,
   initialQuantity,
   onConfirm,
+  initialMode = 'manual',
+  reader = null,
   quantitySource = (p) => <ManualQuantityField {...p} />,
 }: WeightDialogProps) {
   // Mounted only while open (see WeightDialogHost), so the initial text is always fresh.
   const [text, setText] = useState(initialQuantity ? String(initialQuantity).replace('.', ',') : '');
+
+  const [mode, setMode] = useState(initialMode);
+  const scaleMode = mode === 'scale';
+  const { phase, reread } = useScaleRead(reader, scaleMode);
 
   const parsed = parseQuantity(text, unit);
   const empty = text.trim() === '';
@@ -70,13 +90,36 @@ export function WeightDialog({
   const error = empty ? undefined : (parsed.error ?? (overStock ? `Disponível: ${formatQuantity(available, unit)}` : undefined));
   const valid = parsed.error === undefined && !overStock;
 
+  const stableKg = phase.name === 'stable' ? phase.kg : null;
+  const scaleOverStock = stableKg !== null && stableKg > available + 1e-9;
+  const canRead = ['stable', 'negative', 'overload', 'timeout'].includes(phase.name);
+  const canType = phase.name === 'timeout' || phase.name === 'disconnected'; // AC17: explicit fallback only
+
   const submit = () => {
-    if (valid) onConfirm(parsed.value);
+    if (scaleMode) {
+      if (stableKg !== null && !scaleOverStock) onConfirm(stableKg, 'scale');
+    } else if (valid) onConfirm(parsed.value, 'manual');
+  };
+
+  // F2 and Enter are scoped to this dialog (never global). Enter on a button keeps its own meaning.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!scaleMode) return;
+    if (e.key === 'F2') {
+      e.preventDefault();
+      if (canRead) reread();
+    } else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
+      e.preventDefault();
+      submit();
+    }
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[420px]">
+      <DialogContent
+        className="sm:max-w-[420px]"
+        onKeyDown={onKeyDown}
+        onOpenAutoFocus={scaleMode ? (e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); } : undefined}
+      >
         <DialogHeader>
           <DialogTitle>{name}</DialogTitle>
           <DialogDescription>
@@ -84,6 +127,46 @@ export function WeightDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {scaleMode ? (
+          <div className="space-y-4">
+            <div className="space-y-2 rounded-lg bg-muted p-4 text-center" role="status" aria-live="polite">
+              {stableKg !== null ? (
+                <>
+                  <p className="text-4xl font-bold tabular-nums" data-testid="scale-weight">{formatQuantity(stableKg, 'KG')}</p>
+                  <p className="text-sm text-muted-foreground">
+                    × {formatCurrency(price)}{unitPriceSuffix(unit)} = {formatCurrency(lineSubtotal(stableKg, price))}
+                  </p>
+                  <p className="text-xs text-muted-foreground">Origem: Balança</p>
+                  {scaleOverStock && (
+                    <p role="alert" className="text-sm text-destructive">Disponível: {formatQuantity(available, unit)}</p>
+                  )}
+                </>
+              ) : (
+                <p className="py-4 text-lg font-medium">{SCALE_MESSAGE[phase.name]}</p>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" className="flex-1" onClick={() => onOpenChange(false)}>
+                Cancelar
+              </Button>
+              {canRead && (
+                <Button type="button" variant="outline" className="flex-1" onClick={reread}>
+                  Repetir (F2)
+                </Button>
+              )}
+              {canType && (
+                <Button type="button" variant="outline" className="flex-1" onClick={() => setMode('manual')}>
+                  Digitar peso
+                </Button>
+              )}
+              {stableKg !== null && (
+                <Button type="button" className="flex-1" disabled={scaleOverStock} onClick={submit}>
+                  Confirmar
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : (
         <form
           className="space-y-4"
           onSubmit={(e) => {
@@ -123,6 +206,7 @@ export function WeightDialog({
             </Button>
           </div>
         </form>
+        )}
       </DialogContent>
     </Dialog>
   );

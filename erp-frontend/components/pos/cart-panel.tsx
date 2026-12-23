@@ -1,7 +1,7 @@
 'use client';
 
 import { formatCurrency } from '@/lib/currency';
-import { usePOSCartStore, cartSubtotal, cartUnitCount } from '@/store/pos-cart';
+import { usePOSCartStore, cartSubtotal, cartUnitCount, type POSCartItem } from '@/store/pos-cart';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
@@ -24,6 +24,21 @@ export function CartPanel({ onCheckout }: CartPanelProps) {
     clearCart,
   } = usePOSCartStore();
   const openWeightDialog = usePOSWeightDialog((s) => s.open);
+
+  const openLine = (item: POSCartItem, forceScale: boolean) =>
+    openWeightDialog({
+      lineId: item.lineId,
+      initialQuantity: item.quantity,
+      forceScale,
+      product: {
+        id: item.productId,
+        name: item.name,
+        sku: item.sku,
+        price: item.price,
+        quantity: item.stock,
+        unit: item.unit,
+      },
+    });
 
   const subtotal = cartSubtotal(items);
   const total = subtotal;
@@ -78,20 +93,8 @@ export function CartPanel({ onCheckout }: CartPanelProps) {
                       updateQuantity(item.lineId, quantity)
                     }
                     onRemove={() => removeItem(item.lineId)}
-                    onEditWeight={() =>
-                      openWeightDialog({
-                        lineId: item.lineId,
-                        initialQuantity: item.quantity,
-                        product: {
-                          id: item.productId,
-                          name: item.name,
-                          sku: item.sku,
-                          price: item.price,
-                          quantity: item.stock,
-                          unit: item.unit,
-                        },
-                      })
-                    }
+                    onEditWeight={() => openLine(item, false)}
+                    onReweigh={() => openLine(item, true)}
                   />
                 ))}
               </div>

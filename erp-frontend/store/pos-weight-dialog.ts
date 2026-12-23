@@ -6,6 +6,7 @@ export interface WeightTarget {
   product: WeighableProduct;
   lineId?: string;
   initialQuantity?: number;
+  forceScale?: boolean; // re-weigh a scale line: always starts in scale mode
 }
 
 // UI-only: which weighing is being entered. The cart itself stays in pos-cart.

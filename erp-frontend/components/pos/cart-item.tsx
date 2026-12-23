@@ -4,7 +4,7 @@ import { formatCurrency } from '@/lib/currency';
 import { POSCartItem } from '@/store/pos-cart';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Minus, Plus, Trash2 } from 'lucide-react';
+import { Minus, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { formatQuantity, unitPriceSuffix } from '@/lib/stock';
 
 interface CartItemComponentProps {
@@ -14,6 +14,7 @@ interface CartItemComponentProps {
   onUpdateQuantity: (quantity: number) => void;
   onRemove: () => void;
   onEditWeight: () => void;
+  onReweigh: () => void;
 }
 
 export function CartItemComponent({
@@ -23,6 +24,7 @@ export function CartItemComponent({
   onUpdateQuantity,
   onRemove,
   onEditWeight,
+  onReweigh,
 }: CartItemComponentProps) {
   const handleQuantityChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = parseInt(e.target.value) || 1;
@@ -33,9 +35,19 @@ export function CartItemComponent({
 
   const canIncrement = item.quantity < item.stock;
   const weighed = item.unit !== 'UN';
+  const fromScale = item.weightSource === 'scale';
 
   return (
-    <div className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg">
+    <div
+      className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg"
+      tabIndex={fromScale ? 0 : undefined}
+      onKeyDown={(e) => {
+        if (fromScale && e.key === 'F2') {
+          e.preventDefault();
+          onReweigh();
+        }
+      }}
+    >
       {/* Product Info */}
       <div className="flex-1 min-w-0">
         <h4 className="font-medium text-sm line-clamp-1">{item.name}</h4>
@@ -48,7 +60,22 @@ export function CartItemComponent({
       </div>
 
       {/* Quantity Controls: weighed lines are edited through the weight dialog */}
-      {item.scaleLabel ? (
+      {fromScale ? (
+        // read-only: the weight changes only by weighing again (F2 / Repesar)
+        <div className="flex items-center gap-1">
+          <span className="text-sm font-medium px-2">{formatQuantity(item.quantity, item.unit)} · balança</span>
+          <Button
+            size="icon"
+            variant="outline"
+            className="h-8 w-8"
+            onClick={onReweigh}
+            aria-label={`Repesar ${item.name} (F2)`}
+            title="Repesar (F2)"
+          >
+            <RefreshCw className="h-3 w-3" />
+          </Button>
+        </div>
+      ) : item.scaleLabel ? (
         // scanned label: read-only, rescan to change
         <span className="text-sm font-medium px-2">{formatQuantity(item.quantity, item.unit)}</span>
       ) : weighed ? (
