@@ -5,8 +5,12 @@ export const ALLOW_WHEN_RESTRICTED_KEY = 'allowWhenRestricted';
 /**
  * 'always': the route keeps working for a restricted tenant (POS shift, close register, fiscal docs
  * already created). 'receivable-title': only when `:id` is a receivable title (recording money RECEIVED).
+ * 'self-password': only when `:id` is the caller and the body changes nothing but `password`.
  */
-export type RestrictedAllowance = 'always' | 'receivable-title';
+export type RestrictedAllowance =
+  | 'always'
+  | 'receivable-title'
+  | 'self-password';
 
 export const AllowWhenRestricted = (
   allowance: RestrictedAllowance = 'always',

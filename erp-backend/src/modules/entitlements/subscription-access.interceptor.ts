@@ -26,9 +26,9 @@ const MESSAGES = {
 
 interface Req {
   method: string;
-  path?: string;
   params?: { id?: string };
-  user?: { tenantId?: string; role?: string };
+  body?: unknown;
+  user?: { tenantId?: string; role?: string; userId?: string };
 }
 
 /**
@@ -54,8 +54,7 @@ export class SubscriptionAccessInterceptor implements NestInterceptor {
     if (
       !MUTATING.has(req.method) ||
       !user?.tenantId ||
-      user.role === UserRole.SUPERADMIN ||
-      req.path?.startsWith('/backoffice')
+      user.role === UserRole.SUPERADMIN
     ) {
       return next.handle();
     }
@@ -64,6 +63,9 @@ export class SubscriptionAccessInterceptor implements NestInterceptor {
       RestrictedAllowance | undefined
     >(ALLOW_WHEN_RESTRICTED_KEY, [context.getHandler(), context.getClass()]);
     if (allowance === 'always') return next.handle();
+
+    if (allowance === 'self-password' && this.isOwnPasswordChange(req))
+      return next.handle();
 
     const { state, access } = await this.entitlements.access(user.tenantId);
     if (access === 'full') return next.handle();
@@ -79,6 +81,18 @@ export class SubscriptionAccessInterceptor implements NestInterceptor {
       reason,
       message: MESSAGES[reason],
     });
+  }
+
+  private isOwnPasswordChange(req: Req): boolean {
+    const body = req.body;
+    if (!body || typeof body !== 'object') return false;
+    const keys = Object.keys(body);
+    return (
+      !!req.params?.id &&
+      req.params.id === req.user?.userId &&
+      keys.length === 1 &&
+      keys[0] === 'password'
+    );
   }
 
   private async isReceivable(tenantId: string, titleId?: string) {

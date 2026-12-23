@@ -9,7 +9,17 @@ import { User, UserRole } from './entities/user.entity';
 const admin = { userId: 'a1', role: UserRole.ADMIN };
 const superadmin = { userId: 's1', role: UserRole.SUPERADMIN };
 
-const entitlements = { assertCanAddUser: jest.fn().mockResolvedValue(undefined) };
+const entitlements = {
+  assertCanAddUser: jest.fn().mockResolvedValue(undefined),
+  withUserSlot: jest.fn(),
+};
+// Mirrors EntitlementsService.withUserSlot: limit check, then fn with a manager exposing the repo.
+const slotMock =
+  (repo: object) =>
+  async (tenantId: string, fn: (m: unknown) => Promise<unknown>) => {
+    await entitlements.assertCanAddUser(tenantId);
+    return fn({ getRepository: () => repo });
+  };
 
 describe('UsersService.update tokenVersion', () => {
   let service: UsersService;
@@ -101,6 +111,7 @@ describe('UsersService privilege rules', () => {
     jest.spyOn(bcrypt, 'hash').mockResolvedValue('hashed' as never);
     repo.create.mockImplementation((u: object) => u);
     repo.save.mockImplementation((u: User) => Promise.resolve(u));
+    entitlements.withUserSlot.mockImplementation(slotMock(repo));
     const module = await Test.createTestingModule({
       providers: [
         UsersService,
@@ -192,14 +203,20 @@ describe('UsersService privilege rules', () => {
     });
 
     it('reactivating an inactive user is checked; other updates are not', async () => {
-      repo.findOne.mockResolvedValue({ ...target(UserRole.CASHIER), isActive: false });
+      repo.findOne.mockResolvedValue({
+        ...target(UserRole.CASHIER),
+        isActive: false,
+      });
       entitlements.assertCanAddUser.mockRejectedValueOnce(limit());
       await expect(
         service.update('u1', { isActive: true }, 't1', admin),
       ).rejects.toThrow(ForbiddenException);
       expect(repo.save).not.toHaveBeenCalled();
       entitlements.assertCanAddUser.mockClear();
-      repo.findOne.mockResolvedValue({ ...target(UserRole.CASHIER), isActive: true });
+      repo.findOne.mockResolvedValue({
+        ...target(UserRole.CASHIER),
+        isActive: true,
+      });
       await service.update('u1', { name: 'N2' }, 't1', admin);
       expect(entitlements.assertCanAddUser).not.toHaveBeenCalled();
     });

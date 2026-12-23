@@ -16,6 +16,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from './entities/user.entity';
+import { AllowWhenRestricted } from '../entitlements/allow-when-restricted.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @Controller('users')
@@ -45,7 +46,9 @@ export class UsersController {
     return this.usersService.findOne(id, tenantId);
   }
 
+  // A restricted tenant may still change its own password (and nothing else), see the interceptor.
   @Patch(':id')
+  @AllowWhenRestricted('self-password')
   @Roles(UserRole.ADMIN)
   update(
     @Param('id') id: string,

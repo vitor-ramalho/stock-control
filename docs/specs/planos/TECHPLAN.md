@@ -108,6 +108,14 @@ Everything lives in the existing global `entitlements` module (no new Nest modul
   the seeded dev DB **and** on a restored copy of production-shaped data; diff must be empty. The e2e (below)
   automates the same on fixtures.
 
+### Deploy pre-flight
+The old `EntitlementsService.enabledSet` did **not** prune dependencies (every `enabled` row counted), so a
+tenant with an orphan row (e.g. `cobranca` enabled without `financeiro`) had that module on before and would lose
+it under the plan resolver; the migration therefore **aborts** instead of changing access silently. Before
+deploying, run `cd erp-backend && npm run planos:preflight` (read-only SQL, exit 1 + one line per orphan row:
+tenant, module, missing dependency). Fix each row in the backoffice (enable the dependency or disable the module),
+re-run until it prints `OK`, then `npm run migration:run`.
+
 ## Frozen API contract (backend ∥ frontend)
 ```
 Types: ModuleSource = 'plano'|'addon'|'removido'|'inativo_dependencia'|'off'

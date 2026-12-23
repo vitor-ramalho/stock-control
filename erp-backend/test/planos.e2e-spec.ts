@@ -541,6 +541,26 @@ describe('Planos E2E', () => {
       await http().post('/users').set(bearer(admin)).send(newUser(`ok-${suffix}@ac14.test`)).expect(201);
     });
 
+    it('parallel user creates at the limit: only the free slots succeed (tenant row lock)', async () => {
+      const t = await mkTenant('uslot');
+      await subscribe(t.id, planIds['essencial']); // maxUsers 3
+      await mkUser(t.id, `adm-us-${suffix}@pl.test`, 'admin');
+      await mkUser(t.id, `m-us-${suffix}@pl.test`, 'manager');
+      const admin = await login(`adm-us-${suffix}@pl.test`, t.slug);
+      const rs = await Promise.all(
+        [1, 2, 3, 4, 5].map((n) => http().post('/users').set(bearer(admin)).send(newUser(`p${n}-${suffix}@us.test`))),
+      );
+      expect(rs.filter((r) => r.status === 201)).toHaveLength(1);
+      expect(rs.filter((r) => r.status === 403)).toHaveLength(4);
+      const [{ n }] = await ds.query(`SELECT count(*)::int n FROM users WHERE "tenantId" = $1`, [t.id]);
+      expect(n).toBe(3);
+      // backoffice path shares the lock
+      const bo = await Promise.all(
+        [1, 2, 3].map((k) => http().post(`/backoffice/tenants/${t.id}/users`).set(bearer(root)).send(newUser(`bo${k}-${suffix}@us.test`))),
+      );
+      expect(bo.every((r) => r.status === 403)).toBe(true);
+    });
+
     it('legado tenants have no limits', async () => {
       const t = await mkTenant('lim-legado');
       await subscribe(t.id, planIds['legado']);
@@ -641,6 +661,7 @@ describe('Planos E2E', () => {
           'POST /nfse/:id/cancel [always]',
           'POST /finance/titles/:id/payments [receivable-title]',
           'POST /charges/:id/payments [always]',
+          'PATCH /users/:id [self-password]',
         ].sort(),
       );
     });
@@ -726,6 +747,21 @@ describe('Planos E2E', () => {
       await http().post('/finance/titles').set(bearer(admin)).send({ type: 'pagar', description: 'N', categoryId: await cat('Aluguel'), counterpartyName: 'X', dueDate: '2099-01-10', amount: 1 }).expect(403);
       const charge = await http().post('/charges/00000000-0000-4000-8000-000000000000/payments').set(bearer(admin)).send({});
       expect(charge.body.code).not.toBe('SUBSCRIPTION_RESTRICTED');
+    });
+
+    it('a restricted user can change their own password and nothing else', async () => {
+      const t = await mkTenant('pwd');
+      await subscribe(t.id, planIds['essencial'], 'ativo');
+      const adminId = await mkUser(t.id, `adm-pwd-${suffix}@pl.test`, 'admin');
+      const otherId = await mkUser(t.id, `c-pwd-${suffix}@pl.test`, 'cashier');
+      const admin = await login(`adm-pwd-${suffix}@pl.test`, t.slug);
+      await setSub(t.id, 'cancelado');
+      const patch = (id: string, body: object) => http().patch(`/users/${id}`).set(bearer(admin)).send(body);
+      expect((await patch(adminId, { name: 'Novo' }).expect(403)).body.code).toBe('SUBSCRIPTION_RESTRICTED');
+      await patch(otherId, { password: 'Other-pass-1' }).expect(403);
+      await patch(adminId, { password: 'Passw0rd!', role: 'cashier' }).expect(403);
+      await patch(adminId, { password: 'New-Passw0rd!' }).expect(200);
+      await http().post('/auth/login').send({ email: `adm-pwd-${suffix}@pl.test`, password: 'New-Passw0rd!', tenantSlug: t.slug }).expect(201);
     });
 
     it('AC12: downgrade keeps the data, the APIs answer 403, the job skips the tenant; back to Completo restores', async () => {

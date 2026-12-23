@@ -26,6 +26,7 @@
     "seed:financeiro": "ts-node -r tsconfig-paths/register src/commands/seed-financeiro.ts",
     "seed:cobranca": "ts-node -r tsconfig-paths/register src/commands/seed-cobranca.ts",
     "seed:planos": "ts-node -r tsconfig-paths/register src/commands/seed-planos.ts",
+    "planos:preflight": "ts-node -r tsconfig-paths/register src/commands/planos-preflight.ts",
     "entitlements:dump": "NODE_ENV=test ts-node -r tsconfig-paths/register src/commands/entitlements-dump.command.ts",
     "create-superadmin": "ts-node -r tsconfig-paths/register src/cli.ts create-superadmin"
   },

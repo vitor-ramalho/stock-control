@@ -219,12 +219,32 @@ export class EntitlementsService {
   }
 
   /** Call before creating or reactivating a non-superadmin user. */
-  async assertCanAddUser(tenantId: string) {
+  async assertCanAddUser(
+    tenantId: string,
+    manager: EntityManager = this.dataSource.manager,
+  ) {
     await this.assertLimit(
       tenantId,
       'maxUsers',
-      (await this.usage(tenantId)).users,
+      (await this.usage(tenantId, manager)).users,
     );
+  }
+
+  /**
+   * Runs `fn` in a transaction holding the tenant row lock, after the user-limit check: concurrent
+   * creates/reactivations serialize, so the count and the write are atomic (same pattern as open registers).
+   */
+  withUserSlot<T>(
+    tenantId: string,
+    fn: (manager: EntityManager) => Promise<T>,
+  ): Promise<T> {
+    return this.dataSource.transaction(async (manager) => {
+      await manager.query(`SELECT id FROM tenants WHERE id = $1 FOR UPDATE`, [
+        tenantId,
+      ]);
+      await this.assertCanAddUser(tenantId, manager);
+      return fn(manager);
+    });
   }
 
   /** 403 PLAN_LIMIT_REACHED when `current` has already reached the plan limit (null/absent = ilimitado). */

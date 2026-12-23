@@ -125,22 +125,24 @@ export class BackofficeService {
       );
     }
 
-    if (dto.role !== UserRole.SUPERADMIN && !dto.ignoreLimit) {
-      await this.entitlements.assertCanAddUser(tenantId);
-    }
-
     const hashedPassword = await bcrypt.hash(dto.password, 10);
-
-    const user = this.userRepository.create({
-      tenantId,
-      email: dto.email,
-      name: dto.name,
-      role: dto.role,
-      isActive: true,
-      password: hashedPassword,
-    });
-
-    const savedUser = await this.userRepository.save(user);
+    const build = (repo: Repository<User>) =>
+      repo.save(
+        repo.create({
+          tenantId,
+          email: dto.email,
+          name: dto.name,
+          role: dto.role,
+          isActive: true,
+          password: hashedPassword,
+        }),
+      );
+    const savedUser =
+      dto.role !== UserRole.SUPERADMIN && !dto.ignoreLimit
+        ? await this.entitlements.withUserSlot(tenantId, (m) =>
+            build(m.getRepository(User)),
+          )
+        : await build(this.userRepository);
     await this.audit.record(actorUserId, tenantId, 'user.create', {
       userId: savedUser.id,
       email: savedUser.email,
@@ -194,13 +196,10 @@ export class BackofficeService {
       }
     }
 
-    if (
+    const reactivates =
       dto.isActive === true &&
       !user.isActive &&
-      user.role !== UserRole.SUPERADMIN
-    ) {
-      await this.entitlements.assertCanAddUser(tenantId);
-    }
+      user.role !== UserRole.SUPERADMIN;
 
     if (revokesSessions(user, dto)) {
       user.tokenVersion += 1;
@@ -215,7 +214,11 @@ export class BackofficeService {
     if (dto.role !== undefined) user.role = dto.role;
     if (dto.isActive !== undefined) user.isActive = dto.isActive;
 
-    const savedUser = await this.userRepository.save(user);
+    const savedUser = reactivates
+      ? await this.entitlements.withUserSlot(tenantId, (m) =>
+          m.getRepository(User).save(user),
+        )
+      : await this.userRepository.save(user);
     return this.sanitizeUser(savedUser);
   }
 

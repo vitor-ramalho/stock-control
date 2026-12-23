@@ -41,14 +41,18 @@ export class UsersService {
     }
     if (!target) return;
     if (target.role === UserRole.SUPERADMIN && !isSuper) {
-      throw new ForbiddenException('Apenas um superadmin pode gerenciar um superadmin');
+      throw new ForbiddenException(
+        'Apenas um superadmin pode gerenciar um superadmin',
+      );
     }
     if (
       target.id === actor.userId &&
       requestedRole !== undefined &&
       requestedRole !== target.role
     ) {
-      throw new ForbiddenException('Você não pode alterar o seu próprio perfil');
+      throw new ForbiddenException(
+        'Você não pode alterar o seu próprio perfil',
+      );
     }
   }
 
@@ -61,40 +65,73 @@ export class UsersService {
       throw new BadRequestException('TenantId is required');
     }
     this.assertCanManage(actor, undefined, createUserDto.role);
-    if (createUserDto.role !== UserRole.SUPERADMIN) {
-      await this.entitlements.assertCanAddUser(tenantId);
-    }
-
-    const existingUser = await this.userRepository.findOne({
-      where: { email: createUserDto.email, tenantId },
-    });
-
-    if (existingUser) {
-      throw new ConflictException('Já existe um usuário com este e-mail nesta empresa');
-    }
-
     const hashedPassword = await bcrypt.hash(createUserDto.password, 10);
 
-    const user = this.userRepository.create({
-      ...createUserDto,
-      password: hashedPassword,
+    return this.withSlot(
+      createUserDto.role !== UserRole.SUPERADMIN,
       tenantId,
-    });
+      async (repo) => {
+        const existingUser = await repo.findOne({
+          where: { email: createUserDto.email, tenantId },
+        });
 
-    return this.userRepository.save(user);
+        if (existingUser) {
+          throw new ConflictException(
+            'Já existe um usuário com este e-mail nesta empresa',
+          );
+        }
+
+        const user = repo.create({
+          ...createUserDto,
+          password: hashedPassword,
+          tenantId,
+        });
+
+        return repo.save(user);
+      },
+    );
+  }
+
+  /** Runs `fn` under the plan user-limit lock when the write consumes a slot, else directly. */
+  private withSlot<T>(
+    consumesSlot: boolean,
+    tenantId: string,
+    fn: (repo: Repository<User>) => Promise<T>,
+  ): Promise<T> {
+    return consumesSlot
+      ? this.entitlements.withUserSlot(tenantId, (m) =>
+          fn(m.getRepository(User)),
+        )
+      : fn(this.userRepository);
   }
 
   async findAll(tenantId: string): Promise<User[]> {
     return this.userRepository.find({
       where: { tenantId },
-      select: ['id', 'email', 'name', 'role', 'isActive', 'createdAt', 'updatedAt'],
+      select: [
+        'id',
+        'email',
+        'name',
+        'role',
+        'isActive',
+        'createdAt',
+        'updatedAt',
+      ],
     });
   }
 
   async findOne(id: string, tenantId: string): Promise<User> {
     const user = await this.userRepository.findOne({
       where: { id, tenantId },
-      select: ['id', 'email', 'name', 'role', 'isActive', 'createdAt', 'updatedAt'],
+      select: [
+        'id',
+        'email',
+        'name',
+        'role',
+        'isActive',
+        'createdAt',
+        'updatedAt',
+      ],
     });
 
     if (!user) {
@@ -105,7 +142,10 @@ export class UsersService {
   }
 
   /** Auth-only lookup: includes tokenVersion and the tenant's active flag. */
-  async findActiveAuthContext(id: string, tenantId: string): Promise<User | null> {
+  async findActiveAuthContext(
+    id: string,
+    tenantId: string,
+  ): Promise<User | null> {
     return this.userRepository.findOne({
       where: { id, tenantId },
       select: {
@@ -147,13 +187,10 @@ export class UsersService {
   ): Promise<User> {
     const user = await this.findOne(id, tenantId);
     this.assertCanManage(actor, user, updateUserDto.role);
-    if (
+    const reactivates =
       updateUserDto.isActive === true &&
       !user.isActive &&
-      user.role !== UserRole.SUPERADMIN
-    ) {
-      await this.entitlements.assertCanAddUser(tenantId);
-    }
+      user.role !== UserRole.SUPERADMIN;
 
     const updateData: UpdateUserDto = { ...updateUserDto };
     if (updateData.password) {
@@ -162,12 +199,14 @@ export class UsersService {
 
     const revoke = revokesSessions(user, updateData);
     Object.assign(user, updateData);
-    const saved = await this.userRepository.save(user);
-    if (revoke) {
-      // findOne does not select tokenVersion, so bump atomically in SQL.
-      await this.userRepository.increment({ id, tenantId }, 'tokenVersion', 1);
-    }
-    return saved;
+    return this.withSlot(reactivates, tenantId, async (repo) => {
+      const saved = await repo.save(user);
+      if (revoke) {
+        // findOne does not select tokenVersion, so bump atomically in SQL.
+        await repo.increment({ id, tenantId }, 'tokenVersion', 1);
+      }
+      return saved;
+    });
   }
 
   async remove(id: string, tenantId: string, actor: Actor): Promise<void> {

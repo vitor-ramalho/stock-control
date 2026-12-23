@@ -122,12 +122,41 @@ describe('SubscriptionAccessInterceptor', () => {
       'superadmin',
       post({ user: { tenantId: 't1', role: UserRole.SUPERADMIN } }),
     ],
-    ['backoffice path', post({ path: '/backoffice/plans' })],
   ])('skips: %s', async (_name, req) => {
     const { run, access } = setup({});
     const { handle, result } = run(req);
     await result;
     expect(handle).toHaveBeenCalled();
     expect(access).not.toHaveBeenCalled();
+  });
+
+  it('has no path-based exemption: a tenant user on the real backoffice path is still restricted', async () => {
+    const { run } = setup({});
+    await expect(
+      run(post({ path: '/api/backoffice/plans' })).result,
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  describe('self-password allowance', () => {
+    const patch = (id: string, body: unknown) =>
+      post({
+        method: 'PATCH',
+        params: { id },
+        body,
+        user: { ...tenantUser, userId: 'me' },
+      });
+
+    it('passes only for the caller changing nothing but the password', async () => {
+      const { run } = setup({ allowance: 'self-password' });
+      await run(patch('me', { password: 'new-secret' })).result;
+      for (const req of [
+        patch('someone-else', { password: 'x' }),
+        patch('me', { password: 'x', role: 'admin' }),
+        patch('me', { isActive: true }),
+        patch('me', undefined),
+      ]) {
+        await expect(run(req).result).rejects.toThrow(ForbiddenException);
+      }
+    });
   });
 });

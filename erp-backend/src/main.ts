@@ -8,6 +8,7 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
 
   // Behind the VPS reverse proxy: makes req.ip the client IP so per-IP limits work.
+  // Assumes exactly ONE reverse-proxy hop; with more (CDN + nginx) raise it or req.ip is a proxy IP.
   app.set('trust proxy', 1);
 
   // Enable CORS
