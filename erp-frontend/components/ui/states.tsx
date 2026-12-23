@@ -9,7 +9,7 @@ interface ErrorStateProps {
   retry?: () => void;
 }
 
-export function ErrorState({ title = 'Error', message, retry }: ErrorStateProps) {
+export function ErrorState({ title = 'Erro', message, retry }: ErrorStateProps) {
   return (
     <div className="flex items-center justify-center p-8">
       <Alert variant="destructive" className="max-w-md">
@@ -22,7 +22,7 @@ export function ErrorState({ title = 'Error', message, retry }: ErrorStateProps)
               onClick={retry}
               className="mt-3 text-sm underline underline-offset-4"
             >
-              Try again
+              Tentar novamente
             </button>
           )}
         </AlertDescription>

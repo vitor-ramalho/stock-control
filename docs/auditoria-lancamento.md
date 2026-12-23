@@ -1,70 +1,86 @@
 # Auditoria de lançamento: softV Caixa (erp.softv.cloud)
 
-Data: 23/12/2026. Branch `audit/lancamento` (a partir de `origin/master`, que é o que está no ar).
+Branch `audit/lancamento` (a partir de `origin/master`, que é o que está no ar).
 
-## Como foi testado
+- **1ª rodada (23/12/2026):** auditoria completa, com a jornada até a venda no PDV em banco local. Correções triviais no commit `d9df6a5`.
+- **2ª rodada (23/12/2026, re-auditoria):** confere o estado de cada item, verifica se as correções da branch funcionam e se algo entrou em produção desde então. Este documento é o resultado consolidado.
 
-- **Produção** (`https://erp.softv.cloud`), só leitura e sem login: `curl` das rotas públicas (status, `<head>`, headers) e navegação no Chrome com viewport de 500×701 (janela compartilhada, sem redimensionar) em `/`, no menu mobile, em `/register` e em uma rota inexistente.
-- **Local**: API em `:4100` (banco `erp_fin`, `FISCAL_TRANSMISSION_MODE=MOCK`) e front em `:4101`, com dados de seed (`admin@mercadinho-exemplo.test`). Jornada feita até o fim: login com senha errada, login certo, PDV com caixa fechado, abertura do caixa, inclusão de produto, finalização em dinheiro sem valor recebido (erro) e venda concluída em PIX (sucesso). O cadastro foi testado pela API (validação e criação, com o tenant de teste apagado em seguida).
-- Build de produção (`next build`, export estático) rodado depois das correções para conferir o HTML gerado.
+## Como foi testado (2ª rodada)
 
-## Resumo
+- **Produção**, só leitura e sem login: `curl` de `/`, `/login`, `/register`, `/termos`, `/privacidade`, rota inexistente, `/robots.txt`, `/sitemap.xml`, `/favicon.ico`, `/icon.svg` (status, tamanho, `<head>`, headers).
+- **Local**: front em `next dev -p 4101`, no navegador embutido em desktop e em **390×844** (`resize_window`, restaurado ao final). Foram testados a landing, o menu mobile, `/register` (validação vazia e envio), `/login` (envio), a rota inexistente e o layout do app em `/pos`, este com uma sessão falsa no `localStorage` (apagada depois), para ver o layout sem backend.
+- **Sem banco:** o Docker do Mac está travado (`docker ps` não responde e o Postgres em `localhost:55432` fecha a conexão), então a API (`:4100`) não subiu. Os envios de cadastro e login testaram o **estado de erro com a API fora do ar**. A jornada até a venda no PDV vale pelo resultado da 1ª rodada.
+- `tsc --noEmit` e `next build` (export estático) antes e depois da correção desta rodada. O HTML gerado em `out/` foi conferido página por página.
+
+## O que mudou desde a 1ª rodada
+
+- **Produção não mudou.** Nada da branch foi publicado: `/robots.txt`, `/sitemap.xml` e `/favicon.ico` continuam em 404, não há `og:*` nem `<link rel="icon">` e **o botão "Falar no WhatsApp" continua abrindo `https://wa.me/` sem número**. O deploy desta branch é a ação de maior impacto imediato.
+- **As correções da branch funcionam** no build: títulos por página, `og:*`, favicon, robots, sitemap e WhatsApp com número (ver item a item).
+- **Achado novo:** o componente compartilhado de erro (`components/ui/states.tsx`, usado em 37 arquivos) mostrava "Error" e "Try again" em inglês. Visto no PDV quando a API não responde ("Falha ao carregar módulos" + "Try again"). Corrigido nesta rodada.
+- **Achado novo:** com a API fora do ar, cadastro e login mostram só "Falha ao criar conta" / "Falha no login", sem dizer que o problema é de conexão e não dos dados digitados. O console registra `Uncaught (in promise) AxiosError ERR_NETWORK` (o `mutateAsync` sem `try/catch`, já anotado).
+- **Achado novo (menor):** a rota do app gera erro de hidratação do React no dev (o layout lê a sessão do `localStorage` no cliente, então o HTML estático é "Carregando..." e o cliente renderiza a sidebar). O React se recupera, mas é ruído no console e um re-render a mais.
+- **Achado novo (menor):** o `out/404.html` tem dois `<title>` ("404: This page could not be found." e "softV Caixa"). Some quando existir um `app/not-found.tsx`.
+
+## Resumo item a item
 
 | # | Item | Status | Evidência |
 |---|------|--------|-----------|
-| 1 | Página 404 útil | ❌ | Em produção, `GET /pagina-que-nao-existe` devolve **404 com corpo vazio** (o Caddy do app não tem `handle_errors`) e o Chrome mostra a página de erro dele. O `out/404.html` também é o padrão do Next, em inglês ("404: This page could not be found."), porque não existe `app/not-found.tsx`. |
-| 2 | CTA claro na primeira tela | ⚠️ → ✅ após correção | Hero com H1 claro e botões "Falar no WhatsApp" e "Enviar e-mail" visíveis sem rolar (botão em y≈430 de 701). **Mas em produção o CTA principal leva a `https://wa.me/` sem número** (`lib/contact.ts`: `WHATSAPP_NUMBER = ''`), ou seja, o botão principal estava quebrado. Corrigido. Pendente: "Criar conta" fica só como link de texto e no menu. |
-| 3 | Títulos e descrições | ⚠️ → ✅ (páginas públicas) após correção | Antes, `/login`, `/register` e todas as rotas do app usavam o mesmo `<title>softV Caixa</title>` e a descrição padrão. Agora `/login` = "Entrar \| softV Caixa", `/register` = "Criar conta \| softV Caixa", cada um com descrição própria em pt-BR. As rotas do app continuam com o título genérico (são telas autenticadas, ver P9). |
-| 4 | Open Graph e favicon | ❌ → ⚠️ após correção | Produção: **nenhuma tag `og:*`** e **nenhum `<link rel="icon">`** (`/favicon.ico` → 404; o `app/icon.svg` existe mas não entrava no `<head>` porque `metadata.icons` sobrescrevia). Agora: `og:title`, `og:description`, `og:image`, `og:locale=pt_BR` e `metadataBase`, além de `<link rel="icon" href="/icon.svg">` em todas as páginas. Fica ⚠️ porque a `og:image` é o ícone quadrado de 512px e não um banner 1200×630. |
-| 5 | robots.txt e sitemap.xml | ❌ → ✅ após correção | Produção: `/robots.txt` e `/sitemap.xml` → 404. Agora `app/robots.ts` (`Allow: /` + Sitemap) e `app/sitemap.ts` com `/`, `/register`, `/login`, `/termos` e `/privacidade`. Nenhuma rota interna aparece. `/pagar` já tinha `noindex`. |
-| 6 | Alt text e acessibilidade | ⚠️ | Alt correto: o logo `brand.tsx` usa `alt=""` (decorativo, ao lado do texto "softV Caixa") e os QR PIX usam `alt="QR Code PIX"`. Os ícones lucide têm `aria-hidden`. Foco visível: os componentes shadcn usam `focus-visible:ring`, e os links da landing ficam com o contorno padrão do navegador. **Alvos de toque < 48px** medidos em produção: "Crie sua conta" 99×18, "Termos de uso" 95×20, "Política de privacidade" 146×20 e os links do menu mobile (`text-sm`, cerca de 20px de altura). O botão do menu tem 44×44. |
-| 7 | Navegação e CTA mobile | ⚠️ | **Landing**: o menu hambúrguer abre e fecha, não há overflow horizontal (`scrollWidth` = 500) e os CTAs estão ao alcance. **Dentro do app**: o `Sidebar` tem `w-64` fixo e nunca recolhe (`components/layout/sidebar.tsx:67`, `app/(dashboard)/layout.tsx`). Em 500px, a sidebar ocupa metade da tela e o conteúdo do PDV fica espremido ("Ponto de / Venda / (PDV)" quebra em 3 linhas). Em 390px sobram cerca de 70px úteis. A landing promete uso "no navegador do seu computador", então isso pesa menos, mas o cadastro e o login vêm do celular. |
-| 8 | Estados de loading, erro e sucesso | ⚠️ | ✅ Login: botão "Entrando..." com spinner e toast "E-mail ou senha inválidos". ✅ PDV: com o caixa fechado, aviso + botão "Ir para Caixa". Abrir caixa mostra toast de sucesso. Venda mostra erro de validação em pt-BR ("O valor recebido deve ser maior ou igual ao total") e tela "Venda concluída!" com recibo. ⚠️ Os erros de validação da API vêm em inglês e em array (`["user.email must be an email"]`), e `toast.error(array)` mostra isso cru. O zod do front barra a maioria antes, mas não todos. ⚠️ Cadastro: o sucesso é só um toast seguido de redirect para `/login`, sem tela de "obrigado / próximos passos". ⚠️ `onSubmit` do login chama `mutateAsync` sem `try/catch`, o que gera uma exceção não tratada (`AxiosError`) no console a cada erro de login. ⚠️ No diálogo "Finalizar venda" em tela baixa (701px), a mensagem de erro do "Valor recebido" fica abaixo da dobra e só o rótulo fica vermelho. |
-| 9 | Privacidade, termos e cookies | ⚠️ | `/termos` e `/privacidade` existem e estão linkados no rodapé da landing. Não há banner de cookies, o que está certo porque não há rastreamento (a sessão fica em `localStorage`, que é essencial). Lacunas: a política **não identifica o controlador** (razão social/CNPJ), não cita o armazenamento local da sessão e não cobre os módulos de **cobrança/PIX, recorrência e NFS-e/serviços** (só fala de NFC-e). `/register` não tem link nem aceite dos termos e da privacidade, e `/login` não tem rodapé. **Texto legal = pendência do dono.** |
-| 10 | Analytics e contato | ❌ | **Nenhum analytics** no HTML de produção (nenhum script de terceiros; grep por gtag/plausible/umami/clarity vazio). E-mail `mailto:softv.admin@gmail.com` é clicável. WhatsApp estava sem número em produção (corrigido para `wa.me/5531973104849`). Não há telefone visível. **O cadastro chega ao banco, mas não avisa ninguém**: `AuthService.register` não envia e-mail nem WhatsApp, e o lead só aparece se alguém abrir o backoffice. |
+| 1 | Página 404 útil | ❌ | Produção: `GET /pagina-que-nao-existe` → **404 com 0 bytes** (o bloco `{$APP_DOMAIN}` do `deploy/Caddyfile` não tem `handle_errors`; o bloco do site tem). Local: a página padrão do Next em inglês, "404 / This page could not be found.", sem link de volta nem CTA. Não existe `app/not-found.tsx`. |
+| 2 | CTA claro na primeira tela | ✅ na branch / ❌ em produção | Em 390×844, o H1 "Estoque, PDV, caixa e NFC-e no mesmo sistema" e os botões "Falar no WhatsApp" (y≈470) e "Enviar e-mail" aparecem sem rolar. No desktop, também "Criar conta" no topo. Na branch o link é `https://wa.me/5531973104849`, e **em produção é `https://wa.me/`** (curl). Ressalva: no celular, "Crie sua conta" é só um link de texto de 99×18px. |
+| 3 | Títulos e descrições | ✅ na branch (páginas públicas) | `out/`: `/` "Estoque, PDV, caixa e NFC-e no mesmo sistema", `/login` "Entrar \| softV Caixa", `/register` "Criar conta \| softV Caixa", `/termos` "Termos de uso \| softV Caixa", `/privacidade` "Política de privacidade \| softV Caixa", `/pagar` "Pagamento via PIX \| softV Caixa" (noindex), cada uma com descrição própria em pt-BR. As rotas do app (`/dashboard`, `/pos`…) ficam com "softV Caixa" e a descrição padrão. São telas logadas, mas indexáveis (P11). |
+| 4 | Open Graph e favicon | ⚠️ na branch / ❌ em produção | `out/*.html` têm `og:title`, `og:description`, `og:image=https://erp.softv.cloud/icons/icon-512.png`, `og:locale=pt_BR` e `<link rel="icon" href="/icon.svg">`. Produção: nenhuma tag `og:*` e nenhum `<link rel="icon">`, e `/favicon.ico` dá 404. Fica ⚠️ porque a imagem é o ícone quadrado de 512px e não um banner 1200×630. |
+| 5 | robots.txt e sitemap.xml | ✅ na branch / ❌ em produção | `out/robots.txt`: `Allow: /` + `Sitemap:`. `out/sitemap.xml`: `/`, `/register`, `/login`, `/termos`, `/privacidade`. Nenhuma rota interna aparece (nem `/backoffice`). Produção: os dois dão 404. |
+| 6 | Alt text e acessibilidade | ⚠️ | Alt: o logo (`components/landing/brand.tsx`) usa `alt=""` decorativo ao lado do texto da marca e os QR usam `alt="QR Code PIX"`. Ícones lucide com `aria-hidden`. **Alvos de toque < 48px** medidos em 390px: os links do menu mobile "Recursos", "Como funciona", "Contato" e "Entrar" (342×20), "Criar conta" no menu (342×44), "Crie sua conta" (99×18), "Termos de uso" (95×20), "Política de privacidade" (146×20) e o botão do menu (44×44). Contraste não foi medido com ferramenta. |
+| 7 | Navegação e CTA mobile | ⚠️ landing / ❌ app | Landing em 390px: o menu abre e fecha, não há scroll horizontal (`scrollWidth` = 390) e os CTAs estão ao alcance do polegar. **App em 390px: a sidebar `w-64` (`components/layout/sidebar.tsx:67`) ocupa 256px e sobram 134px para o conteúdo** (medido em `/pos`). Não há como recolher. |
+| 8 | Estados de loading, erro e sucesso | ⚠️ | ✅ Cadastro vazio: 6 mensagens em pt-BR por campo. ✅ Botões com loading ("Criando conta...", "Entrando..."). ✅ PDV (1ª rodada): caixa fechado, erro de valor recebido e "Venda concluída!". ✅ (corrigido agora) O `ErrorState` estava em inglês. ⚠️ Com a API fora do ar, só "Falha ao criar conta" / "Falha no login", sem indicar problema de conexão, mais `AxiosError` não tratado no console. ⚠️ Os erros de validação da API vêm em inglês e em array (1ª rodada). ⚠️ O sucesso do cadastro é um toast + redirect para `/login`, sem tela de "recebemos seu cadastro". |
+| 9 | Privacidade, termos e cookies | ⚠️ | `/termos` e `/privacidade` existem e estão no rodapé da landing. Não há banner de cookies, o que está certo: não há rastreamento, e a sessão em `localStorage` é essencial. Lacunas: a política não cita CNPJ nem controlador (grep "CNPJ" = 0), não fala de PIX, cobrança ou NFS-e (grep = 0) e não cita o armazenamento local. **`/register` não tem link para os termos nem para a privacidade** (links da página: só "Voltar para Início" e "Fazer login"). `/login` não tem rodapé. |
+| 10 | Analytics e contato | ❌ | Nenhum analytics: nenhum script de terceiros no HTML de produção, e grep por gtag/plausible/umami/clarity/posthog no front vazio. O `mailto:softv.admin@gmail.com` é clicável. O WhatsApp está correto só na branch. Não há telefone visível. **O cadastro não avisa a softV**: `AuthService.register` não manda e-mail nem WhatsApp (o lead só aparece no backoffice). |
 
-## Corrigido nesta branch (triviais e seguros)
+## Corrigido nesta branch
 
-| Arquivo | Mudança |
-|---------|---------|
-| `erp-frontend/lib/contact.ts` | `WHATSAPP_NUMBER = '5531973104849'` (número de vendas da softV). Conserta o CTA principal da landing (3 links). |
-| `erp-frontend/app/layout.tsx` | `metadataBase`, `title.template` ("%s \| softV Caixa"), `icons.icon: /icon.svg`, bloco `openGraph` (pt_BR, siteName, title, description, image). |
-| `erp-frontend/app/login/layout.tsx` (novo) | `title` e `description` próprios de `/login` (a página é client component e não exporta metadata). |
-| `erp-frontend/app/register/layout.tsx` (novo) | `title` e `description` próprios de `/register`. |
-| `erp-frontend/app/robots.ts` (novo) | `robots.txt` estático. |
-| `erp-frontend/app/sitemap.ts` (novo) | `sitemap.xml` com as 5 rotas públicas. |
+| Rodada | Arquivo | Mudança |
+|--------|---------|---------|
+| 1ª | `erp-frontend/lib/contact.ts` | `WHATSAPP_NUMBER = '5531973104849'`. Conserta o CTA principal (3 links). |
+| 1ª | `erp-frontend/app/layout.tsx` | `metadataBase`, `title.template`, `icons.icon: /icon.svg` e `openGraph` (pt_BR). |
+| 1ª | `erp-frontend/app/login/layout.tsx`, `app/register/layout.tsx` (novos) | Título e descrição próprios. |
+| 1ª | `erp-frontend/app/robots.ts`, `app/sitemap.ts` (novos) | `robots.txt` e `sitemap.xml` estáticos com as rotas públicas. |
+| 2ª | `erp-frontend/components/ui/states.tsx` | `ErrorState`: "Error" → "Erro" e "Try again" → "Tentar novamente". |
 
-Validação: `tsc --noEmit` sem erros. `next build` (export) OK, e o `out/` gerado tem `robots.txt`, `sitemap.xml`, `<link rel="icon">`, `og:*` e títulos por página, conferidos no HTML. **Ainda não está em produção**: precisa de deploy.
+Validação na 2ª rodada: `tsc --noEmit` sem erros, `next build` OK, e "Tentar novamente" aparece no PDV local e no bundle de `out/`. **Nada disso está em produção**: precisa de deploy (merge na `master`).
 
 ## Para aprovar (por prioridade de impacto na jornada)
 
 | Prio | Item | Correção proposta | Esforço |
 |------|------|-------------------|---------|
-| P1 | 10 – lead de cadastro invisível | Avisar a softV a cada novo cadastro (e-mail ou WhatsApp para vendas) com empresa, contato e slug, para a liberação não depender de alguém abrir o backoffice. | M |
-| P2 | 1 – 404 | Criar `app/not-found.tsx` em pt-BR (texto, link "Voltar ao início" e CTA "Falar no WhatsApp") e adicionar `handle_errors 404 { rewrite * /404.html; file_server }` no bloco `{$APP_DOMAIN}` do `deploy/Caddyfile`, como já existe no bloco do site. | P |
-| P3 | 8 – obrigado do cadastro | Depois do cadastro, mostrar uma tela de "Recebemos seu cadastro" com próximos passos (prazo de liberação, WhatsApp, identificador da empresa) em vez de só toast + redirect. | P |
-| P4 | 8 – erros crus da API | Configurar mensagens em pt-BR no `ValidationPipe` e, no front, tratar `message` em array (juntar ou pegar o primeiro). Envolver `mutateAsync` do login e do cadastro em `try/catch`. | P |
-| P5 | 2 / consistência | `/login` diz "Sistema ERP" e "Criar conta gratuita", e a landing e os termos dizem que o acesso é liberado após conferência. Alinhar o texto (ex.: "softV Caixa" / "Criar conta"). Pendente do dono: o produto é gratuito ou não? | P |
-| P6 | 9 – privacidade e termos | Incluir controlador (razão social e CNPJ), dados de cobrança/PIX/recorrência/NFS-e, armazenamento local da sessão e operadores. Pôr links de termos e privacidade em `/register` (e de preferência em `/login`). **Texto legal: pendência do dono.** | M |
-| P7 | 7 – app no celular | Sidebar responsiva: escondida abaixo de `md`, com botão de menu (Sheet/Dialog já instalados) e padding menor no `main` (`p-8` → `p-4` no mobile). | M |
-| P8 | 10 – analytics | Escolher a ferramenta (ex.: Plausible/Umami sem cookies, que dispensa banner) e instrumentar no mínimo: clique em WhatsApp, cadastro enviado e primeira venda. Se for GA4, precisa de banner de consentimento. **Escolha: pendência do dono.** | P |
-| P9 | 6 – alvos de toque | Aumentar a área clicável dos links do menu mobile, do rodapé e de "Crie sua conta" (`py-3`/`min-h-12`). Avaliar um botão "Criar conta" visível no hero. | P |
-| P10 | 4 – imagem de compartilhamento | Banner 1200×630 (logo + frase do hero) para `og:image`. **Arte: pendência do dono.** | P |
-| P11 | 3 – rotas do app | `noindex` nas rotas autenticadas (o layout `(dashboard)` é client: precisa de um layout server por cima). Hoje elas são HTML estático com o título genérico. | P |
-| P12 | Headers | O bloco do app no Caddy não envia `Strict-Transport-Security`, `X-Content-Type-Options` e `Referrer-Policy`, que o bloco do site já envia. Copiar. | P |
+| P0 | 2/4/5 – deploy | Publicar a branch (merge na `master`). Sem isso, o botão principal da landing continua quebrado em produção. | P |
+| P1 | 10 – lead invisível | Avisar a softV a cada novo cadastro (e-mail ou WhatsApp de vendas) com empresa, contato e slug. | M |
+| P2 | 1 – 404 | `app/not-found.tsx` em pt-BR (texto, "Voltar ao início" e "Falar no WhatsApp") + `handle_errors 404 { rewrite * /404.html; file_server }` no bloco `{$APP_DOMAIN}` do `deploy/Caddyfile`, como já existe no bloco do site. | P |
+| P3 | 8 – obrigado do cadastro | Tela "Recebemos seu cadastro" com próximos passos (prazo de liberação, WhatsApp, identificador da empresa) no lugar de toast + redirect. | P |
+| P4 | 8 – erros | Mensagens em pt-BR no `ValidationPipe` (`erp-backend/src/main.ts:22`). No front, tratar `message` em array e o erro de rede ("Sem conexão com o servidor, tente de novo"), e envolver `mutateAsync` de login e cadastro em `try/catch` (`app/login/page.tsx:38`, `app/register/page.tsx:50`). | P |
+| P5 | 9 – privacidade e termos | Controlador (razão social e CNPJ), cobrança/PIX/recorrência/NFS-e, armazenamento local e operadores. Links para termos e privacidade em `/register` (e em `/login`). **Texto legal: pendência do dono.** | M |
+| P6 | 7 – app no celular | Sidebar escondida abaixo de `md`, com botão de menu (Sheet/Dialog já instalados), e `p-8` → `p-4` no mobile em `app/(dashboard)/layout.tsx`. | M |
+| P7 | 2 – consistência | `/login` diz "Sistema ERP" e "Criar conta gratuita", enquanto a landing e os termos falam em liberação após conferência. Alinhar o texto. **O produto é gratuito? Pendência do dono.** | P |
+| P8 | 10 – analytics | Ferramenta sem cookies (Plausible/Umami, dispensa banner) com eventos: clique no WhatsApp, cadastro enviado e primeira venda. GA4 exige banner. **Escolha: pendência do dono.** | P |
+| P9 | 6 – alvos de toque | `py-3`/`min-h-12` nos links do menu mobile e do rodapé e em "Crie sua conta"; o botão do menu de 44 para 48px. Avaliar um botão "Criar conta" no hero mobile. | P |
+| P10 | 4 – imagem de compartilhamento | Banner 1200×630 para `og:image`. **Arte: pendência do dono.** | P |
+| P11 | 3 – rotas do app | `noindex` nas rotas logadas. O layout `(dashboard)` é client, então precisa de um layout server por cima (mexe na estrutura de rotas). | P |
+| P12 | Headers | Copiar `Strict-Transport-Security`, `X-Content-Type-Options` e `Referrer-Policy` do bloco do site para o bloco do app no Caddy. | P |
+| P13 | Hidratação | Renderizar o mesmo "Carregando..." no servidor e no 1º render do cliente (ler a sessão só depois de montar) em `app/(dashboard)/layout.tsx`. | P |
 
 ## Pendências do dono
 
 - Texto legal: controlador (razão social e CNPJ 57.411.441/0001-01?), escopo completo de dados e prazos.
-- Se o cadastro é "gratuito" ou não (texto de `/login`).
+- O cadastro é "gratuito"? (texto de `/login`)
 - Ferramenta de analytics.
 - Arte da imagem de compartilhamento.
-- Telefone fixo: não há nenhum publicado. Deixar só WhatsApp e e-mail?
-- E-mail de contato `softv.admin@gmail.com`: confirmar se é o canal público definitivo (um domínio próprio passa mais confiança).
+- Telefone: nenhum publicado. Ficam só WhatsApp e e-mail?
+- E-mail `softv.admin@gmail.com` como canal público definitivo? (um domínio próprio passa mais confiança)
+- **Reiniciar o Docker Desktop** para que a jornada com banco (cadastro real, login, venda no PDV) possa ser refeita localmente.
 
 ## Não testado
 
+- **Nesta rodada, nada que dependa do banco**, porque o Docker está travado: login com sucesso, abrir o caixa, venda no PDV, cadastro gravado, erros de validação vindos da API. Valem os resultados da 1ª rodada, feita no mesmo código.
 - Preview real de compartilhamento no WhatsApp ou Instagram (depende de deploy).
-- Cadastro pela interface até o fim (validado pela API e pelo código).
-- Contraste medido com ferramenta (só inspeção visual: slate-600/700 e blue-700 sobre branco).
-- Viewport exato de 390px: a janela compartilhada ficou em 500px, e o valor de 390 é projeção a partir do `w-64` fixo.
+- Comportamento do Caddy com as correções (404 e headers): só leitura do `Caddyfile`, sem Caddy local.
+- Contraste medido com ferramenta (só inspeção visual).
+- O formulário "chegar no destino": não há formulário de contato. O cadastro grava no banco e não notifica ninguém (P1).
