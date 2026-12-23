@@ -14,13 +14,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, Scale } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { PageLoading } from '@/components/ui/loading-spinner';
 import { ErrorState, EmptyState } from '@/components/ui/states';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Product } from '@/types';
 import { formatQuantity, parseQuantity, unitPriceSuffix } from '@/lib/stock';
+import { ScaleLabelSettingsDialog } from '@/components/products/scale-label-settings-dialog';
 import { ProductFormFields, ProductFormValues } from '@/components/products/product-form-fields';
 import { withAuth } from '@/components/auth/with-auth';
 import { withModule } from '@/components/module-gate';
@@ -51,6 +52,7 @@ function ProductsPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [isScaleOpen, setIsScaleOpen] = useState(false);
 
   const { data: products, isLoading, error } = useProducts();
   const { data: categories } = useCategories();
@@ -135,6 +137,10 @@ function ProductsPage() {
           <h1 className="text-3xl font-bold">Produtos</h1>
           <p className="text-muted-foreground">Gerencie seu catálogo de produtos</p>
         </div>
+        <div className="flex gap-2">
+        <Button variant="outline" onClick={() => setIsScaleOpen(true)}>
+          <Scale className="mr-2 h-4 w-4" />Etiqueta de balança
+        </Button>
         <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
           <DialogTrigger asChild>
             <Button><Plus className="mr-2 h-4 w-4" />Adicionar Produto</Button>
@@ -223,7 +229,10 @@ function ProductsPage() {
             </Form>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
+
+      <ScaleLabelSettingsDialog open={isScaleOpen} onOpenChange={setIsScaleOpen} />
 
       <Card>
         <CardHeader>
