@@ -13,7 +13,7 @@ describe('Finance E2E', () => {
   let app: INestApplication;
   let ds: DataSource;
   const suffix = Date.now().toString(36);
-  const ids: { a?: string; b?: string; c?: string } = {};
+  const ids: { a?: string; b?: string; c?: string; d?: string } = {};
   const tok: {
     root?: string;
     admin?: string;
@@ -21,6 +21,7 @@ describe('Finance E2E', () => {
     cashier?: string;
     adminB?: string;
     adminC?: string;
+    adminD?: string;
   } = {};
   const http = () => request(app.getHttpServer());
   const bearer = (t?: string) => ({ Authorization: `Bearer ${t}` });
@@ -85,22 +86,25 @@ describe('Finance E2E', () => {
     ]);
     ids.b = await mkTenant(`fin-b-${suffix}`, ['caixa']);
     ids.c = await mkTenant(`fin-c-${suffix}`, ['servicos']);
+    ids.d = await mkTenant(`fin-d-${suffix}`, ['caixa']);
     await mkUser(ids.a, `root-${suffix}@fa.test`, 'superadmin');
     await mkUser(ids.a, `admin-${suffix}@fa.test`, 'admin');
     await mkUser(ids.a, `mgr-${suffix}@fa.test`, 'manager');
     await mkUser(ids.a, `cash-${suffix}@fa.test`, 'cashier');
     await mkUser(ids.b, `admin-${suffix}@fb.test`, 'admin');
     await mkUser(ids.c, `admin-${suffix}@fc.test`, 'admin');
+    await mkUser(ids.d, `admin-${suffix}@fd.test`, 'admin');
     tok.root = await login(`root-${suffix}@fa.test`, `fin-a-${suffix}`);
     tok.admin = await login(`admin-${suffix}@fa.test`, `fin-a-${suffix}`);
     tok.manager = await login(`mgr-${suffix}@fa.test`, `fin-a-${suffix}`);
     tok.cashier = await login(`cash-${suffix}@fa.test`, `fin-a-${suffix}`);
     tok.adminB = await login(`admin-${suffix}@fb.test`, `fin-b-${suffix}`);
     tok.adminC = await login(`admin-${suffix}@fc.test`, `fin-c-${suffix}`);
+    tok.adminD = await login(`admin-${suffix}@fd.test`, `fin-d-${suffix}`);
   });
 
   afterAll(async () => {
-    const t = [ids.a, ids.b, ids.c];
+    const t = [ids.a, ids.b, ids.c, ids.d];
     // entries reference titles (SET NULL) and registers; payments cascade with titles
     await ds.query(`DELETE FROM financial_entries WHERE "tenantId" = ANY($1)`, [
       t,
@@ -114,6 +118,7 @@ describe('Finance E2E', () => {
       'financial_title_payments',
       'financial_titles',
       'financial_categories',
+      'sales',
       'service_orders',
       'tenant_sequences',
       'cash_registers',
@@ -966,6 +971,256 @@ describe('Finance E2E', () => {
         dueDays: 91,
       }).expect(400);
       expect(bad.body.message).toBeDefined();
+    });
+  });
+
+  describe('B5 reports (AC19-21)', () => {
+    const today = () =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Sao_Paulo',
+      }).format(new Date());
+    const plus = (n: number) => {
+      const d = new Date(`${today()}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    };
+    const get = (path: string, token: string | undefined) =>
+      http().get(path).set(bearer(token));
+    const register = async (tenantId: string) => {
+      const [u] = await ds.query(
+        `SELECT id FROM users WHERE "tenantId" = $1 LIMIT 1`,
+        [tenantId],
+      );
+      const [r] = await ds.query(
+        `INSERT INTO cash_registers ("tenantId", "userId", status) VALUES ($1,$2,'open') RETURNING id`,
+        [tenantId, u.id],
+      );
+      return r.id as string;
+    };
+    const sql = {
+      sale: (tenantId: string, regId: string, total: number, at: string) =>
+        ds.query(
+          `INSERT INTO sales ("tenantId", "cashRegisterId", total, status, "paymentMethod", "createdAt")
+           VALUES ($1,$2,$3,'closed','pix',$4) RETURNING id`,
+          [tenantId, regId, total, at],
+        ),
+      title: async (
+        tenantId: string,
+        type: string,
+        category: string,
+        amount: number,
+        due: string,
+        paid = 0,
+        paidAt: string | null = null,
+      ) => {
+        const [t] = await ds.query(
+          `INSERT INTO financial_titles ("tenantId", type, description, "categoryId", "dueDate", amount, "paidAmount", status, "paidAt")
+           VALUES ($1,$2,'seed',$3,$4,$5,$6,$7,$8) RETURNING id`,
+          [
+            tenantId,
+            type,
+            await cat(tenantId, category),
+            due,
+            amount,
+            paid,
+            paid === 0 ? 'aberto' : paid >= amount ? 'pago' : 'parcial',
+            paidAt,
+          ],
+        );
+        if (paid > 0) {
+          await ds.query(
+            `INSERT INTO financial_title_payments ("tenantId", "titleId", amount, "paidAt", "paymentMethod")
+             VALUES ($1,$2,$3,$4,'pix')`,
+            [tenantId, t.id, paid, paidAt],
+          );
+        }
+      },
+    };
+
+    it('AC19: DRE Jan/2027 = receitas 2.800, despesas 1.800, result 1.000; open titles and other tenants do not count; local-day bucketing', async () => {
+      await setModule(ids.b!, 'financeiro', true).expect(200);
+      const reg = await register(ids.b!);
+      await sql.sale(ids.b!, reg, 1200, '2027-01-05T15:00:00Z');
+      // 2027-02-01T02:30Z is 01-31 23:30 local -> January; 03:30Z is 02-01 00:30 local -> February
+      await sql.sale(ids.b!, reg, 800, '2027-02-01T02:30:00Z');
+      await sql.sale(ids.b!, reg, 999, '2027-02-01T03:30:00Z');
+      await ds.query(
+        `INSERT INTO sales ("tenantId", "cashRegisterId", total, status, "createdAt") VALUES ($1,$2,500,'pending','2027-01-10T15:00:00Z')`,
+        [ids.b, reg],
+      );
+      await sql.title(
+        ids.b!,
+        'receber',
+        'Serviços',
+        800,
+        '2027-01-15',
+        800,
+        '2027-01-15',
+      );
+      await sql.title(
+        ids.b!,
+        'pagar',
+        'Aluguel',
+        1500,
+        '2027-01-10',
+        1500,
+        '2027-01-10',
+      );
+      await sql.title(
+        ids.b!,
+        'pagar',
+        'Energia/Água/Internet',
+        300,
+        '2027-01-12',
+        300,
+        '2027-01-12',
+      );
+      await sql.title(ids.b!, 'pagar', 'Fornecedores', 777, '2027-01-20'); // open: ignored
+      const r = await get('/finance/dre?month=2027-01', tok.adminB).expect(200);
+      expect(r.body).toMatchObject({
+        month: '2027-01',
+        totalReceitas: 2800,
+        totalDespesas: 1800,
+        result: 1000,
+        receitas: [
+          { category: 'Vendas', amount: 2000 },
+          { category: 'Serviços', amount: 800 },
+        ],
+        despesas: [
+          { category: 'Aluguel', amount: 1500 },
+          { category: 'Energia/Água/Internet', amount: 300 },
+        ],
+        previous: {
+          month: '2026-12',
+          totalReceitas: 0,
+          totalDespesas: 0,
+          result: 0,
+        },
+      });
+      const feb = await get('/finance/dre?month=2027-02', tok.adminB).expect(
+        200,
+      );
+      expect(feb.body).toMatchObject({
+        totalReceitas: 999,
+        previous: { result: 1000 },
+      });
+      await get('/finance/dre?month=2027-13', tok.adminB).expect(400);
+      // tenant A aggregates only its own data
+      const a = await get('/finance/dre?month=2027-01', tok.admin).expect(200);
+      expect(a.body.totalReceitas).toBe(0);
+    });
+
+    it('AC20/21: cash-flow realized vs forecast, cash settle counted once, Vencidos, and the summary', async () => {
+      await setModule(ids.d!, 'financeiro', true).expect(200);
+      const reg = await register(ids.d!);
+      const mk = async (
+        type: string,
+        category: string,
+        amount: number,
+        due: string,
+      ) =>
+        (
+          await post('/finance/titles', tok.adminD, {
+            type,
+            description: `${type} ${amount}`,
+            categoryId: await cat(ids.d!, category),
+            dueDate: due,
+            amount,
+          }).expect(201)
+        ).body[0].id as string;
+      const r1 = await mk('receber', 'Serviços', 100, plus(2));
+      await mk('pagar', 'Aluguel', 60, plus(2));
+      await mk('receber', 'Serviços', 40, plus(-3));
+      const r3 = await mk('receber', 'Serviços', 70, plus(5));
+      await mk('receber', 'Serviços', 55, plus(0));
+      await mk('pagar', 'Aluguel', 30, plus(0));
+      const pay = (id: string, amount: number, paymentMethod: string) =>
+        post(`/finance/titles/${id}/payments`, tok.adminD, {
+          amount,
+          paymentMethod,
+        }).expect(201);
+      await pay(r1, 30, 'pix');
+      await pay(r3, 70, 'cash'); // writes a register entry linked to the title
+      await ds.query(
+        `INSERT INTO financial_entries ("tenantId", "cashRegisterId", type, value, description) VALUES ($1,$2,'in',25,'avulso')`,
+        [ids.d, reg],
+      );
+      const [sale] = await sql.sale(ids.d!, reg, 200, new Date().toISOString());
+      await ds.query(
+        `INSERT INTO financial_entries ("tenantId", "cashRegisterId", "saleId", type, value) VALUES ($1,$2,$3,'in',200)`,
+        [ids.d, reg, sale.id],
+      );
+
+      const r = await get(
+        `/finance/cash-flow?from=${today()}&to=${plus(6)}`,
+        tok.adminD,
+      ).expect(200);
+      expect(r.body.buckets).toHaveLength(7);
+      expect(r.body.buckets[0]).toEqual({
+        key: today(),
+        realizedIn: 325, // 30 pix + 70 cash (once) + 25 avulso + 200 sale (entry of the sale ignored)
+        realizedOut: 0,
+        forecastIn: 55,
+        forecastOut: 30,
+        balance: 325,
+      });
+      expect(r.body.buckets[2]).toMatchObject({
+        key: plus(2),
+        realizedIn: 0,
+        forecastIn: 70,
+        forecastOut: 60,
+        balance: 325,
+      });
+      expect(r.body.buckets[5]).toMatchObject({ forecastIn: 0 }); // fully paid title forecasts nothing
+      expect(r.body.overdue).toEqual({ in: 40, out: 0 });
+      expect(r.body.totals).toEqual({
+        realizedIn: 325,
+        realizedOut: 0,
+        forecastIn: 125,
+        forecastOut: 90,
+      });
+      const month = await get(
+        `/finance/cash-flow?from=${today()}&to=${plus(6)}&groupBy=month`,
+        tok.adminD,
+      ).expect(200);
+      expect(month.body.totals).toEqual(r.body.totals);
+      await get(
+        `/finance/cash-flow?from=${plus(1)}&to=${today()}`,
+        tok.adminD,
+      ).expect(400);
+      await get(
+        `/finance/cash-flow?from=2025-01-01&to=2026-12-31`,
+        tok.adminD,
+      ).expect(400);
+
+      const sum = await get('/finance/summary', tok.adminD).expect(200);
+      expect(sum.body).toMatchObject({
+        today: today(),
+        payToday: { count: 1, sum: 30 },
+        receiveToday: { count: 1, sum: 55 },
+        overduePay: { count: 0, sum: 0 },
+        overdueReceive: { count: 1, sum: 40 },
+      });
+      const first = `${today().slice(0, 7)}-01`;
+      const last = new Date(
+        Date.UTC(Number(today().slice(0, 4)), Number(today().slice(5, 7)), 0),
+      )
+        .toISOString()
+        .slice(0, 10);
+      const mf = (
+        await get(
+          `/finance/cash-flow?from=${first}&to=${last}&groupBy=month`,
+          tok.adminD,
+        ).expect(200)
+      ).body.totals;
+      expect(sum.body.monthProjected).toBeCloseTo(
+        mf.realizedIn - mf.realizedOut + mf.forecastIn - mf.forecastOut,
+        2,
+      );
+      // tenant isolation + role
+      const other = await get('/finance/summary', tok.adminB).expect(200);
+      expect(other.body.payToday.count).toBe(0);
+      await get('/finance/summary', tok.cashier).expect(403);
     });
   });
 });

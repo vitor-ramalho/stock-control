@@ -19,10 +19,13 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { UserRole } from '../users/entities/user.entity';
+import { FinanceReportsService } from './finance-reports.service';
 import { FinanceService } from './finance.service';
 import {
+  CashFlowQueryDto,
   CreateCategoryDto,
   CreateTitleDto,
+  DreQueryDto,
   ListCategoriesDto,
   ListTitlesDto,
   SettleDto,
@@ -39,7 +42,10 @@ interface AuthUserPayload {
 @RequiresModule(ModuleKey.FINANCEIRO)
 @Roles(UserRole.ADMIN, UserRole.MANAGER)
 export class FinanceController {
-  constructor(private readonly finance: FinanceService) {}
+  constructor(
+    private readonly finance: FinanceService,
+    private readonly reports: FinanceReportsService,
+  ) {}
 
   // ---------- categories ----------
 
@@ -143,5 +149,22 @@ export class FinanceController {
     @Param('paymentId', ParseUUIDPipe) paymentId: string,
   ) {
     return this.finance.reversePayment(tenantId, id, paymentId, user.userId);
+  }
+
+  // ---------- reports ----------
+
+  @Get('cash-flow')
+  cashFlow(@TenantId() tenantId: string, @Query() q: CashFlowQueryDto) {
+    return this.reports.cashFlow(tenantId, q.from, q.to, q.groupBy);
+  }
+
+  @Get('dre')
+  dre(@TenantId() tenantId: string, @Query() q: DreQueryDto) {
+    return this.reports.dre(tenantId, q.month);
+  }
+
+  @Get('summary')
+  summary(@TenantId() tenantId: string) {
+    return this.reports.summary(tenantId);
   }
 }
