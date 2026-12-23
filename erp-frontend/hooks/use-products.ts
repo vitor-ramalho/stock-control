@@ -40,7 +40,8 @@ export function useCreateProduct() {
       toast.success('Produto criado com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
+      const err = error as { response?: { status?: number; data?: { message?: string } } };
+      if (err.response?.status === 409) return; // duplicate PLU: shown inline on the field, no toast
       toast.error(err.response?.data?.message || 'Falha ao criar produto');
     },
   });
@@ -58,7 +59,8 @@ export function useUpdateProduct() {
       toast.success('Produto atualizado com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
+      const err = error as { response?: { status?: number; data?: { message?: string } } };
+      if (err.response?.status === 409) return; // duplicate PLU: shown inline on the field, no toast
       toast.error(err.response?.data?.message || 'Falha ao atualizar produto');
     },
   });

@@ -96,7 +96,7 @@ function ProductsPage() {
       }
       form.reset();
     } catch (error) {
-      // the hook already toasts; a duplicate PLU is also pinned to its field
+      // the hook already toasts (except 409): a duplicate PLU is shown only on its field
       const err = error as { response?: { status?: number; data?: { message?: string } } };
       if (err.response?.status === 409) {
         form.setError('scaleCode', { message: err.response.data?.message ?? 'Código de balança já usado' });
