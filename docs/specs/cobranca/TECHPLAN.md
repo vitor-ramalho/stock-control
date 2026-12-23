@@ -1,5 +1,5 @@
 # Tech plan: Cobrança (PIX BR Code, link público, lembretes, inadimplência)   (← PRD: ./PRD.md)
-Status: **draft for gate** · 2026-12-23 · builds on `../financeiro/PRD.md` "Contract for cobrança" (authoritative)
+Status: **approved** · 2026-12-23 · builds on `../financeiro/PRD.md` "Contract for cobrança" (authoritative)
 
 ## Approach
 - New NestJS module `erp-backend/src/modules/cobranca`, `@RequiresModule(ModuleKey.COBRANCA)` at controller level,

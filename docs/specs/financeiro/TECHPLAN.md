@@ -1,5 +1,5 @@
 # Tech plan: Financeiro (pagar/receber, baixa, fluxo de caixa, DRE)   (← PRD: ./PRD.md)
-Status: **draft** (awaiting Orchestrator approval) · 2026-12-23
+Status: **approved** · 2026-12-23
 
 ## Approach
 - New NestJS module `erp-backend/src/modules/finance` (controller prefix `finance`), guarded at controller level
