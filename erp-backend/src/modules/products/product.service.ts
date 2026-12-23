@@ -5,8 +5,10 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like, ILike } from 'typeorm';
+import { Repository, ILike, Not } from 'typeorm';
 import { Product } from './entities/product.entity';
+import { Tenant } from '../tenant/entities/tenant.entity';
+import { parseScaleLabel, resolveScaleLabel } from './scale-label';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { assertQuantity, ProductUnit } from '../../common/quantity';
@@ -16,6 +18,8 @@ export class ProductService {
   constructor(
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
+    @InjectRepository(Tenant)
+    private readonly tenantRepository: Repository<Tenant>,
   ) {}
 
   async create(
@@ -155,6 +159,35 @@ export class ProductService {
       where: { barcode, tenantId },
       relations: ['category'],
     });
+  }
+
+  /** GET /products/scale-label/:code. Parses the label and prices it against the current product. */
+  async scaleLabelLookup(code: string, tenantId: string) {
+    const tenant = await this.tenantRepository.findOne({
+      where: { id: tenantId },
+      select: { id: true, scaleLabelConfig: true },
+    });
+    const cfg = tenant?.scaleLabelConfig;
+    if (!cfg) {
+      throw new BadRequestException('Leitura de etiqueta de balança desativada');
+    }
+    const parsed = parseScaleLabel(code, cfg);
+    const product = await this.productRepository.findOne({
+      where: {
+        tenantId,
+        scaleCode: parsed.scaleCode,
+        isActive: true,
+        unit: Not(ProductUnit.UN),
+      },
+      relations: ['category'],
+    });
+    if (!product) {
+      throw new NotFoundException(
+        `Produto de balança ${String(parsed.scaleCode).padStart(cfg.codeLength, '0')} não encontrado`,
+      );
+    }
+    const { quantity, subtotal } = resolveScaleLabel(parsed, Number(product.price), cfg);
+    return { product, quantity, subtotal, valueType: cfg.valueType };
   }
 
   /** PLU rules: only KG/L/M, unique among the tenant's active products. */

@@ -8,6 +8,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ProductService } from './product.service';
 import { Product } from './entities/product.entity';
+import { Tenant } from '../tenant/entities/tenant.entity';
 
 describe('ProductService', () => {
   let service: ProductService;
@@ -26,6 +27,10 @@ describe('ProductService', () => {
             save: jest.fn(),
             remove: jest.fn(),
           },
+        },
+        {
+          provide: getRepositoryToken(Tenant),
+          useValue: { findOne: jest.fn() },
         },
       ],
     }).compile();

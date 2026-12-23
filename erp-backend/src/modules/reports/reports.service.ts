@@ -26,6 +26,7 @@ import {
 } from '../financial-entry/entities/financial-entry.entity';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 import { StockReportQueryDto } from './dto/stock-report-query.dto';
+import { itemCount, round3 } from '../../common/quantity';
 
 @Injectable()
 export class ReportsService {
@@ -75,9 +76,7 @@ export class ReportsService {
     const totalSales = sales.length;
     const totalRevenue = sales.reduce((sum, sale) => sum + Number(sale.total), 0);
     const totalItems = sales.reduce(
-      (sum, sale) =>
-        sum +
-        (sale.items || []).reduce((inner, item) => inner + item.quantity, 0),
+      (sum, sale) => sum + itemCount(sale.items || []),
       0,
     );
 
@@ -149,13 +148,17 @@ export class ReportsService {
       take: limit,
     });
 
-    const totalIn = movements
-      .filter((movement) => movement.type === MovementType.IN)
-      .reduce((sum, movement) => sum + movement.quantity, 0);
+    const totalIn = round3(
+      movements
+        .filter((movement) => movement.type === MovementType.IN)
+        .reduce((sum, movement) => sum + movement.quantity, 0),
+    );
 
-    const totalOut = movements
-      .filter((movement) => movement.type === MovementType.OUT)
-      .reduce((sum, movement) => sum + movement.quantity, 0);
+    const totalOut = round3(
+      movements
+        .filter((movement) => movement.type === MovementType.OUT)
+        .reduce((sum, movement) => sum + movement.quantity, 0),
+    );
 
     let currentProductQuantity: number | null = null;
 
@@ -176,7 +179,7 @@ export class ReportsService {
         totalMovements: movements.length,
         totalIn,
         totalOut,
-        netMovement: totalIn - totalOut,
+        netMovement: round3(totalIn - totalOut),
         currentProductQuantity,
       },
       data: movements,

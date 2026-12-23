@@ -29,6 +29,20 @@ import { CreateSaleDto } from './dto/create-sale.dto';
 import { AddSaleItemDto } from './dto/add-sale-item.dto';
 import { CloseSaleDto } from './dto/close-sale.dto';
 import { CheckoutDto } from './dto/checkout.dto';
+import { Tenant } from '../tenant/entities/tenant.entity';
+import { ScaleLabelConfigDto } from './dto/scale-label-config.dto';
+import {
+  parseScaleLabel,
+  resolveScaleLabel,
+  ScaleLabelConfig,
+} from '../products/scale-label';
+import {
+  assertQuantity,
+  formatQty,
+  itemCount,
+  lineSubtotal,
+  round2,
+} from '../../common/quantity';
 import { StockService } from '../stock/stock.service';
 import { FinancialEntryService } from '../financial-entry/financial-entry.service';
 import {
@@ -65,6 +79,8 @@ export class PosService {
     private cashRegisterRepository: Repository<CashRegister>,
     @InjectRepository(Establishment)
     private establishmentRepository: Repository<Establishment>,
+    @InjectRepository(Tenant)
+    private tenantRepository: Repository<Tenant>,
     private stockService: StockService,
     private financialEntryService: FinancialEntryService,
     private readonly fiscalDocumentsService: FiscalDocumentsService,
@@ -143,15 +159,16 @@ export class PosService {
     }
 
     // Validate sufficient stock
+    assertQuantity(product.unit, quantity);
     if (product.quantity < quantity) {
       throw new BadRequestException(
-        `Estoque insuficiente para "${product.name}". Disponível: ${product.quantity}, solicitado: ${quantity}`,
+        `Estoque insuficiente para "${product.name}". Disponível: ${formatQty(product.quantity, product.unit)}, solicitado: ${formatQty(quantity, product.unit)}`,
       );
     }
 
     // Calculate subtotal
     const unitPrice = Number(product.price);
-    const subtotal = unitPrice * quantity;
+    const subtotal = lineSubtotal(quantity, unitPrice);
 
     // Create sale item
     const saleItem = this.saleItemRepository.create({
@@ -159,6 +176,7 @@ export class PosService {
       saleId,
       productId,
       quantity,
+      unit: product.unit,
       unitPrice,
       subtotal,
     });
@@ -400,30 +418,55 @@ export class PosService {
           );
         }
 
+        let quantity = item.quantity;
+        let subtotal: number;
+        if (item.scaleLabel) {
+          const cfg = await this.requireScaleLabelConfig(tenantId);
+          const parsed = parseScaleLabel(item.scaleLabel, cfg);
+          if (parsed.scaleCode !== product.scaleCode) {
+            throw new BadRequestException(
+              'Etiqueta não corresponde ao produto',
+            );
+          }
+          const resolved = resolveScaleLabel(parsed, Number(product.price), cfg);
+          if (Math.abs(resolved.quantity - item.quantity) > 0.0005) {
+            throw new BadRequestException(
+              'Quantidade não confere com a etiqueta de balança',
+            );
+          }
+          quantity = resolved.quantity;
+          subtotal = resolved.subtotal;
+        } else {
+          subtotal = lineSubtotal(quantity, Number(product.price));
+        }
+        assertQuantity(product.unit, quantity);
+
+        // Exact numeric arithmetic in SQL with a bound parameter
         const updateResult = await manager
           .createQueryBuilder()
           .update(Product)
-          .set({ quantity: () => `quantity - ${item.quantity}` })
+          .set({ quantity: () => 'quantity - :qty' })
           .where('id = :id', { id: item.productId })
           .andWhere('"tenantId" = :tenantId', { tenantId })
-          .andWhere('quantity >= :qty', { qty: item.quantity })
+          .andWhere('quantity >= :qty')
+          .setParameter('qty', quantity)
           .execute();
 
         if (!updateResult.affected || updateResult.affected === 0) {
           throw new BadRequestException(
-            `Estoque insuficiente para "${product.name}". Disponível: ${product.quantity}, solicitado: ${item.quantity}`,
+            `Estoque insuficiente para "${product.name}". Disponível: ${formatQty(product.quantity, product.unit)}, solicitado: ${formatQty(quantity, product.unit)}`,
           );
         }
 
         const unitPrice = Number(product.price);
-        const subtotal = unitPrice * item.quantity;
-        runningSubtotal += subtotal;
+        runningSubtotal = round2(runningSubtotal + subtotal);
 
         const saleItem = manager.create(SaleItem, {
           tenantId,
           saleId: savedSale.id,
           productId: item.productId,
-          quantity: item.quantity,
+          quantity,
+          unit: product.unit,
           unitPrice,
           subtotal,
         });
@@ -433,7 +476,7 @@ export class PosService {
           tenantId,
           productId: item.productId,
           type: MovementType.OUT,
-          quantity: item.quantity,
+          quantity,
           origin: 'pos',
         });
         await manager.save(stockMovement);
@@ -445,7 +488,7 @@ export class PosService {
         );
       }
 
-      const calculatedTotal = runningSubtotal - discount + tax;
+      const calculatedTotal = round2(runningSubtotal - discount + tax);
 
       if (calculatedTotal < 0) {
         throw new BadRequestException('O total não pode ser negativo');
@@ -564,6 +607,34 @@ export class PosService {
     }
   }
 
+  async getScaleLabelConfig(tenantId: string): Promise<ScaleLabelConfig | null> {
+    const tenant = await this.tenantRepository.findOne({
+      where: { id: tenantId },
+      select: { id: true, scaleLabelConfig: true },
+    });
+    return tenant?.scaleLabelConfig ?? null;
+  }
+
+  async setScaleLabelConfig(
+    dto: ScaleLabelConfigDto,
+    tenantId: string,
+  ): Promise<ScaleLabelConfig | null> {
+    const config =
+      dto.disabled || !dto.codeLength || !dto.valueType
+        ? null
+        : { codeLength: dto.codeLength, valueType: dto.valueType };
+    await this.tenantRepository.update({ id: tenantId }, { scaleLabelConfig: config });
+    return config;
+  }
+
+  private async requireScaleLabelConfig(tenantId: string): Promise<ScaleLabelConfig> {
+    const cfg = await this.getScaleLabelConfig(tenantId);
+    if (!cfg) {
+      throw new BadRequestException('Leitura de etiqueta de balança desativada');
+    }
+    return cfg;
+  }
+
   /**
    * Get sales statistics
    */
@@ -592,12 +663,7 @@ export class PosService {
     const totalRevenue = sales.reduce((sum, s) => sum + Number(s.total), 0);
     const totalSales = sales.length;
     const averageTicket = totalSales > 0 ? totalRevenue / totalSales : 0;
-    const totalItems = sales.reduce((sum, s) => {
-      return (
-        sum +
-        (s.items?.reduce((itemSum, item) => itemSum + item.quantity, 0) || 0)
-      );
-    }, 0);
+    const totalItems = sales.reduce((sum, s) => sum + itemCount(s.items ?? []), 0);
 
     // Payment methods breakdown
     const paymentMethods: Record<string, number> = {

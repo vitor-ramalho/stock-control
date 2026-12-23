@@ -363,4 +363,268 @@ describe('Weighed products E2E', () => {
         .expect(400);
     });
   });
+
+  describe('scale labels and checkout (AC16-18, 20, 22-24, 28)', () => {
+    /** Valid EAN-13 from the first 12 digits. */
+    const label = (first12: string) => {
+      const sum = [...first12].reduce(
+        (t, c, i) => t + Number(c) * (i % 2 ? 3 : 1),
+        0,
+      );
+      return first12 + ((10 - (sum % 10)) % 10);
+    };
+    const priceLabel = '2001200013966'; // code 12, R$ 13,96
+    let queijo: string;
+    const cfg = (body: object, token = tok.admin) =>
+      http().put('/pos/scale-label-config').set(bearer(token)).send(body);
+    const lookup = (code: string, token = tok.cashier) =>
+      http().get(`/products/scale-label/${code}`).set(bearer(token));
+    const checkout = (items: object[], total: number) =>
+      http()
+        .post('/pos/checkout')
+        .set(bearer(tok.cashier))
+        .send({ items, paymentMethod: 'pix', total });
+    const saleRows = (saleId: string) =>
+      ds.query(
+        `SELECT quantity::text AS q, unit, subtotal::text AS s FROM sale_items WHERE "saleId"=$1`,
+        [saleId],
+      );
+
+    beforeAll(async () => {
+      queijo = (
+        await ds.query(
+          `SELECT id FROM products WHERE "tenantId"=$1 AND "scaleCode"=12`,
+          [ids.a],
+        )
+      )[0].id;
+      await http()
+        .post('/cash/open')
+        .set(bearer(tok.cashier))
+        .send({ initialBalance: 0 })
+        .expect(201);
+    });
+
+    it('config: cashier can read, only admin/manager can write', async () => {
+      expect(
+        (
+          await http()
+            .get('/pos/scale-label-config')
+            .set(bearer(tok.cashier))
+            .expect(200)
+        ).body,
+      ).toEqual({});
+      await cfg({ codeLength: 4, valueType: 'price' }, tok.cashier).expect(403);
+      await cfg({ codeLength: 7, valueType: 'price' }).expect(400);
+      const on = await cfg({ codeLength: 4, valueType: 'price' }).expect(200);
+      expect(on.body).toEqual({ codeLength: 4, valueType: 'price' });
+      const got = await http()
+        .get('/pos/scale-label-config')
+        .set(bearer(tok.cashier))
+        .expect(200);
+      expect(got.body).toEqual({ codeLength: 4, valueType: 'price' });
+    });
+
+    it('lookup (AC17, 19, 20, 24)', async () => {
+      const ok = await lookup(priceLabel).expect(200);
+      expect(ok.body).toMatchObject({
+        quantity: 0.35,
+        subtotal: 13.96,
+        valueType: 'price',
+      });
+      expect(ok.body.product.id).toBe(queijo);
+      expect((await lookup('2001200013967').expect(400)).body.message).toBe(
+        'Etiqueta inválida (dígito verificador)',
+      );
+      expect(
+        (await lookup(label('200130001396')).expect(404)).body.message,
+      ).toBe('Produto de balança 0013 não encontrado');
+      expect(
+        (await lookup(label('200120000000')).expect(400)).body.message,
+      ).toBe('Etiqueta com peso/valor zero');
+    });
+
+    it('AC16: manual KG line is priced half-up and stock decrements exactly', async () => {
+      const before = Number(await dbQty(queijo));
+      const r = await checkout(
+        [{ productId: queijo, quantity: 0.35, unitPrice: 39.9 }],
+        13.97,
+      ).expect(201);
+      const [row] = await saleRows(r.body.saleId ?? r.body.id);
+      expect(row).toEqual({ q: '0.350', unit: 'KG', s: '13.97' });
+      expect(Number(await dbQty(queijo))).toBeCloseTo(before - 0.35, 6);
+    });
+
+    it('AC17/23: price label charges the printed price', async () => {
+      const r = await checkout(
+        [
+          {
+            productId: queijo,
+            quantity: 0.35,
+            unitPrice: 39.9,
+            scaleLabel: priceLabel,
+          },
+        ],
+        13.96,
+      ).expect(201);
+      expect((await saleRows(r.body.saleId ?? r.body.id))[0]).toEqual({
+        q: '0.350',
+        unit: 'KG',
+        s: '13.96',
+      });
+    });
+
+    it('AC22: price label after a price change derives 0.310 kg at R$ 45', async () => {
+      await ds.query(`UPDATE products SET price=45 WHERE id=$1`, [queijo]);
+      const before = Number(await dbQty(queijo));
+      const r = await checkout(
+        [
+          {
+            productId: queijo,
+            quantity: 0.31,
+            unitPrice: 45,
+            scaleLabel: priceLabel,
+          },
+        ],
+        13.96,
+      ).expect(201);
+      expect((await saleRows(r.body.saleId ?? r.body.id))[0]).toEqual({
+        q: '0.310',
+        unit: 'KG',
+        s: '13.96',
+      });
+      expect(Number(await dbQty(queijo))).toBeCloseTo(before - 0.31, 6);
+      await ds.query(`UPDATE products SET price=39.9 WHERE id=$1`, [queijo]);
+    });
+
+    it('AC18: weight label uses the system price', async () => {
+      await cfg({ codeLength: 4, valueType: 'weight' }).expect(200);
+      const w = label('200120000350');
+      expect((await lookup(w).expect(200)).body).toMatchObject({
+        quantity: 0.35,
+        subtotal: 13.97,
+      });
+      const r = await checkout(
+        [{ productId: queijo, quantity: 0.35, unitPrice: 39.9, scaleLabel: w }],
+        13.97,
+      ).expect(201);
+      expect((await saleRows(r.body.saleId ?? r.body.id))[0].s).toBe('13.97');
+      await cfg({ codeLength: 4, valueType: 'price' }).expect(200);
+    });
+
+    it('AC23: tampered labels are 400 and change nothing', async () => {
+      const before = await dbQty(queijo);
+      const other = (
+        await mkProduct({
+          name: 'Linguica',
+          sku: `LG-${suffix}`,
+          price: 10,
+          unit: 'KG',
+          quantity: 5,
+          scaleCode: 13,
+        })
+      ).body.id;
+      // label for another product
+      await checkout(
+        [
+          {
+            productId: other,
+            quantity: 0.35,
+            unitPrice: 10,
+            scaleLabel: priceLabel,
+          },
+        ],
+        3.5,
+      ).expect(400);
+      // client quantity does not match the label
+      await checkout(
+        [
+          {
+            productId: queijo,
+            quantity: 1,
+            unitPrice: 39.9,
+            scaleLabel: priceLabel,
+          },
+        ],
+        13.96,
+      ).expect(400);
+      // bad check digit
+      await checkout(
+        [
+          {
+            productId: queijo,
+            quantity: 0.35,
+            unitPrice: 39.9,
+            scaleLabel: '2001200013967',
+          },
+        ],
+        13.96,
+      ).expect(400);
+      expect(await dbQty(queijo)).toBe(before);
+    });
+
+    it('label with the config disabled is 400 (AC21 server side)', async () => {
+      expect((await cfg({ disabled: true }).expect(200)).body).toEqual({});
+      expect((await lookup(priceLabel).expect(400)).body.message).toBe(
+        'Leitura de etiqueta de balança desativada',
+      );
+      await checkout(
+        [
+          {
+            productId: queijo,
+            quantity: 0.35,
+            unitPrice: 39.9,
+            scaleLabel: priceLabel,
+          },
+        ],
+        13.96,
+      ).expect(400);
+    });
+
+    it('checkout rejects fractional UN and over-stock KG', async () => {
+      const un = (
+        await mkProduct({
+          name: 'Agua',
+          sku: `AG-${suffix}`,
+          price: 2,
+          quantity: 10,
+        })
+      ).body.id;
+      await checkout(
+        [{ productId: un, quantity: 1.5, unitPrice: 2 }],
+        3,
+      ).expect(400);
+      const r = await checkout(
+        [{ productId: queijo, quantity: 999, unitPrice: 39.9 }],
+        39860.1,
+      ).expect(400);
+      expect(r.body.message).toMatch(
+        /Estoque insuficiente para "Queijo"\. Disponível: .* kg, solicitado: 999,000 kg/,
+      );
+    });
+
+    it('AC28: stats count UN quantity plus 1 per non-UN line', async () => {
+      const un = (
+        await ds.query(
+          `SELECT id FROM products WHERE "tenantId"=$1 AND sku=$2`,
+          [ids.a, `AG-${suffix}`],
+        )
+      )[0].id;
+      await checkout([{ productId: un, quantity: 2, unitPrice: 2 }], 4).expect(
+        201,
+      );
+      const kgLines = Number(
+        (
+          await ds.query(
+            `SELECT count(*)::int AS n FROM sale_items WHERE "tenantId"=$1 AND unit='KG'`,
+            [ids.a],
+          )
+        )[0].n,
+      );
+      const stats = await http()
+        .get('/pos/stats')
+        .set(bearer(tok.admin))
+        .expect(200);
+      expect(stats.body.totalItems).toBe(2 + kgLines);
+    });
+  });
 });
