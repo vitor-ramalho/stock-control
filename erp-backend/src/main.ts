@@ -1,10 +1,14 @@
 import './common/utc-timezone';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
+
+  // Behind the VPS reverse proxy: makes req.ip the client IP so per-IP limits work.
+  app.set('trust proxy', 1);
 
   // Enable CORS
   app.enableCors({

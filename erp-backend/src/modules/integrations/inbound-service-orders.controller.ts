@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
+import { createRateLimiter } from '../../common/rate-limit';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { ModuleKey } from '../entitlements/module-keys';
 import {
@@ -22,22 +23,8 @@ import { InboundOrderDto } from './dto/inbound-order.dto';
 import { IntegrationKeysService } from './integration-keys.service';
 import { verifySignature } from './signature';
 
-const LIMIT_PER_MIN = 60;
-const IP_LIMIT_PER_MIN = 120;
-// shortcut: per-process in-memory counter (no throttler in app); use a shared store if the API is scaled out.
-const hits = new Map<string, { windowStart: number; count: number }>();
-function rateLimited(
-  keyId: string,
-  limit = LIMIT_PER_MIN,
-  now = Date.now(),
-): boolean {
-  const h = hits.get(keyId);
-  if (!h || now - h.windowStart >= 60_000) {
-    hits.set(keyId, { windowStart: now, count: 1 });
-    return false;
-  }
-  return ++h.count > limit;
-}
+const keyLimited = createRateLimiter(60);
+const ipLimited = createRateLimiter(120);
 
 @Controller('integrations/inbound')
 @Public()
@@ -59,7 +46,7 @@ export class InboundServiceOrdersController {
     @Body() dto: InboundOrderDto,
   ) {
     // shortcut: coarse per-IP cap before key lookup (req.ip is the proxy behind one); same in-memory limits as above.
-    if (rateLimited(`ip:${req.ip}`, IP_LIMIT_PER_MIN))
+    if (ipLimited(`ip:${req.ip}`))
       throw new HttpException('Too many requests', 429);
     const presented = /^Bearer (\S+)$/.exec(auth ?? '')?.[1];
     const found = presented ? await this.keys.resolve(presented) : null;
@@ -70,7 +57,7 @@ export class InboundServiceOrdersController {
     ) {
       throw new UnauthorizedException('Credenciais inválidas');
     }
-    if (rateLimited(found.id))
+    if (keyLimited(found.id))
       throw new HttpException('Too many requests', 429);
     const { tenantId } = found;
     if (!(await this.keys.isTenantActive(tenantId))) {
