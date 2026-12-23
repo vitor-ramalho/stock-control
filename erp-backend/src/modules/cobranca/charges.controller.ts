@@ -28,6 +28,7 @@ import {
   ReminderDto,
   UpsertChargeSettingsDto,
 } from './dto/cobranca.dto';
+import { AllowWhenRestricted } from '../entitlements/allow-when-restricted.decorator';
 
 interface AuthUserPayload {
   userId: string;
@@ -107,6 +108,7 @@ export class ChargesController {
     return this.charges.byTitle(tenantId, titleId);
   }
 
+  @AllowWhenRestricted()
   @Post(':id/payments')
   pay(
     @TenantId() tenantId: string,

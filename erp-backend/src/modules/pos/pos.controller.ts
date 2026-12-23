@@ -21,6 +21,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { UserRole } from '../users/entities/user.entity';
+import { AllowWhenRestricted } from '../entitlements/allow-when-restricted.decorator';
 
 interface AuthUserPayload {
   userId: string;
@@ -28,6 +29,7 @@ interface AuthUserPayload {
   tenantId: string;
 }
 
+@AllowWhenRestricted()
 @Controller('pos')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
 @RequiresModule(ModuleKey.PDV)

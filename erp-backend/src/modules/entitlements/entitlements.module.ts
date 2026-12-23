@@ -1,7 +1,9 @@
 import { Global, Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BackofficeAuditService } from './backoffice-audit.service';
 import { EntitlementsController } from './entitlements.controller';
+import { SubscriptionAccessInterceptor } from './subscription-access.interceptor';
 import { PlansController } from './plans.controller';
 import { SubscriptionService } from './subscription.service';
 import { PlansService } from './plans.service';
@@ -19,7 +21,14 @@ import { ModuleGuard } from './module.guard';
     TypeOrmModule.forFeature([TenantModuleEntitlement, BackofficeAuditLog, Plan, TenantSubscription]),
   ],
   controllers: [EntitlementsController, PlansController],
-  providers: [EntitlementsService, PlansService, SubscriptionService, BackofficeAuditService, ModuleGuard],
+  providers: [
+    EntitlementsService,
+    PlansService,
+    SubscriptionService,
+    BackofficeAuditService,
+    ModuleGuard,
+    { provide: APP_INTERCEPTOR, useClass: SubscriptionAccessInterceptor },
+  ],
   exports: [EntitlementsService, SubscriptionService, BackofficeAuditService, ModuleGuard],
 })
 export class EntitlementsModule {}

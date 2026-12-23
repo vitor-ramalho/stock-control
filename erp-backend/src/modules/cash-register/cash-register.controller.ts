@@ -11,6 +11,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { UserRole } from '../users/entities/user.entity';
+import { AllowWhenRestricted } from '../entitlements/allow-when-restricted.decorator';
 
 interface AuthUserPayload {
   userId: string;
@@ -48,6 +49,7 @@ export class CashRegisterController {
    * Close the current open cash register
    * Only ADMIN, MANAGER, and CASHIER can close registers
    */
+  @AllowWhenRestricted()
   @Post('close')
   @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.CASHIER)
   closeRegister(

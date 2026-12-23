@@ -27,6 +27,7 @@ import {
   UpsertNfseConfigDto,
 } from './dto/nfse.dto';
 import { NfseService } from './nfse.service';
+import { AllowWhenRestricted } from '../entitlements/allow-when-restricted.decorator';
 
 interface AuthUserPayload {
   userId: string;
@@ -60,6 +61,7 @@ export class NfseController {
     return this.service.getConfig(tenantId, dto.establishmentId);
   }
 
+  @AllowWhenRestricted()
   @Post('service-orders/:id/nfse')
   async emit(
     @TenantId() tenantId: string,
@@ -84,6 +86,7 @@ export class NfseController {
     return this.service.toView(await this.service.getForOrder(tenantId, id));
   }
 
+  @AllowWhenRestricted()
   @Post('nfse/:id/cancel')
   async cancel(
     @TenantId() tenantId: string,

@@ -32,6 +32,7 @@ import {
   UpdateCategoryDto,
   UpdateTitleDto,
 } from './dto/finance.dto';
+import { AllowWhenRestricted } from '../entitlements/allow-when-restricted.decorator';
 
 interface AuthUserPayload {
   userId: string;
@@ -126,6 +127,7 @@ export class FinanceController {
   // ---------- payments ----------
 
   /** HTTP mirror of settle(): source is forced to manual, no externalRef. */
+  @AllowWhenRestricted('receivable-title')
   @Post('titles/:id/payments')
   settle(
     @TenantId() tenantId: string,

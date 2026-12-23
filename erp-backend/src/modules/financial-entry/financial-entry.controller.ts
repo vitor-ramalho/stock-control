@@ -16,6 +16,7 @@ import { TenantId } from '../../common/decorators/tenant-id.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { UserRole } from '../users/entities/user.entity';
 import { EntryType } from './entities/financial-entry.entity';
+import { AllowWhenRestricted } from '../entitlements/allow-when-restricted.decorator';
 
 interface AuthUserPayload {
   userId: string;
@@ -33,6 +34,7 @@ export class FinancialEntryController {
    * Create a manual financial entry
    * Only ADMIN, MANAGER, and CASHIER can create entries
    */
+  @AllowWhenRestricted()
   @Post('entry')
   @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.CASHIER)
   create(

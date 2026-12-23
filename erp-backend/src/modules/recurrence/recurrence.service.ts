@@ -192,14 +192,22 @@ export class RecurrenceService {
     return done;
   }
 
+  /** Active tenants with active contracts, whose effective modules include recorrencia and whose access is full. */
   async runDueForEnabledTenants(now = new Date()) {
     const rows: { tenantId: string }[] = await this.dataSource.query(
-      `SELECT tm."tenantId" FROM tenant_modules tm JOIN tenants t ON t.id = tm."tenantId"
-       WHERE tm.module = $1 AND tm.enabled = true AND t."isActive" = true`,
-      [ModuleKey.RECORRENCIA],
+      `SELECT DISTINCT c."tenantId" FROM recurring_contracts c JOIN tenants t ON t.id = c."tenantId"
+       WHERE c.status = $1 AND t."isActive" = true`,
+      [ContractStatus.ATIVO],
     );
     let total = 0;
     for (const { tenantId } of rows) {
+      const { access } = await this.entitlements.access(tenantId);
+      if (
+        access !== 'full' ||
+        !(await this.entitlements.isEnabled(tenantId, ModuleKey.RECORRENCIA))
+      ) {
+        continue;
+      }
       total += (await this.runDue(now, tenantId)).length;
     }
     return total;

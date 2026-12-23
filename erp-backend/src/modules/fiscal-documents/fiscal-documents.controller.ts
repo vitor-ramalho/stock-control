@@ -26,6 +26,7 @@ import { RequestFiscalCancelDto } from './dto/request-fiscal-cancel.dto';
 import { RequestFiscalVoidDto } from './dto/request-fiscal-void.dto';
 import { SetFiscalTransmissionModeDto } from './dto/set-fiscal-transmission-mode.dto';
 import { RecoverStuckEmissionsDto } from './dto/recover-stuck-emissions.dto';
+import { AllowWhenRestricted } from '../entitlements/allow-when-restricted.decorator';
 
 @Controller('fiscal/documents')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
@@ -34,6 +35,7 @@ import { RecoverStuckEmissionsDto } from './dto/recover-stuck-emissions.dto';
 export class FiscalDocumentsController {
   constructor(private readonly fiscalDocumentsService: FiscalDocumentsService) {}
 
+  @AllowWhenRestricted()
   @Post('emissions')
   requestEmission(
     @Body() dto: RequestFiscalEmissionDto,
@@ -65,6 +67,7 @@ export class FiscalDocumentsController {
     return this.fiscalDocumentsService.setTransmissionMode(dto.mode);
   }
 
+  @AllowWhenRestricted()
   @Post('recovery/stuck-emissions')
   recoverStuckEmissions(
     @Body() dto: RecoverStuckEmissionsDto,
@@ -156,6 +159,7 @@ export class FiscalDocumentsController {
     response.send(payload.html);
   }
 
+  @AllowWhenRestricted()
   @Post(':documentId/cancel')
   requestCancel(
     @Param('documentId') documentId: string,
@@ -176,6 +180,7 @@ export class FiscalDocumentsController {
     );
   }
 
+  @AllowWhenRestricted()
   @Post(':documentId/void-number')
   requestVoidNumber(
     @Param('documentId') documentId: string,
@@ -196,6 +201,7 @@ export class FiscalDocumentsController {
     );
   }
 
+  @AllowWhenRestricted()
   @Post(':documentId/reconcile-status')
   requestStatusReconciliation(
     @Param('documentId') documentId: string,

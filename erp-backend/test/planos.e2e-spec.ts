@@ -7,6 +7,10 @@ import { AppModule } from '../src/app.module';
 import { CreatePlansAndSubscriptions1768900000000 } from '../src/migrations/1768900000000-CreatePlansAndSubscriptions';
 import { addDays } from '../src/modules/finance/finance-schedule';
 import { localDay } from '../src/modules/recurrence/recurrence-schedule';
+import { ModulesContainer } from '@nestjs/core';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { ALLOW_WHEN_RESTRICTED_KEY } from '../src/modules/entitlements/allow-when-restricted.decorator';
+import { RecurrenceService } from '../src/modules/recurrence/recurrence.service';
 import { EntitlementsService } from '../src/modules/entitlements/entitlements.service';
 
 // Needs a migrated Postgres (see .env). Migration tests run inside a rolled-back transaction.
@@ -75,12 +79,27 @@ describe('Planos E2E', () => {
   });
 
   afterAll(async () => {
-    await ds.query(`DELETE FROM backoffice_audit_log WHERE "actorUserId" = $1`, [rootId]);
-    await ds.query(`DELETE FROM cash_registers WHERE "tenantId" = ANY($1)`, [created.tenants]);
-    await ds.query(`DELETE FROM financial_categories WHERE "tenantId" = ANY($1)`, [created.tenants]);
-    await ds.query(`DELETE FROM tenant_subscriptions WHERE "tenantId" = ANY($1)`, [created.tenants]);
-    await ds.query(`DELETE FROM users WHERE "tenantId" = ANY($1)`, [created.tenants]);
-    await ds.query(`DELETE FROM tenants WHERE id = ANY($1)`, [created.tenants]);
+    // Every pl-* tenant belongs to this suite (also leftovers of an aborted run).
+    const ids: string[] = (await ds.query(`SELECT id FROM tenants WHERE slug LIKE 'pl-%'`)).map(
+      (r: { id: string }) => r.id,
+    );
+    const tables: { table_name: string }[] = await ds.query(
+      `SELECT DISTINCT table_name FROM information_schema.columns
+       WHERE column_name = 'tenantId' AND table_schema = 'public' AND table_name NOT IN ('tenants')`,
+    );
+    let pending = tables.map((t) => t.table_name);
+    for (let pass = 0; pass < 8 && pending.length; pass++) {
+      const next: string[] = [];
+      for (const table of pending) {
+        try {
+          await ds.query(`DELETE FROM "${table}" WHERE "tenantId" = ANY($1)`, [ids]);
+        } catch {
+          next.push(table); // FK from another table: retry on the next pass
+        }
+      }
+      pending = next;
+    }
+    await ds.query(`DELETE FROM tenants WHERE id = ANY($1)`, [ids]);
     await ds.query(`DELETE FROM plans WHERE id = ANY($1)`, [created.plans]);
     await app.close();
   });
@@ -562,6 +581,196 @@ describe('Planos E2E', () => {
       const b = await login(`b-unl-${suffix}@pl.test`, t.slug);
       await Promise.all([a, b].map((tok) => http().post('/cash/open').set(bearer(tok)).send({ initialBalance: 0 }).expect(201)));
       await ds.query(`DELETE FROM cash_registers WHERE "tenantId" = $1`, [t.id]);
+    });
+  });
+
+  describe('restricted mode (B5)', () => {
+    let planIds: Record<string, string>;
+    const today = () => localDay(new Date()).date;
+    beforeAll(async () => {
+      const rows = await ds.query(`SELECT id, slug FROM plans`);
+      planIds = Object.fromEntries(rows.map((r: { id: string; slug: string }) => [r.slug, r.id]));
+    });
+    const setSub = async (tenantId: string, status: string, trialEndsAt: string | null = null) => {
+      await ds.query(
+        `UPDATE tenant_subscriptions SET status = $2, "trialEndsAt" = $3 WHERE "tenantId" = $1`,
+        [tenantId, status, trialEndsAt],
+      );
+      ent.invalidate(tenantId);
+    };
+    const productBody = (n: string) => ({ name: `P ${n}`, sku: `S-${n}-${suffix}`, price: 10, cost: 5 });
+
+    it('the restricted-mode allowlist is exactly the approved list (pinned)', () => {
+      const methods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'ALL'];
+      const found: string[] = [];
+      for (const mod of app.get(ModulesContainer).values()) {
+        for (const w of mod.controllers.values()) {
+          const cls = w.metatype as (new () => object) | null;
+          if (!cls) continue;
+          const base = String(Reflect.getMetadata(PATH_METADATA, cls) ?? '');
+          for (const name of Object.getOwnPropertyNames(cls.prototype)) {
+            const handler = (cls.prototype as Record<string, unknown>)[name];
+            if (typeof handler !== 'function' || Reflect.getMetadata(METHOD_METADATA, handler) === undefined) continue;
+            const allowance =
+              Reflect.getMetadata(ALLOW_WHEN_RESTRICTED_KEY, handler) ??
+              Reflect.getMetadata(ALLOW_WHEN_RESTRICTED_KEY, cls);
+            if (!allowance) continue;
+            const path = String(Reflect.getMetadata(PATH_METADATA, handler) ?? '');
+            const verb = methods[Reflect.getMetadata(METHOD_METADATA, handler) as number];
+            found.push(`${verb} /${[base, path].join('/')} [${allowance}]`.replace(/\/+/g, '/'));
+          }
+        }
+      }
+      expect(found.sort()).toEqual(
+        [
+          'GET /pos/sale/:id [always]', // PosController is allowlisted as a class; GETs are never blocked anyway
+          'GET /pos/sales [always]',
+          'GET /pos/stats [always]',
+          'POST /pos/sale [always]',
+          'POST /pos/sale/:id/items [always]',
+          'POST /pos/sale/:id/close [always]',
+          'POST /pos/checkout [always]',
+          'POST /cash/close [always]',
+          'POST /finance/entry [always]',
+          'POST /fiscal/documents/emissions [always]',
+          'POST /fiscal/documents/recovery/stuck-emissions [always]',
+          'POST /fiscal/documents/:documentId/cancel [always]',
+          'POST /fiscal/documents/:documentId/void-number [always]',
+          'POST /fiscal/documents/:documentId/reconcile-status [always]',
+          'POST /service-orders/:id/nfse [always]',
+          'POST /nfse/:id/cancel [always]',
+          'POST /finance/titles/:id/payments [receivable-title]',
+          'POST /charges/:id/payments [always]',
+        ].sort(),
+      );
+    });
+
+    it('AC19/20/21/23: trial past grace blocks new writes but never cuts the open shift', async () => {
+      const t = await mkTenant('rst');
+      await subscribe(t.id, planIds['essencial'], 'ativo');
+      await mkUser(t.id, `adm-rst-${suffix}@pl.test`, 'admin');
+      await mkUser(t.id, `cx-rst-${suffix}@pl.test`, 'cashier');
+      await mkUser(t.id, `cx2-rst-${suffix}@pl.test`, 'cashier');
+      const admin = await login(`adm-rst-${suffix}@pl.test`, t.slug);
+      const cashier = await login(`cx-rst-${suffix}@pl.test`, t.slug);
+      const cashier2 = await login(`cx2-rst-${suffix}@pl.test`, t.slug);
+      // shift opened BEFORE restriction, with a product and stock
+      await http().post('/cash/open').set(bearer(cashier)).send({ initialBalance: 50 }).expect(201);
+      const product = (await http().post('/products').set(bearer(admin)).send(productBody('rst')).expect(201)).body;
+      await http().post('/stock/in').set(bearer(admin)).send({ productId: product.id, quantity: 20, origin: 'F', reason: 'NF' }).expect(201);
+
+      // grace (expired 2 days ago): everything still works
+      await setSub(t.id, 'trial', addDays(today(), -2));
+      await http().post('/products').set(bearer(admin)).send(productBody('grace')).expect(201);
+
+      // restrito (expired 10 days ago)
+      await setSub(t.id, 'trial', addDays(today(), -10));
+      const blocked = await http().post('/products').set(bearer(admin)).send(productBody('blocked')).expect(403);
+      expect(blocked.body).toMatchObject({ code: 'SUBSCRIPTION_RESTRICTED', reason: 'trial_expired' });
+      await http().patch(`/products/${product.id}`).set(bearer(admin)).send({ price: 11 }).expect(403);
+      const noOpen = await http().post('/cash/open').set(bearer(cashier2)).send({ initialBalance: 0 }).expect(403);
+      expect(noOpen.body.code).toBe('SUBSCRIPTION_RESTRICTED');
+      await http().post('/users').set(bearer(admin)).send({ email: `x-${suffix}@rst.test`, password: 'Passw0rd!', name: 'X', role: 'cashier' }).expect(403);
+      // reads, exports and login keep working
+      await http().get('/products').set(bearer(admin)).expect(200);
+      await http().get('/me/modules').set(bearer(admin)).expect(200);
+      await login(`adm-rst-${suffix}@pl.test`, t.slug);
+
+      // AC20: sales on the register opened before restriction, then closing it
+      for (const n of [1, 2]) {
+        await http()
+          .post('/pos/checkout')
+          .set(bearer(cashier))
+          .send({ items: [{ productId: product.id, quantity: n, unitPrice: 10 }], paymentMethod: 'cash', total: 10 * n, amountReceived: 10 * n })
+          .expect(201);
+      }
+      await http().post('/cash/close').set(bearer(cashier)).send({ finalBalance: 80 }).expect(201);
+      await http().post('/cash/open').set(bearer(cashier)).send({ initialBalance: 0 }).expect(403);
+
+      // AC21: fiscal document actions are never blocked by the subscription
+      const doc = await http().post('/fiscal/documents/00000000-0000-4000-8000-000000000000/cancel').set(bearer(admin)).send({});
+      expect(doc.body.code).not.toBe('SUBSCRIPTION_RESTRICTED');
+
+      // AC23: cancelado is restrito too; ativo restores everything at once (AC22)
+      await setSub(t.id, 'cancelado');
+      const canc = await http().post('/products').set(bearer(admin)).send(productBody('canc')).expect(403);
+      expect(canc.body).toMatchObject({ code: 'SUBSCRIPTION_RESTRICTED', reason: 'cancelado' });
+      await setSub(t.id, 'ativo');
+      await http().post('/products').set(bearer(admin)).send(productBody('back')).expect(201);
+      await setSub(t.id, 'inadimplente');
+      await http().post('/products').set(bearer(admin)).send(productBody('late')).expect(201);
+    });
+
+    it('money RECEIVED can still be recorded while restrito (receber titles, charges); pagar and new titles cannot', async () => {
+      const t = await mkTenant('rcv');
+      await subscribe(t.id, planIds['essencial'], 'ativo');
+      await mkUser(t.id, `adm-rcv-${suffix}@pl.test`, 'admin');
+      const admin = await login(`adm-rcv-${suffix}@pl.test`, t.slug);
+      // moving to a plan with financeiro seeds the categories (D10)
+      await http().put(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).send({ planId: planIds['comercio-plus'], status: 'ativo' }).expect(200);
+      const [{ id: customerId }] = await ds.query(
+        `INSERT INTO customers ("tenantId", name, "isActive") VALUES ($1,'Cliente',true) RETURNING id`,
+        [t.id],
+      );
+      const cat = async (name: string) =>
+        (await ds.query(`SELECT id FROM financial_categories WHERE "tenantId" = $1 AND name = $2`, [t.id, name]))[0].id;
+      const mkTitle = async (body: object) =>
+        (await http().post('/finance/titles').set(bearer(admin)).send({ dueDate: '2099-01-10', amount: 100, ...body }).expect(201)).body[0].id as string;
+      const receber = await mkTitle({ type: 'receber', description: 'R', categoryId: await cat('Serviços'), customerId });
+      const pagar = await mkTitle({ type: 'pagar', description: 'P', categoryId: await cat('Aluguel'), counterpartyName: 'X' });
+
+      await setSub(t.id, 'cancelado');
+      await http().post(`/finance/titles/${receber}/payments`).set(bearer(admin)).send({ paymentMethod: 'pix', amount: 40 }).expect(201);
+      const blockedPay = await http().post(`/finance/titles/${pagar}/payments`).set(bearer(admin)).send({ paymentMethod: 'pix', amount: 40 }).expect(403);
+      expect(blockedPay.body.code).toBe('SUBSCRIPTION_RESTRICTED');
+      await http().post('/finance/titles').set(bearer(admin)).send({ type: 'pagar', description: 'N', categoryId: await cat('Aluguel'), counterpartyName: 'X', dueDate: '2099-01-10', amount: 1 }).expect(403);
+      const charge = await http().post('/charges/00000000-0000-4000-8000-000000000000/payments').set(bearer(admin)).send({});
+      expect(charge.body.code).not.toBe('SUBSCRIPTION_RESTRICTED');
+    });
+
+    it('AC12: downgrade keeps the data, the APIs answer 403, the job skips the tenant; back to Completo restores', async () => {
+      const t = await mkTenant('dwn');
+      await subscribe(t.id, planIds['completo'], 'ativo');
+      await mkUser(t.id, `adm-dwn-${suffix}@pl.test`, 'admin');
+      const admin = await login(`adm-dwn-${suffix}@pl.test`, t.slug);
+      const [{ id: customerId }] = await ds.query(
+        `INSERT INTO customers ("tenantId", name, "isActive") VALUES ($1,'Cliente',true) RETURNING id`,
+        [t.id],
+      );
+      await http().post('/service-orders').set(bearer(admin)).send({ customerId, items: [{ type: 'service', description: 'MO', quantity: 1, unitPrice: 100 }] }).expect(201);
+      await http().post('/recurring-contracts').set(bearer(admin)).send({ customerId, description: 'Mensal', items: [{ description: 'M', quantity: 1, unitPrice: 50 }], billingDay: 1, startDate: '2026-01-01', autoBill: false }).expect(201);
+
+      const recurrence = app.get(RecurrenceService);
+      const runDue = jest.spyOn(recurrence, 'runDue').mockResolvedValue([]); // never touch other tenants' data
+      const ranFor = async () => {
+        runDue.mockClear();
+        await recurrence.runDueForEnabledTenants();
+        return runDue.mock.calls.map((c) => c[1]);
+      };
+      try {
+        expect(await ranFor()).toContain(t.id);
+
+        await subscribe(t.id, planIds['essencial'], 'ativo');
+        ent.invalidateAll();
+        const so = await http().get('/service-orders').set(bearer(admin)).expect(403);
+        expect(so.body.code).toBe('MODULE_DISABLED');
+        expect(await ranFor()).not.toContain(t.id);
+
+        await subscribe(t.id, planIds['completo'], 'ativo');
+        ent.invalidateAll();
+        expect((await http().get('/service-orders').set(bearer(admin)).expect(200)).body.total).toBe(1);
+        expect(await ranFor()).toContain(t.id);
+
+        // restrito tenants generate nothing either
+        await setSub(t.id, 'cancelado');
+        expect(await ranFor()).not.toContain(t.id);
+      } finally {
+        runDue.mockRestore();
+      }
+      await ds.query(`DELETE FROM recurring_contracts WHERE "tenantId" = $1`, [t.id]);
+      await ds.query(`DELETE FROM service_orders WHERE "tenantId" = $1`, [t.id]);
+      await ds.query(`DELETE FROM tenant_sequences WHERE "tenantId" = $1`, [t.id]);
+      await ds.query(`DELETE FROM customers WHERE "tenantId" = $1`, [t.id]);
     });
   });
 });
