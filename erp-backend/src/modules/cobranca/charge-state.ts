@@ -1,7 +1,10 @@
 export type ChargeState = 'ativa' | 'paga' | 'cancelada' | 'expirada';
 
 export function resolveChargeState(
-  charge: { status: 'ativa' | 'paga' | 'cancelada'; expiresAt: Date },
+  charge: {
+    status: 'ativa' | 'paga' | 'cancelada' | 'expirada';
+    expiresAt: Date;
+  },
   title: { status: string },
   now: Date,
 ): ChargeState {

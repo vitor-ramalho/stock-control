@@ -717,6 +717,152 @@ describe('Cobranca E2E', () => {
     });
   });
 
+  describe('correction pass', () => {
+    const putSettings = (over: object) =>
+      http()
+        .put('/charges/settings')
+        .set(bearer(tok.admin))
+        .send(settingsBody(over))
+        .expect(200);
+    const pay = (id: string, amount: number, over: object = {}) =>
+      post(`/charges/${id}/payments`, tok.admin, {
+        amount,
+        paymentMethod: 'pix',
+        idempotencyKey: randomUUID(),
+        ...over,
+      });
+
+    it('expired charge is persisted as expirada and replaced at D+45 (reminders and overdue keep working)', async () => {
+      await putSettings({ reminderOffsets: [45] });
+      const cust = await mkCustomer(ids.a, 'Fabio Antigo', '31 97777-1111');
+      const t = await mkTitle(ids.a, -45, 80, cust, 'Fila D45');
+      const old = (await post('/charges', tok.admin, { titleId: t.id })).body;
+      await ds.query(
+        `UPDATE charges SET "expiresAt" = now() - interval '1 day' WHERE id = $1`,
+        [old.id],
+      );
+      const q = (await get('/charges/reminders/today', tok.cashier).expect(200))
+        .body as {
+        groups: { items: { titleId: string; chargeId: string }[] }[];
+      };
+      const item = q.groups
+        .flatMap((g) => g.items)
+        .find((i) => i.titleId === t.id);
+      expect(item).toBeDefined();
+      expect(item!.chargeId).not.toBe(old.id);
+      const [o] = await ds.query(`SELECT status FROM charges WHERE id = $1`, [
+        old.id,
+      ]);
+      expect(o.status).toBe('expirada');
+      await http()
+        .get(`/public/charges/${tokenOf(old.link)}`)
+        .expect(410);
+      const fresh = (await get(`/charges/by-title/${t.id}`, tok.admin)).body;
+      expect(fresh.id).toBe(item!.chargeId);
+      expect(fresh.state).toBe('ativa');
+      await http()
+        .get(`/public/charges/${tokenOf(fresh.link)}`)
+        .expect(200);
+
+      // overdue: expire again, the listed chargeId is a fresh working one
+      await ds.query(
+        `UPDATE charges SET "expiresAt" = now() - interval '1 day' WHERE id = $1`,
+        [fresh.id],
+      );
+      const od = (await get('/charges/overdue', tok.admin).expect(200)).body;
+      const row = od.customers
+        .flatMap(
+          (g: { rows: { titleId: string; chargeId: string }[] }) => g.rows,
+        )
+        .find((r: { titleId: string }) => r.titleId === t.id);
+      expect(row.chargeId).not.toBe(fresh.id);
+      expect(
+        (await get(`/charges/by-title/${t.id}`, tok.admin)).body.state,
+      ).toBe('ativa');
+      await putSettings({});
+    });
+
+    it('fees are computed as of paidAt, not now', async () => {
+      await putSettings({ feesEnabled: true });
+      const t = await mkTitle(ids.a, -10, 100, null, 'Pago antes');
+      const c = (await post('/charges', tok.admin, { titleId: t.id })).body;
+      const paidAt = addDays(today, -5); // 5 days late: fine 2.00 + interest 0.17
+      await pay(c.id, 102.33, { paidAt }).expect(422);
+      const ok = await pay(c.id, 102.17, { paidAt }).expect(201);
+      expect(ok.body).toMatchObject({ principalPaid: 100, feesPaid: 2.17 });
+      await putSettings({});
+    });
+
+    it('cobranca payments never write a cash entry, even in cash with an open register', async () => {
+      await setModule(ids.a, 'caixa', true).expect(200);
+      await post('/cash/open', tok.admin, { initialBalance: 0 }).expect(201);
+      const t = await mkTitle(ids.a, 2, 55, null, 'Sem caixa');
+      const c = (await post('/charges', tok.admin, { titleId: t.id })).body;
+      await pay(c.id, 55, { paymentMethod: 'cash' }).expect(201);
+      const [n] = await ds.query(
+        `SELECT count(*)::int AS n FROM financial_entries WHERE "titleId" = $1`,
+        [t.id],
+      );
+      expect(n.n).toBe(0);
+      await post('/cash/close', tok.admin, { finalBalance: 0 }).expect(201);
+    });
+
+    it('concurrent same-key payments: all 201, exactly one applies (with fees too)', async () => {
+      await putSettings({ feesEnabled: true });
+      const t = await mkTitle(ids.a, -10, 100, null, 'Paralelo');
+      const c = (await post('/charges', tok.admin, { titleId: t.id })).body;
+      const key = randomUUID();
+      const rs = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          pay(c.id, 102.33, { idempotencyKey: key }),
+        ),
+      );
+      expect(rs.map((r) => r.status)).toEqual([201, 201, 201, 201, 201]);
+      expect(rs.filter((r) => !r.body.alreadyApplied)).toHaveLength(1);
+      const [n] = await ds.query(
+        `SELECT count(*)::int AS n FROM financial_titles WHERE "tenantId" = $1 AND description LIKE 'Multa e juros%Paralelo'`,
+        [ids.a],
+      );
+      expect(n.n).toBe(1);
+      await putSettings({});
+    });
+
+    it('"Juros e multas recebidos" is a seeded system category; interestPctMonth caps at 1', async () => {
+      const [cat] = await ds.query(
+        `SELECT "isSystem" FROM financial_categories WHERE "tenantId" = $1 AND name = 'Juros e multas recebidos'`,
+        [ids.a],
+      );
+      expect(cat.isSystem).toBe(true);
+      await http()
+        .put('/charges/settings')
+        .set(bearer(tok.admin))
+        .send(settingsBody({ interestPctMonth: 1.01 }))
+        .expect(400);
+    });
+
+    it('overdue KPIs come from SQL over all titles and match the per-title list', async () => {
+      await putSettings({
+        feesEnabled: true,
+        finePct: 1.5,
+        interestPctMonth: 0.75,
+      });
+      for (const [d, a] of [
+        [-7, 33.33],
+        [-19, 1234.56],
+        [-2, 0.99],
+      ] as const)
+        await mkTitle(ids.a, d, a, null, `Odd ${d}`);
+      const res = (await get('/charges/overdue', tok.admin).expect(200)).body;
+      const sum = res.customers.reduce(
+        (s: number, g: { total: number }) => s + Math.round(g.total * 100),
+        0,
+      );
+      expect(res.truncated).toBe(false);
+      expect(Math.round(res.kpis.totalOverdue * 100)).toBe(sum);
+      await putSettings({});
+    });
+  });
+
   describe('public rate limit', () => {
     it('AC14: public endpoint answers 429 once the per-IP window is exhausted', async () => {
       const statuses: number[] = [];

@@ -52,7 +52,7 @@ export class UpsertChargeSettingsDto {
   @IsBoolean() feesEnabled: boolean;
 
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(2) finePct: number;
-  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10) interestPctMonth: number;
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1) interestPctMonth: number;
 }
 
 export class CreateChargeDto {

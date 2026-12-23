@@ -231,6 +231,12 @@ export class ChargesService {
     userId: string | null,
     now = new Date(),
   ): Promise<Charge> {
+    // An active row past its expiry is persisted as expirada (frees the one-active index) and replaced.
+    await this.dataSource.query(
+      `UPDATE charges SET status = 'expirada'
+        WHERE "tenantId" = $1 AND "titleId" = $2 AND status = 'ativa' AND "expiresAt" < $3`,
+      [tenantId, title.id, now],
+    );
     const id = randomUUID();
     await this.dataSource.query(
       `INSERT INTO charges (id, "tenantId", "titleId", token, txid, provider, "expiresAt", "createdBy")
@@ -350,10 +356,15 @@ export class ChargesService {
         code: 'CHARGE_CANCELLED',
         message: 'Cobrança cancelada; gere uma nova',
       });
-    charge.token = newToken();
-    charge.expiresAt = expiryFor(title.dueDate, new Date());
-    await this.dataSource.manager.save(charge);
-    return (await this.toViews(tenantId, [{ charge, title }]))[0];
+    // An expired row was replaced (or can be): refresh the title's current active charge instead.
+    const target =
+      charge.status === 'expirada'
+        ? await this.ensureCharge(tenantId, title, null)
+        : charge;
+    target.token = newToken();
+    target.expiresAt = expiryFor(title.dueDate, new Date());
+    await this.dataSource.manager.save(target);
+    return (await this.toViews(tenantId, [{ charge: target, title }]))[0];
   }
 
   // ---------- B4 payments ----------
@@ -380,7 +391,11 @@ export class ChargesService {
     const refP = `cob:${p.key}:p`;
     const refF = `cob:${p.key}:f`;
     const settings = await this.settings.find(tenantId);
+    // Late fees accrue until the payment date, not until the moment the payment is recorded.
+    const asOf = p.paidAt ? new Date(`${p.paidAt}T12:00:00Z`) : new Date();
     return this.dataSource.transaction(async (m) => {
+      // Lock first: concurrent same-key requests serialize and the losers see the winner's payment.
+      await this.finance.lockTitle(m, tenantId, charge.titleId);
       const title = await this.finance.getTitle(tenantId, charge.titleId, m);
       const prior = await m.findOneBy(FinancialTitlePayment, {
         tenantId,
@@ -407,11 +422,7 @@ export class ChargesService {
           code: 'TITLE_NOT_OPEN',
           message: 'O título não está em aberto',
         });
-      const { balanceCents, feeCents } = amountsFor(
-        title,
-        settings,
-        new Date(),
-      );
+      const { balanceCents, feeCents } = amountsFor(title, settings, asOf);
       const alloc = allocatePayment(p.amountCents, balanceCents, feeCents);
       if (!alloc)
         throw new UnprocessableEntityException({
@@ -423,6 +434,7 @@ export class ChargesService {
         paymentMethod: p.method,
         paidAt: p.paidAt,
         source: 'cobranca' as const,
+        registerCash: false, // TECHPLAN: charge payments never touch the cash register
       };
       await this.finance.settle(
         tenantId,

@@ -8,6 +8,7 @@ import { localDay } from '../recurrence/recurrence-schedule';
 import { ChargeSettingsService } from './charge-settings.service';
 import { amountsFor, ChargesService } from './charges.service';
 import { ReminderGroup } from './cobranca.types';
+import { ChargeSettings } from './entities/charge-settings.entity';
 import { ChargeReminder } from './entities/charge-reminder.entity';
 import { Charge } from './entities/charge.entity';
 import {
@@ -58,9 +59,12 @@ export class ChargeRemindersService {
     const byTitle = new Map(existing.map((c) => [c.titleId, c]));
     const pairs: { charge: Charge; title: TitleView }[] = [];
     for (const title of titles) {
+      const known = byTitle.get(title.id);
+      // Expired links are replaced (new token and expiry) so D+30/45/60 reminders still work.
       const charge =
-        byTitle.get(title.id) ??
-        (await this.charges.ensureCharge(tenantId, title, userId, now));
+        known && known.expiresAt.getTime() >= now.getTime()
+          ? known
+          : await this.charges.ensureCharge(tenantId, title, userId, now);
       pairs.push({ charge, title });
     }
     const reminded = await em.find(ChargeReminder, {
@@ -125,6 +129,16 @@ export class ChargeRemindersService {
         })
       : [];
     const chargeOf = new Map(charges.map((c) => [c.titleId, c.id]));
+    // An existing but expired link is replaced so the overdue list always offers a working one.
+    for (const c of charges) {
+      if (c.expiresAt.getTime() >= now.getTime()) continue;
+      const title = titles.find((t) => t.id === c.titleId);
+      if (title)
+        chargeOf.set(
+          title.id,
+          (await this.charges.ensureCharge(tenantId, title, null, now)).id,
+        );
+    }
     const phones = await this.charges.phones(tenantId, titles);
 
     const byCustomer = new Map<
@@ -137,13 +151,9 @@ export class ChargeRemindersService {
         rows: object[];
       }
     >();
-    let oldest = 0;
-    let totalCents = 0;
     for (const t of titles) {
       const { balanceCents, fees, feeCents } = amountsFor(t, s, now);
       const daysLate = offsetFor(t.dueDate, now);
-      oldest = Math.max(oldest, daysLate);
-      totalCents += balanceCents + feeCents;
       const k = t.customerId ?? `n:${t.counterpartyName ?? ''}`;
       const g = byCustomer.get(k) ?? {
         customerId: t.customerId,
@@ -169,13 +179,54 @@ export class ChargeRemindersService {
     const customers = [...byCustomer.values()]
       .sort((a, b) => b.totalCents - a.totalCents)
       .map(({ totalCents: c, ...g }) => ({ ...g, total: fromCents(c) }));
+    const k = await this.overdueTotals(tenantId, s, now);
     return {
       kpis: {
-        totalOverdue: fromCents(totalCents),
-        customers: customers.length,
-        oldestDaysLate: oldest,
+        totalOverdue: fromCents(k.totalCents),
+        customers: k.customers,
+        oldestDaysLate: k.oldest,
       },
+      // The list is capped (500 titles); the KPIs above cover every overdue title.
+      truncated: k.titles > titles.length,
       customers,
+    };
+  }
+
+  /** KPIs over ALL overdue titles in SQL; same integer rounding as computeLateFees (half-up). */
+  private async overdueTotals(
+    tenantId: string,
+    s: ChargeSettings | null,
+    now: Date,
+  ) {
+    const fees = !!s?.feesEnabled;
+    const [r] = await this.dataSource.query<
+      { n: number; customers: number; oldest: number; total: string }[]
+    >(
+      `SELECT count(*)::int AS n,
+              count(DISTINCT ck)::int AS customers,
+              COALESCE(max(days), 0)::int AS oldest,
+              COALESCE(sum(bal + CASE WHEN $3::boolean
+                THEN (2 * bal * $4::int + 10000) / 20000 + (2 * bal * $5::int * days + 300000) / 600000
+                ELSE 0 END), 0)::text AS total
+         FROM (SELECT COALESCE(t."customerId"::text, 'n:' || COALESCE(t."counterpartyName", '')) AS ck,
+                      ($2::date - t."dueDate")::int AS days,
+                      round((t.amount - t."paidAmount") * 100)::bigint AS bal
+                 FROM financial_titles t
+                WHERE t."tenantId" = $1 AND t.type = 'receber'
+                  AND t.status IN ('aberto','parcial') AND t."dueDate" < $2::date) o`,
+      [
+        tenantId,
+        localDay(now).date,
+        fees,
+        Math.round(Number(s?.finePct ?? 0) * 100),
+        Math.round(Number(s?.interestPctMonth ?? 0) * 100),
+      ],
+    );
+    return {
+      titles: r.n,
+      customers: r.customers,
+      oldest: r.oldest,
+      totalCents: Number(r.total),
     };
   }
 }

@@ -1,6 +1,6 @@
 import { Column, CreateDateColumn, Entity, PrimaryColumn } from 'typeorm';
 
-export type ChargeStatus = 'ativa' | 'paga' | 'cancelada';
+export type ChargeStatus = 'ativa' | 'paga' | 'cancelada' | 'expirada';
 
 // Indexes (token/txid unique, partial unique one `ativa` per title) live in the migration.
 @Entity('charges')
