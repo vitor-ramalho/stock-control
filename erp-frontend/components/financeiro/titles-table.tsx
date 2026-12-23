@@ -21,12 +21,19 @@ import { formatDateOnly, TITLE_STATUSES, titleStatusLabel, titleTypeLabel, type 
 const ALL = 'all';
 const PAGE_SIZE = 20;
 
-export function TitlesTable({ type, initialStatus }: { type: TitleType; initialStatus?: TitleFilters['status'] }) {
+interface TitlesTableProps {
+  type: TitleType;
+  initialStatus?: TitleFilters['status'];
+  initialDueFrom?: string;
+  initialDueTo?: string;
+}
+
+export function TitlesTable({ type, initialStatus, initialDueFrom, initialDueTo }: TitlesTableProps) {
   const receber = type === 'receber';
   const [status, setStatus] = useState<string>(initialStatus ?? ALL);
   const [categoryId, setCategoryId] = useState<string>(ALL);
-  const [dueFrom, setDueFrom] = useState('');
-  const [dueTo, setDueTo] = useState('');
+  const [dueFrom, setDueFrom] = useState(initialDueFrom ?? '');
+  const [dueTo, setDueTo] = useState(initialDueTo ?? '');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);

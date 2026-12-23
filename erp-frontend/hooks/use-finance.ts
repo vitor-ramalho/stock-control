@@ -91,6 +91,7 @@ export interface TitlePreviewRow {
 }
 
 export interface SettleInput {
+  idempotencyKey?: string;
   amount: number;
   paidAt?: string;
   paymentMethod: PaymentMethodKey;

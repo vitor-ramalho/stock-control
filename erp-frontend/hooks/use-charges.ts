@@ -65,7 +65,7 @@ export function useCharges(filters: ChargeFilters) {
 export function useChargeByTitle(titleId: string | null) {
   return useQuery<ChargeView | null>({
     queryKey: ['charges', 'by-title', titleId],
-    queryFn: async () => (await api.get(`/charges/by-title/${titleId}`)).data,
+    queryFn: async () => (await api.get(`/charges/by-title/${titleId}`)).data || null, // empty body ("") means no charge
     enabled: !!titleId,
     retry: false,
   });

@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useCurrentCashRegister } from '@/hooks/use-cash-register';
 import { useSettleTitle, type FinanceTitle } from '@/hooks/use-finance';
 import { apiErrorMessage, type PaymentMethodKey } from '@/hooks/use-service-orders';
+import { newIdempotencyKey } from '@/lib/idempotency';
 import { formatCurrency } from '@/lib/currency';
 import { paymentMethodLabel } from '@/lib/labels';
 
@@ -28,6 +29,7 @@ export function SettleDialog({ title, open, onOpenChange }: Props) {
   const settle = useSettleTitle(title.id);
   const { data: register } = useCurrentCashRegister();
   const today = format(new Date(), 'yyyy-MM-dd');
+  const [idempotencyKey] = useState(newIdempotencyKey);
   const [amount, setAmount] = useState(title.balance);
   const [paidAt, setPaidAt] = useState(today);
   const [method, setMethod] = useState<PaymentMethodKey>('pix');
@@ -42,7 +44,7 @@ export function SettleDialog({ title, open, onOpenChange }: Props) {
     ev.preventDefault();
     setError(null);
     settle.mutate(
-      { amount, paidAt, paymentMethod: method, registerCash: showCashOption ? registerCash : false },
+      { idempotencyKey, amount, paidAt, paymentMethod: method, registerCash: showCashOption ? registerCash : false },
       {
         onSuccess: () => onOpenChange(false),
         onError: (e) => setError(apiErrorMessage(e, 'Falha ao registrar a baixa')),

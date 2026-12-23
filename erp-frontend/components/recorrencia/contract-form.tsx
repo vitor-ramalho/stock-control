@@ -16,6 +16,7 @@ import { formatCurrency } from '@/lib/currency';
 import { paymentMethodLabel } from '@/lib/labels';
 import type { Customer } from '@/types';
 
+const NO_METHOD = '__prazo__'; // Radix Select forbids an empty item value
 const PAYMENT_METHODS: PaymentMethodKey[] = ['cash', 'credit_card', 'debit_card', 'pix'];
 
 interface Line {
@@ -202,9 +203,10 @@ export function ContractForm({ initial, saving, onSubmit, onCancel }: Props) {
             {autoBill && (
               <div className="max-w-xs">
                 <Label>{financeiro ? 'Forma de pagamento (opcional)' : 'Forma de pagamento'}</Label>
-                <Select value={paymentMethod} onValueChange={(v) => setPaymentMethod(v as PaymentMethodKey)}>
+                <Select value={paymentMethod} onValueChange={(v) => setPaymentMethod(v === NO_METHOD ? '' : (v as PaymentMethodKey))}>
                   <SelectTrigger aria-label="Forma de pagamento"><SelectValue placeholder={financeiro ? 'A prazo (sem forma de pagamento)' : 'Selecione'} /></SelectTrigger>
                   <SelectContent>
+                    {financeiro && <SelectItem value={NO_METHOD}>A prazo (gera conta a receber)</SelectItem>}
                     {PAYMENT_METHODS.map((m) => (
                       <SelectItem key={m} value={m}>{paymentMethodLabel(m)}</SelectItem>
                     ))}

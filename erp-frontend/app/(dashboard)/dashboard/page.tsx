@@ -9,6 +9,7 @@ import { ErrorState } from "@/components/ui/states";
 import { AlertTriangle, ArrowDownCircle, ArrowUpCircle, DollarSign, Package, ShoppingCart } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
+import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { useCurrentCashRegister } from "@/hooks/use-cash-register";
 import { paymentMethodLabel } from "@/lib/labels";
@@ -17,9 +18,12 @@ import { isLowStock } from "@/lib/stock";
 import { useModules } from "@/hooks/use-modules";
 import { useFinanceSummary } from "@/hooks/use-finance";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useRestrictedProps } from "@/hooks/use-plan";
 
 export default function DashboardPage() {
   const { isEnabled } = useModules();
+  const restrictedProps = useRestrictedProps();
+  const todayStr = format(new Date(), "yyyy-MM-dd");
   const { canManageProducts: isManager } = usePermissions();
   const showFinance = isEnabled("financeiro") && isManager;
   const { data: finance } = useFinanceSummary(showFinance);
@@ -168,7 +172,7 @@ export default function DashboardPage() {
 
       {showFinance && finance && (
         <div className="grid gap-4 md:grid-cols-3">
-          <Link href="/financeiro?tab=pagar&status=aberto">
+          <Link href={`/financeiro?tab=pagar&status=aberto&dueFrom=${todayStr}&dueTo=${todayStr}`}>
             <Card className="h-full hover:bg-muted/50">
               <CardHeader className="flex flex-row items-center justify-between pb-2">
                 <CardTitle className="text-sm font-medium">A pagar hoje</CardTitle>
@@ -180,7 +184,7 @@ export default function DashboardPage() {
               </CardContent>
             </Card>
           </Link>
-          <Link href="/financeiro?tab=receber&status=aberto">
+          <Link href={`/financeiro?tab=receber&status=aberto&dueFrom=${todayStr}&dueTo=${todayStr}`}>
             <Card className="h-full hover:bg-muted/50">
               <CardHeader className="flex flex-row items-center justify-between pb-2">
                 <CardTitle className="text-sm font-medium">A receber hoje</CardTitle>
@@ -225,15 +229,26 @@ export default function DashboardPage() {
               </Link>
             )}
             {isEnabled("servicos") && (
-              <Link href="/servicos/nova">
+              restrictedProps.disabled ? (
                 <Button
+                  {...restrictedProps}
                   variant={isEnabled("pdv") ? "outline" : "default"}
                   className="w-full"
                   size="lg"
                 >
                   Nova OS
                 </Button>
-              </Link>
+              ) : (
+                <Link href="/servicos/nova">
+                  <Button
+                    variant={isEnabled("pdv") ? "outline" : "default"}
+                    className="w-full"
+                    size="lg"
+                  >
+                    Nova OS
+                  </Button>
+                </Link>
+              )
             )}
             {isEnabled("estoque") && (
               <Link href="/products">

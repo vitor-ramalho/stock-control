@@ -30,6 +30,13 @@ function FinanceiroTabs() {
   const requestedStatus = params.get('status');
   const status = requestedStatus === 'vencido' ? 'vencido' : TITLE_STATUSES.find((s) => s === requestedStatus);
 
+  const dateParam = (k: string) => {
+    const v = params.get(k);
+    return v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined;
+  };
+  const dueFrom = dateParam('dueFrom');
+  const dueTo = dateParam('dueTo');
+
   return (
     <div className="space-y-6">
       <div>
@@ -50,7 +57,7 @@ function FinanceiroTabs() {
           </Button>
         ))}
       </div>
-      {(tab === 'pagar' || tab === 'receber') && <TitlesTable key={`${tab}-${status}`} type={tab} initialStatus={status} />}
+      {(tab === 'pagar' || tab === 'receber') && <TitlesTable key={`${tab}-${status}-${dueFrom}-${dueTo}`} type={tab} initialStatus={status} initialDueFrom={dueFrom} initialDueTo={dueTo} />}
       {tab === 'fluxo' && <CashFlowView />}
       {tab === 'dre' && <DreView />}
       {tab === 'categorias' && <CategoriesView />}

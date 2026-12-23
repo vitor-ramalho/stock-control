@@ -9,8 +9,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { newIdempotencyKey } from '@/lib/idempotency';
 import { usePayCharge } from '@/hooks/use-charges';
-import { apiErrorMessage, type PaymentMethodKey } from '@/hooks/use-service-orders';
+import { type PaymentMethodKey } from '@/hooks/use-service-orders';
 import { formatCurrency } from '@/lib/currency';
 import { paymentMethodLabel } from '@/lib/labels';
 import type { ChargeView } from '@/types/cobranca';
@@ -27,24 +28,27 @@ interface Props {
 export function MarkPaidDialog({ charge, open, onOpenChange }: Props) {
   const pay = usePayCharge();
   const today = format(new Date(), 'yyyy-MM-dd');
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [idempotencyKey] = useState(newIdempotencyKey);
   const [amount, setAmount] = useState(charge.amountDue);
   const [paidAt, setPaidAt] = useState(today);
   const [method, setMethod] = useState<PaymentMethodKey>('pix');
-  const [error, setError] = useState<string | null>(null);
+  const [amountTouched, setAmountTouched] = useState(false);
 
   // The server splits the excess over the balance into fees; it rejects anything above balance + fees.
   const invalid = !(amount > 0) || !paidAt || paidAt > today;
 
+  // Fees depend on the payment date; no client-side fee logic, so an earlier date falls back to the plain balance.
+  const onPaidAtChange = (value: string) => {
+    setPaidAt(value);
+    if (!amountTouched) setAmount(value < today ? charge.title.balance : charge.amountDue);
+  };
+
   const submit = (ev: React.FormEvent) => {
     ev.preventDefault();
-    setError(null);
+    // Errors surface once, via the toast in usePayCharge.
     pay.mutate(
       { id: charge.id, amount, paymentMethod: method, paidAt, idempotencyKey },
-      {
-        onSuccess: () => onOpenChange(false),
-        onError: (e) => setError(apiErrorMessage(e, 'Falha ao registrar o pagamento')),
-      },
+      { onSuccess: () => onOpenChange(false) },
     );
   };
 
@@ -61,12 +65,15 @@ export function MarkPaidDialog({ charge, open, onOpenChange }: Props) {
           </DialogHeader>
           <div>
             <Label htmlFor="charge-pay-amount">Valor recebido</Label>
-            <CurrencyInput id="charge-pay-amount" value={amount} onValueChange={setAmount} />
+            <CurrencyInput id="charge-pay-amount" value={amount} onValueChange={(v) => { setAmountTouched(true); setAmount(v); }} />
+            {paidAt < today && (
+              <p className="text-sm text-muted-foreground mt-1">Multa e juros são calculados pelo servidor até a data informada; ajuste o valor se precisar.</p>
+            )}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <Label htmlFor="charge-pay-date">Data</Label>
-              <Input id="charge-pay-date" type="date" max={today} value={paidAt} onChange={(e) => setPaidAt(e.target.value)} />
+              <Input id="charge-pay-date" type="date" max={today} value={paidAt} onChange={(e) => onPaidAtChange(e.target.value)} />
             </div>
             <div>
               <Label>Forma de pagamento</Label>
@@ -78,7 +85,6 @@ export function MarkPaidDialog({ charge, open, onOpenChange }: Props) {
               </Select>
             </div>
           </div>
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Voltar</Button>
             <Button type="submit" disabled={invalid || pay.isPending}>

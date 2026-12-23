@@ -80,7 +80,7 @@ function validate(f: FormState): Record<string, string> {
   const fine = Number(f.finePct);
   if (!(fine >= 0 && fine <= 2)) e.finePct = 'A multa vai de 0 a 2%';
   const interest = Number(f.interestPctMonth);
-  if (!(interest >= 0 && interest <= 10)) e.interestPctMonth = 'Os juros vão de 0 a 10% ao mês';
+  if (!(interest >= 0 && interest <= 1)) e.interestPctMonth = 'Os juros vão de 0 a 1% ao mês (limite legal)';
   return e;
 }
 
@@ -238,6 +238,7 @@ function SettingsForm({ initial, configured }: { initial: FormState; configured:
               <div className="space-y-2">
                 <Label htmlFor="interestPctMonth">Juros (% ao mês)</Label>
                 <Input id="interestPctMonth" inputMode="decimal" value={form.interestPctMonth} onChange={(e) => set('interestPctMonth', e.target.value)} aria-invalid={!!errors.interestPctMonth} />
+                <p className="text-sm text-muted-foreground">limite legal 1% a.m.</p>
                 <FieldError message={errors.interestPctMonth} />
               </div>
             </div>
