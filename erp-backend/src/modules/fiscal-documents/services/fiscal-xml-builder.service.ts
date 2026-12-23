@@ -4,6 +4,7 @@ import { FiscalDocumentItem } from '../entities/fiscal-document-item.entity';
 import { FiscalOperationType } from '../fiscal-documents.enums';
 import { Establishment } from '../../fiscal-config/entities/establishment.entity';
 import { EstablishmentFiscalProfile } from '../../fiscal-config/entities/establishment-fiscal-profile.entity';
+import { lineSubtotal } from '../../../common/quantity';
 import { buildNfceSupl, NfceConfigError } from './nfce-qrcode';
 
 @Injectable()
@@ -70,6 +71,11 @@ export class FiscalXmlBuilderService {
             ? `<ICMSSN102><orig>${icmsOrigin}</orig><CSOSN>${icmsCst}</CSOSN></ICMSSN102>`
             : `<ICMS00><orig>${icmsOrigin}</orig><CST>${icmsCst}</CST><modBC>3</modBC><vBC>${Number(item.grossTotal).toFixed(2)}</vBC><pICMS>${icmsRate.toFixed(2)}</pICMS><vICMS>${icmsValue.toFixed(2)}</vICMS></ICMS00>`;
 
+        // Unit snapshot (pre-migration items default to UN, AC27).
+        const unit = this.escape(item.unit || 'UN');
+        const qty = Number(item.quantity);
+        const vUn = this.unitValue(qty, Number(item.unitPrice), Number(item.grossTotal));
+
         return `
       <det nItem="${item.lineNumber}">
         <prod>
@@ -79,14 +85,14 @@ export class FiscalXmlBuilderService {
           <NCM>${ncm}</NCM>
           ${cest ? `<CEST>${cest}</CEST>` : ''}
           <CFOP>${cfop}</CFOP>
-          <uCom>UN</uCom>
-          <qCom>${Number(item.quantity).toFixed(4)}</qCom>
-          <vUnCom>${Number(item.unitPrice).toFixed(4)}</vUnCom>
+          <uCom>${unit}</uCom>
+          <qCom>${qty.toFixed(4)}</qCom>
+          <vUnCom>${vUn}</vUnCom>
           <vProd>${Number(item.grossTotal).toFixed(2)}</vProd>
           <cEANTrib>SEM GTIN</cEANTrib>
-          <uTrib>UN</uTrib>
-          <qTrib>${Number(item.quantity).toFixed(4)}</qTrib>
-          <vUnTrib>${Number(item.unitPrice).toFixed(4)}</vUnTrib>
+          <uTrib>${unit}</uTrib>
+          <qTrib>${qty.toFixed(4)}</qTrib>
+          <vUnTrib>${vUn}</vUnTrib>
           <indTot>1</indTot>
         </prod>
         <imposto>
@@ -238,6 +244,18 @@ export class FiscalXmlBuilderService {
     </infEvento>
   </evento>
 </envEvento>`;
+  }
+
+  /**
+   * vUnCom/vUnTrib. Normally the unit price (4 dp). When the line total does not come from
+   * qty x price (price-label sales), derive it from vProd / qty (up to 10 dp, zeros trimmed)
+   * so SEFAZ rule 629 (vProd = qCom x vUnCom) holds by construction.
+   */
+  private unitValue(qty: number, unitPrice: number, grossTotal: number): string {
+    if (qty <= 0 || lineSubtotal(qty, unitPrice) === grossTotal) {
+      return unitPrice.toFixed(4);
+    }
+    return (grossTotal / qty).toFixed(10).replace(/\.?0+$/, '');
   }
 
   private escape(value: string): string {

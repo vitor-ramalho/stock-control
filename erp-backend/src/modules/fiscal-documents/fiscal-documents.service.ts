@@ -299,6 +299,7 @@ export class FiscalDocumentsService {
             ncm: '99999999',
             cfop: '5102',
             cest: null,
+            unit: item.unit,
             quantity: item.quantity,
             unitPrice: item.unitPrice,
             grossTotal: item.subtotal,
@@ -634,7 +635,7 @@ export class FiscalDocumentsService {
         <tr>
           <td>${this.escapeXml(String(item.lineNumber))}</td>
           <td>${this.escapeXml(String(item.description))}</td>
-          <td>${Number(item.quantity).toFixed(2)}</td>
+          <td>${Number(item.quantity).toFixed(3)} ${this.escapeXml(String(item.unit || 'UN'))}</td>
           <td>R$ ${Number(item.unitPrice).toFixed(2)}</td>
           <td>R$ ${Number(item.grossTotal).toFixed(2)}</td>
         </tr>`,
