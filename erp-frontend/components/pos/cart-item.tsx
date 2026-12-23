@@ -48,7 +48,10 @@ export function CartItemComponent({
       </div>
 
       {/* Quantity Controls: weighed lines are edited through the weight dialog */}
-      {weighed ? (
+      {item.scaleLabel ? (
+        // scanned label: read-only, rescan to change
+        <span className="text-sm font-medium px-2">{formatQuantity(item.quantity, item.unit)}</span>
+      ) : weighed ? (
         <Button
           size="sm"
           variant="outline"
