@@ -16,7 +16,10 @@ import { ProductGrid } from '@/components/pos/product-grid';
 import { CartPanel } from '@/components/pos/cart-panel';
 import { CheckoutDialog } from '@/components/pos/checkout-dialog';
 import { ReceiptDialog } from '@/components/pos/receipt-dialog';
-import { Store, AlertCircle } from 'lucide-react';
+import { Store, AlertCircle, Scale } from 'lucide-react';
+import { useScaleConnection } from '@/hooks/use-scale-connection';
+import { ScaleSettingsDialog } from '@/components/pos/scale-settings-dialog';
+import { ScaleStatusChip } from '@/components/pos/scale-status-chip';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
@@ -29,6 +32,7 @@ function POSPage() {
   const [searchResetKey, setSearchResetKey] = useState(0);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
+  const [isScaleOpen, setIsScaleOpen] = useState(false);
   const [receiptData, setReceiptData] = useState<any>(null); // eslint-disable-line @typescript-eslint/no-explicit-any
 
   const { data: products = [], isLoading } = useSearchProducts(searchQuery);
@@ -38,6 +42,8 @@ function POSPage() {
   const queryClient = useQueryClient();
   const { data: labelConfig } = useScaleLabelConfig();
   const labelLookup = useScaleLabelLookup();
+
+  useScaleConnection();
 
   const resetSearch = () => {
     setSearchQuery('');
@@ -154,6 +160,13 @@ function POSPage() {
         <div className="flex items-center gap-2">
           <Store className="h-6 w-6" />
           <h1 className="text-3xl font-bold tracking-tight">Ponto de Venda (PDV)</h1>
+          <div className="ml-auto flex items-center gap-3">
+            <ScaleStatusChip onClick={() => setIsScaleOpen(true)} />
+            <Button variant="outline" size="sm" onClick={() => setIsScaleOpen(true)}>
+              <Scale className="h-4 w-4 mr-2" />
+              Balança
+            </Button>
+          </div>
         </div>
         <p className="text-muted-foreground mt-1">
           Caixa aberto{cashRegister.user?.name ? ` • Operador: ${cashRegister.user.name}` : ''}
@@ -195,6 +208,8 @@ function POSPage() {
       />
 
       <WeightDialogHost />
+
+      {isScaleOpen && <ScaleSettingsDialog onClose={() => setIsScaleOpen(false)} />}
 
       <ReceiptDialog
         open={isReceiptOpen}
