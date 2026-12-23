@@ -12,6 +12,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Eye, Power, PowerOff } from 'lucide-react';
+import { ACCESS_STATE_CLASS, ACCESS_STATE_LABEL } from '@/lib/plan-format';
+import type { AccessState } from '@/hooks/use-plan';
 import { ToggleTenantStatusDialog } from './toggle-tenant-status-dialog';
 import { formatDistanceToNow } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -22,6 +24,8 @@ interface Tenant {
   slug: string;
   isActive: boolean;
   createdAt: string;
+  planName?: string;
+  accessState?: AccessState;
 }
 
 interface TenantTableProps {
@@ -48,6 +52,8 @@ export function TenantTable({ tenants, onViewDetails }: TenantTableProps) {
             <TableHead>Nome</TableHead>
             <TableHead>Slug</TableHead>
             <TableHead>Status</TableHead>
+            <TableHead>Plano</TableHead>
+            <TableHead>Assinatura</TableHead>
             <TableHead>Criado há</TableHead>
             <TableHead>Ações</TableHead>
           </TableRow>
@@ -61,6 +67,16 @@ export function TenantTable({ tenants, onViewDetails }: TenantTableProps) {
                 <Badge variant={tenant.isActive ? 'default' : 'secondary'}>
                   {tenant.isActive ? 'Ativo' : 'Inativo'}
                 </Badge>
+              </TableCell>
+              <TableCell>{tenant.planName ?? '-'}</TableCell>
+              <TableCell>
+                {tenant.accessState ? (
+                  <Badge variant="outline" className={ACCESS_STATE_CLASS[tenant.accessState]}>
+                    {ACCESS_STATE_LABEL[tenant.accessState]}
+                  </Badge>
+                ) : (
+                  '-'
+                )}
               </TableCell>
               <TableCell className="text-muted-foreground">
                 {formatDistanceToNow(new Date(tenant.createdAt), {

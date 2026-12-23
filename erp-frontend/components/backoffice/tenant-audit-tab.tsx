@@ -9,6 +9,7 @@ import { formatDateTime, moduleLabel } from '@/lib/labels';
 
 const ACTION_LABELS: Record<string, string> = {
   'module.set': 'Módulo alterado',
+  'subscription.set': 'Assinatura alterada',
   'tenant.status': 'Status da empresa',
   'user.create': 'Usuário criado',
   'user.update': 'Usuário alterado',
@@ -21,10 +22,20 @@ function actionLabel(action: string): string {
   return ACTION_LABELS[action] ?? action;
 }
 
+const OVERRIDE_LABEL = (v: unknown) => (v == null ? 'seguir plano' : v ? 'forçado ligado' : 'forçado desligado');
+
 function summary(e: AuditEntry): string {
-  const { module, enabled } = e.payload as { module?: string; enabled?: boolean };
+  const { module, enabled, after } = e.payload as { module?: string; enabled?: boolean; after?: unknown };
   if (e.action === 'module.set' && module) {
-    return `${moduleLabel(module)}: ${enabled ? 'ativado' : 'desativado'}`;
+    // New payload {before, after} is tri-state; the old one only has `enabled`.
+    return `${moduleLabel(module)}: ${'after' in e.payload ? OVERRIDE_LABEL(after) : enabled ? 'ativado' : 'desativado'}`;
+  }
+  if (e.action === 'subscription.set') {
+    const { before, after: next } = e.payload as { before?: Record<string, unknown>; after?: Record<string, unknown> };
+    const changes = Object.keys(next ?? {})
+      .filter((k) => JSON.stringify(before?.[k]) !== JSON.stringify(next?.[k]))
+      .map((k) => `${k}: ${before?.[k] ?? '-'} → ${next?.[k] ?? '-'}`);
+    return changes.join(' · ') || '-';
   }
   const { name, prefix } = e.payload as { name?: string; prefix?: string };
   if (e.action.startsWith('integration_key.') && (name || prefix)) {

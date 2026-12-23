@@ -1,73 +1,82 @@
 'use client';
 
+import { Badge } from '@/components/ui/badge';
 import { PageLoading } from '@/components/ui/loading-spinner';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ErrorState } from '@/components/ui/states';
+import { TenantSubscriptionPanel } from '@/components/backoffice/tenant-subscription-panel';
 import { useBackofficeTenantModules, useSetTenantModule } from '@/hooks/use-backoffice';
-import { MODULE_INFO, moduleLabel, type ModuleKey } from '@/lib/labels';
+import type { ModuleSource } from '@/hooks/use-plan';
+import { MODULE_INFO, moduleLabel } from '@/lib/labels';
+import { SOURCE_LABEL } from '@/lib/plan-format';
 import { cn } from '@/lib/utils';
+
+const SOURCE_CLASS: Record<ModuleSource, string> = {
+  plano: 'border-green-300 bg-green-50 text-green-800',
+  addon: 'border-blue-200 bg-blue-50 text-blue-800',
+  removido: 'border-red-300 bg-red-50 text-red-800',
+  inativo_dependencia: 'border-amber-300 bg-amber-50 text-amber-800',
+  off: 'border-gray-200 bg-gray-50 text-gray-600',
+};
+
+type Choice = 'plano' | 'on' | 'off';
+const toChoice = (o: boolean | null | undefined): Choice => (o == null ? 'plano' : o ? 'on' : 'off');
+const fromChoice = (c: Choice): boolean | null => (c === 'plano' ? null : c === 'on');
 
 export function TenantModulesTab({ tenantId }: { tenantId: string }) {
   const { data, isLoading, isError, refetch } = useBackofficeTenantModules(tenantId);
   const setModule = useSetTenantModule(tenantId);
 
-  if (isLoading) return <PageLoading />;
-  if (isError || !data) return <ErrorState message="Falha ao carregar módulos" retry={() => refetch()} />;
-
-  const enabled = new Set(data.filter((m) => m.enabled).map((m) => m.module));
-
-  // Dependency rules come from the API (requires/dependents); without them nothing is locked client-side
-  // and the API stays the authority (it rejects with a pt-BR message).
-  const byModule = new Map(data.map((m) => [m.module, m]));
-  const lockReason = (key: ModuleKey, isOn: boolean): string | null => {
-    const m = byModule.get(key);
-    if (isOn) {
-      const dependents = (m?.dependents ?? []).filter((d) => enabled.has(d));
-      return dependents.length
-        ? `Necessário para: ${dependents.map(moduleLabel).join(', ')}. Desative-os primeiro.`
-        : null;
-    }
-    const missing = (m?.requires ?? []).filter((d) => !enabled.has(d));
-    return missing.length ? `Requer o módulo: ${missing.map(moduleLabel).join(', ')}` : null;
-  };
-
   return (
-    <ul className="space-y-3">
-      {data.map(({ module, enabled: isOn }) => {
-        const lock = lockReason(module, isOn);
-        const saving = setModule.isPending && setModule.variables?.module === module;
-        const info = MODULE_INFO[module];
-        return (
-          <li key={module} className="flex items-start justify-between gap-4 rounded-lg border p-3">
-            <div>
-              <p className="font-medium">{info.label}</p>
-              <p className="text-xs text-muted-foreground">{info.description}</p>
-              {lock && <p className="mt-1 text-xs text-amber-700">{lock}</p>}
-              {saving && <p className="mt-1 text-xs text-muted-foreground">Salvando...</p>}
-            </div>
-            {/* Native tooltip via title: no tooltip primitive is installed. */}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isOn}
-              aria-label={info.label}
-              title={lock ?? undefined}
-              disabled={!!lock || saving}
-              onClick={() => setModule.mutate({ module, enabled: !isOn })}
-              className={cn(
-                'relative mt-1 h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-                isOn ? 'bg-primary' : 'bg-gray-300',
-              )}
-            >
-              <span
-                className={cn(
-                  'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all',
-                  isOn ? 'left-[22px]' : 'left-0.5',
-                )}
-              />
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="space-y-6">
+      <TenantSubscriptionPanel tenantId={tenantId} />
+      {isLoading ? (
+        <PageLoading />
+      ) : isError || !data ? (
+        <ErrorState message="Falha ao carregar módulos" retry={() => refetch()} />
+      ) : (
+        <ul className="space-y-3">
+          {data.map(({ module, enabled, source, override, requires }) => {
+            const saving = setModule.isPending && setModule.variables?.module === module;
+            const info = MODULE_INFO[module];
+            // Older backends send no source: derive the tag from `enabled`.
+            const tag: ModuleSource = source ?? (enabled ? 'addon' : 'off');
+            return (
+              <li key={module} className="flex items-start justify-between gap-4 rounded-lg border p-3">
+                <div>
+                  <p className="flex items-center gap-2 font-medium">
+                    {info.label}
+                    <Badge variant="outline" className={cn(SOURCE_CLASS[tag])} data-testid={`source-${module}`}>
+                      {SOURCE_LABEL[tag]}
+                    </Badge>
+                  </p>
+                  <p className="text-xs text-muted-foreground">{info.description}</p>
+                  {tag === 'inativo_dependencia' && (
+                    <p className="mt-1 text-xs text-amber-700">
+                      Requer o módulo: {(requires ?? []).map(moduleLabel).join(', ') || '-'}
+                    </p>
+                  )}
+                  {saving && <p className="mt-1 text-xs text-muted-foreground">Salvando...</p>}
+                </div>
+                <Select
+                  value={toChoice(override)}
+                  disabled={saving}
+                  onValueChange={(c) => setModule.mutate({ module, enabled: fromChoice(c as Choice) })}
+                >
+                  <SelectTrigger className="w-44" aria-label={`Controle de ${info.label}`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="plano">Seguir plano</SelectItem>
+                    <SelectItem value="on">Forçar ligado</SelectItem>
+                    <SelectItem value="off">Forçar desligado</SelectItem>
+                  </SelectContent>
+                </Select>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }

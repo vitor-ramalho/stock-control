@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import type { ModuleState } from '@/hooks/use-modules';
 import type { NfseReadiness } from '@/hooks/use-nfse';
 import type { ModuleKey } from '@/lib/labels';
+import type { AccessState, Limits, ModuleSource, Plan, SubStatus } from '@/hooks/use-plan';
 
 interface Tenant {
   id: string;
@@ -12,6 +13,10 @@ interface Tenant {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Present once the planos backend is live. */
+  planName?: string;
+  subscriptionStatus?: SubStatus;
+  accessState?: AccessState;
 }
 
 interface TenantUser {
@@ -53,7 +58,13 @@ export function useBackofficeTenants(page: number, search: string) {
 }
 
 /** requires/dependents come from the API (module dependency rules); absent on older backends. */
-export type TenantModuleState = ModuleState & { requires?: ModuleKey[]; dependents?: ModuleKey[] };
+export type TenantModuleState = ModuleState & {
+  requires?: ModuleKey[];
+  dependents?: ModuleKey[];
+  source?: ModuleSource;
+  /** null = follows the plan; true = forced on (add-on); false = forced off. */
+  override?: boolean | null;
+};
 
 export function useBackofficeTenantModules(tenantId: string) {
   return useQuery<TenantModuleState[]>({
@@ -63,29 +74,69 @@ export function useBackofficeTenantModules(tenantId: string) {
   });
 }
 
-/** Optimistic toggle; rolls back and shows the API's pt-BR message on error. */
+/** Tri-state override (null = "Seguir plano"). The server recomputes sources/dependencies, so no optimistic update. */
 export function useSetTenantModule(tenantId: string) {
   const queryClient = useQueryClient();
   const key = ['backoffice-tenant-modules', tenantId];
 
   return useMutation({
-    mutationFn: async ({ module, enabled }: { module: string; enabled: boolean }) =>
-      (await api.put<ModuleState[]>(`/backoffice/tenants/${tenantId}/modules/${module}`, { enabled })).data,
-    onMutate: async ({ module, enabled }) => {
-      await queryClient.cancelQueries({ queryKey: key });
-      const previous = queryClient.getQueryData<ModuleState[]>(key);
-      queryClient.setQueryData<ModuleState[]>(key, (old) =>
-        old?.map((m) => (m.module === module ? { ...m, enabled } : m)),
-      );
-      return { previous };
-    },
-    onError: (error, _vars, ctx) => {
-      queryClient.setQueryData(key, ctx?.previous);
+    mutationFn: async ({ module, enabled }: { module: string; enabled: boolean | null }) =>
+      (await api.put<TenantModuleState[]>(`/backoffice/tenants/${tenantId}/modules/${module}`, { enabled })).data,
+    onError: (error) => {
       const err = error as { response?: { data?: { message?: string } } };
       toast.error(err.response?.data?.message || 'Falha ao atualizar módulo');
     },
     onSuccess: (data) => queryClient.setQueryData(key, data),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['backoffice-tenant-audit', tenantId] }),
+  });
+}
+
+export interface TenantSubscription {
+  planId: string;
+  plan: Pick<Plan, 'id' | 'name' | 'slug' | 'isActive'>;
+  status: SubStatus;
+  trialEndsAt: string | null;
+  billingDay: number | null;
+  notes: string | null;
+  updatedAt: string;
+  access: { state: AccessState; access: 'full' | 'restrito'; daysLeft: number | null; graceDaysLeft: number | null };
+  limits: Limits;
+  usage: { users: number; openCashRegisters: number };
+}
+
+export interface LimitWarning {
+  limit: keyof Limits;
+  max: number;
+  current: number;
+}
+
+export type SaveSubscriptionInput = Pick<TenantSubscription, 'planId' | 'status' | 'trialEndsAt' | 'billingDay' | 'notes'>;
+
+export function useBackofficeSubscription(tenantId: string) {
+  return useQuery<TenantSubscription>({
+    queryKey: ['backoffice-tenant-subscription', tenantId],
+    queryFn: async () => (await api.get(`/backoffice/tenants/${tenantId}/subscription`)).data,
+    enabled: !!tenantId,
+  });
+}
+
+export function useSaveSubscription(tenantId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: SaveSubscriptionInput) =>
+      (await api.put<TenantSubscription & { warnings: LimitWarning[] }>(`/backoffice/tenants/${tenantId}/subscription`, input)).data,
+    onSuccess: (sub) => {
+      queryClient.setQueryData(['backoffice-tenant-subscription', tenantId], sub);
+      // The plan decides the effective modules; the audit trail and tenant list also changed.
+      queryClient.invalidateQueries({ queryKey: ['backoffice-tenant-modules', tenantId] });
+      queryClient.invalidateQueries({ queryKey: ['backoffice-tenant-audit', tenantId] });
+      queryClient.invalidateQueries({ queryKey: ['backoffice-tenants'] });
+      toast.success('Assinatura atualizada');
+    },
+    onError: (error) => {
+      const err = error as { response?: { data?: { message?: string } } };
+      toast.error(err.response?.data?.message || 'Falha ao salvar assinatura');
+    },
   });
 }
 
@@ -134,14 +185,17 @@ export function useToggleTenantStatus() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, isActive }: { id: string; isActive: boolean }) => {
+    mutationFn: async ({ id, isActive, planId, trialDays }: { id: string; isActive: boolean; planId?: string; trialDays?: number }) => {
       const response = await api.patch(`/backoffice/tenants/${id}/status`, {
         isActive,
+        ...(planId ? { planId } : {}),
+        ...(trialDays ? { trialDays } : {}),
       });
       return response.data;
     },
-    onSuccess: () => {
+    onSuccess: (_, v) => {
       queryClient.invalidateQueries({ queryKey: ['backoffice-tenants'] });
+      queryClient.invalidateQueries({ queryKey: ['backoffice-tenant-subscription', v.id] });
       toast.success('Status da empresa atualizado com sucesso!');
     },
     onError: () => {
