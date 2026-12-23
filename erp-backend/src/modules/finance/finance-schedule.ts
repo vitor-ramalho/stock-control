@@ -22,6 +22,13 @@ export function addMonthsClamped(date: string, n: number): string {
   return `${year}-${pad(month)}-${pad(Math.min(Number(date.slice(8, 10)), last))}`;
 }
 
+/** `date` + n days (calendar math in UTC, so no DST/timezone drift). */
+export function addDays(date: string, n: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
 /**
  * parcelas: each floor(total/N) cents, remainder on #1. repetir: N x the full amount.
  * Without a schedule: one title with no numbering.

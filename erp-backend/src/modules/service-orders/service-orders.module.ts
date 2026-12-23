@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CashRegister } from '../cash-register/entities/cash-register.entity';
+import { FinanceModule } from '../finance/finance.module';
 import { FinancialEntryModule } from '../financial-entry/financial-entry.module';
 import { ServiceOrder } from './entities/service-order.entity';
 import { ServiceOrderItem } from './entities/service-order-item.entity';
@@ -18,6 +19,7 @@ import { ServiceOrdersService } from './service-orders.service';
       CashRegister,
     ]),
     FinancialEntryModule,
+    FinanceModule,
   ],
   controllers: [ServiceOrdersController],
   providers: [ServiceOrdersService, SequenceService],

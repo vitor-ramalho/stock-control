@@ -4,12 +4,14 @@ import {
   IsArray,
   IsDateString,
   IsEnum,
+  IsISO8601,
   IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -109,8 +111,15 @@ export class UpdateServiceOrderDto {
 }
 
 export class BillServiceOrderDto {
+  /** Required unless billed a prazo (dueDate; financeiro only). */
+  @ValidateIf((o: BillServiceOrderDto) => !o.dueDate)
   @IsEnum(PaymentMethod)
-  paymentMethod: PaymentMethod;
+  paymentMethod?: PaymentMethod;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'dueDate deve ser YYYY-MM-DD' })
+  @IsISO8601({ strict: true })
+  dueDate?: string;
 }
 
 export class ListServiceOrdersDto {

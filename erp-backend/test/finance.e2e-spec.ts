@@ -105,11 +105,19 @@ describe('Finance E2E', () => {
     await ds.query(`DELETE FROM financial_entries WHERE "tenantId" = ANY($1)`, [
       t,
     ]);
+    await ds.query(
+      `DELETE FROM recurring_runs WHERE "contractId" IN (SELECT id FROM recurring_contracts WHERE "tenantId" = ANY($1))`,
+      [t],
+    );
     for (const table of [
+      'recurring_contracts',
       'financial_title_payments',
       'financial_titles',
       'financial_categories',
+      'service_orders',
+      'tenant_sequences',
       'cash_registers',
+      'customers',
       'backoffice_audit_log',
       'users',
     ]) {
@@ -789,6 +797,175 @@ describe('Finance E2E', () => {
       );
       expect(all.map((t) => t.id)).toEqual(sorted.map((t) => t.id));
       expect(await svc.listReceivables(ids.b!, { overdue: true })).toEqual([]);
+    });
+  });
+
+  describe('B4 OS billing and recurrence (AC16-18)', () => {
+    const mkOs = async (
+      token: string | undefined,
+      customerId: string,
+      unitPrice = 300,
+    ) => {
+      const o = (
+        await post('/service-orders', token, {
+          customerId,
+          items: [
+            { type: 'service', description: 'Serviço', quantity: 1, unitPrice },
+          ],
+        }).expect(201)
+      ).body as { id: string };
+      await post(`/service-orders/${o.id}/start`, token).expect(201);
+      await post(`/service-orders/${o.id}/conclude`, token).expect(201);
+      return o.id;
+    };
+    const titlesOfOs = (osId: string) =>
+      ds.query(
+        `SELECT t.*, t."dueDate"::text AS "due", c.name AS "categoryName" FROM financial_titles t JOIN financial_categories c ON c.id = t."categoryId" WHERE t."originId" = $1`,
+        [osId],
+      );
+    const entriesCount = async (tenantId: string) =>
+      Number(
+        (
+          await ds.query(
+            `SELECT count(*) FROM financial_entries WHERE "tenantId" = $1`,
+            [tenantId],
+          )
+        )[0].count,
+      );
+    const today = () =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Sao_Paulo',
+      }).format(new Date());
+    const plusDays = (n: number) => {
+      const d = new Date(`${today()}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    };
+
+    it('AC16: a prazo creates one aberto receber title and no entry; à vista cash creates a pago title + exactly one entry', async () => {
+      const cust = await mkCustomer(ids.a!, 'Cliente OS');
+      // register of admin was closed in B3 -> open again
+      await post('/cash/open', tok.admin, { initialBalance: 0 }).expect(201);
+      const before = await entriesCount(ids.a!);
+
+      const prazo = await mkOs(tok.admin, cust);
+      await post(`/service-orders/${prazo}/bill`, tok.admin, {
+        dueDate: plusDays(30),
+      }).expect(201);
+      const [t1, ...rest1] = await titlesOfOs(prazo);
+      expect(rest1).toHaveLength(0);
+      expect(t1).toMatchObject({
+        type: 'receber',
+        origin: 'os',
+        status: 'aberto',
+        customerId: cust,
+        categoryName: 'Serviços',
+        due: plusDays(30),
+      });
+      expect(Number(t1.amount)).toBe(300);
+      expect(await entriesCount(ids.a!)).toBe(before);
+
+      const vista = await mkOs(tok.admin, cust, 120);
+      const billed = await post(`/service-orders/${vista}/bill`, tok.admin, {
+        paymentMethod: 'cash',
+      }).expect(201);
+      expect(billed.body).toMatchObject({
+        status: 'faturada',
+        paymentMethod: 'cash',
+      });
+      const [t2, ...rest2] = await titlesOfOs(vista);
+      expect(rest2).toHaveLength(0);
+      expect(t2).toMatchObject({ status: 'pago', due: today() });
+      expect(await entriesCount(ids.a!)).toBe(before + 1);
+      const entry = await ds.query(
+        `SELECT type, value::float AS value, "titleId" FROM financial_entries WHERE "titleId" = $1`,
+        [t2.id],
+      );
+      expect(entry).toEqual([{ type: 'in', value: 120, titleId: t2.id }]);
+      await post('/cash/close', tok.admin, { finalBalance: 120 }).expect(201);
+    });
+
+    it('bill validation: dueDate in the past is 400; neither method nor dueDate is 400; invalid date is 400', async () => {
+      const cust = await mkCustomer(ids.a!, 'Cliente Val');
+      const os = await mkOs(tok.admin, cust);
+      await post(`/service-orders/${os}/bill`, tok.admin, {
+        dueDate: '2020-01-01',
+      }).expect(400);
+      await post(`/service-orders/${os}/bill`, tok.admin, {}).expect(400);
+      await post(`/service-orders/${os}/bill`, tok.admin, {
+        dueDate: '2027-13-40',
+      }).expect(400);
+      expect(await titlesOfOs(os)).toHaveLength(0);
+      const stillOpen = await http()
+        .get(`/service-orders/${os}`)
+        .set(bearer(tok.admin));
+      expect(stillOpen.body.status).toBe('concluida');
+    });
+
+    it('AC17: without financeiro billing is unchanged (no title, one entry); dueDate is 400', async () => {
+      const cust = await mkCustomer(ids.c!, 'Cliente C');
+      const [u] = await ds.query(`SELECT id FROM users WHERE "tenantId" = $1`, [
+        ids.c,
+      ]);
+      await ds.query(
+        `INSERT INTO cash_registers ("tenantId", "userId", status) VALUES ($1,$2,'open')`,
+        [ids.c, u.id],
+      );
+      const os = await mkOs(tok.adminC, cust);
+      await post(`/service-orders/${os}/bill`, tok.adminC, {
+        dueDate: plusDays(5),
+      }).expect(400);
+      await post(`/service-orders/${os}/bill`, tok.adminC, {
+        paymentMethod: 'pix',
+      }).expect(201);
+      expect(await titlesOfOs(os)).toHaveLength(0);
+      expect(await entriesCount(ids.c!)).toBe(1);
+      const [{ count }] = await ds.query(
+        `SELECT count(*)::int AS count FROM financial_titles WHERE "tenantId" = $1`,
+        [ids.c],
+      );
+      expect(count).toBe(0);
+    });
+
+    it('AC18: autoBill contract without paymentMethod bills a prazo: one OS and one title due today + dueDays, idempotent', async () => {
+      await setModule(ids.a!, 'recorrencia', true).expect(200);
+      const cust = await mkCustomer(ids.a!, 'Cliente Recorrente');
+      const c = (
+        await post('/recurring-contracts', tok.admin, {
+          customerId: cust,
+          description: 'Mensalidade',
+          items: [{ description: 'Manutenção', quantity: 1, unitPrice: 99.9 }],
+          billingDay: 1,
+          startDate: '2026-01-01',
+          autoBill: true,
+          dueDays: 7,
+        }).expect(201)
+      ).body as { id: string; dueDays: number };
+      expect(c.dueDays).toBe(7);
+      await post('/recurring-contracts/run-due', tok.admin).expect(201);
+      await post('/recurring-contracts/run-due', tok.admin).expect(201);
+      const orders = await ds.query(
+        `SELECT id, status FROM service_orders WHERE "tenantId" = $1 AND "externalRef" LIKE $2`,
+        [ids.a, `recorrencia:${c.id}:%`],
+      );
+      expect(orders).toHaveLength(1);
+      expect(orders[0].status).toBe('faturada');
+      const titles = await titlesOfOs(orders[0].id);
+      expect(titles).toHaveLength(1);
+      expect(titles[0]).toMatchObject({
+        status: 'aberto',
+        due: plusDays(7),
+      });
+      expect(Number(titles[0].amount)).toBe(99.9);
+      const bad = await post('/recurring-contracts', tok.admin, {
+        customerId: cust,
+        description: 'x',
+        items: [{ description: 'y', quantity: 1, unitPrice: 1 }],
+        billingDay: 1,
+        startDate: '2026-01-01',
+        dueDays: 91,
+      }).expect(400);
+      expect(bad.body.message).toBeDefined();
     });
   });
 });

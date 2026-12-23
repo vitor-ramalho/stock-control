@@ -38,6 +38,11 @@ import {
   ServiceOrderItemDto,
   UpdateServiceOrderDto,
 } from './dto/service-order.dto';
+import { EntitlementsService } from '../entitlements/entitlements.service';
+import { ModuleKey } from '../entitlements/module-keys';
+import { ensureSystemCategory } from '../finance/finance-categories.seed';
+import { FinanceService } from '../finance/finance.service';
+import { localDay } from '../recurrence/recurrence-schedule';
 import { nextStatus } from './service-order-state';
 import { computeTotals } from './service-order-totals';
 import { SequenceService } from './sequence.service';
@@ -53,6 +58,8 @@ export class ServiceOrdersService {
     @InjectRepository(ServiceOrder)
     private readonly orders: Repository<ServiceOrder>,
     private readonly sequences: SequenceService,
+    private readonly entitlements: EntitlementsService,
+    private readonly finance: FinanceService,
   ) {}
 
   // ---------- queries ----------
@@ -203,15 +210,66 @@ export class ServiceOrdersService {
     dto: BillServiceOrderDto,
     userId: string,
   ): Promise<ServiceOrder> {
-    // Status flip and cash entry commit together (entry only when the user has an open register).
+    const financeOn = await this.entitlements.isEnabled(
+      tenantId,
+      ModuleKey.FINANCEIRO,
+    );
+    const today = localDay(new Date()).date;
+    if (dto.dueDate && !financeOn) {
+      throw new BadRequestException(
+        'Faturamento a prazo exige o módulo financeiro',
+      );
+    }
+    if (dto.dueDate && dto.dueDate < today) {
+      throw new BadRequestException('O vencimento não pode estar no passado');
+    }
+    if (!dto.dueDate && !dto.paymentMethod) {
+      throw new BadRequestException(
+        'Informe a forma de pagamento ou o vencimento',
+      );
+    }
+    // Status flip, title/settle and cash entry commit together.
     return this.transition(tenantId, id, 'bill', async (m, o) => {
       o.status = nextStatus(o.status, 'bill');
-      o.paymentMethod = dto.paymentMethod;
+      o.paymentMethod = dto.dueDate ? null : (dto.paymentMethod ?? null);
       o.billedAt = new Date();
+      // A zero-value OS has nothing to receive: it keeps the legacy path (no title).
+      if (financeOn && o.total > 0) {
+        const [title] = await this.finance.createTitles(
+          tenantId,
+          {
+            type: 'receber',
+            description: formatOsNumber(o.number),
+            categoryId: await ensureSystemCategory(m, tenantId, 'Serviços'),
+            customerId: o.customerId,
+            dueDate: dto.dueDate ?? today,
+            amount: o.total,
+            origin: 'os',
+            originId: o.id,
+          },
+          userId,
+          m,
+        );
+        if (!dto.dueDate) {
+          await this.finance.settle(
+            tenantId,
+            title.id,
+            {
+              amount: o.total,
+              paymentMethod: dto.paymentMethod!,
+              source: 'manual',
+              registerCash: true,
+            },
+            userId,
+            m,
+          );
+        }
+        return;
+      }
       const register = await m.findOne(CashRegister, {
         where: { tenantId, userId, status: CashRegisterStatus.OPEN },
       });
-      if (register) {
+      if (register && dto.paymentMethod) {
         await m.save(
           FinancialEntry,
           m.create(FinancialEntry, {

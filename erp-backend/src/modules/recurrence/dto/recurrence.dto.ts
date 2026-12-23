@@ -70,6 +70,12 @@ export class CreateContractDto {
   paymentMethod?: PaymentMethod;
 
   @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(90)
+  dueDays?: number;
+
+  @IsOptional()
   @IsBoolean()
   autoNfse?: boolean;
 }
@@ -105,6 +111,12 @@ export class UpdateContractDto {
   @IsOptional()
   @IsEnum(PaymentMethod)
   paymentMethod?: PaymentMethod;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(90)
+  dueDays?: number;
 
   @IsOptional()
   @IsBoolean()

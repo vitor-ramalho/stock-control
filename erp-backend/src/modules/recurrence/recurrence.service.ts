@@ -23,7 +23,8 @@ import {
   ListContractsDto,
   UpdateContractDto,
 } from './dto/recurrence.dto';
-import { isDue, localDay } from './recurrence-schedule';
+import { addDays } from '../finance/finance-schedule';
+import { isDue, localDay, LocalDay } from './recurrence-schedule';
 import {
   RECURRENCE_NFSE_EMITTER,
   RecurrenceNfseEmitter,
@@ -70,6 +71,7 @@ export class RecurrenceService {
         status: ContractStatus.ATIVO,
         autoBill: dto.autoBill ?? true,
         paymentMethod: dto.paymentMethod ?? null,
+        dueDays: dto.dueDays ?? 5,
         autoNfse: dto.autoNfse ?? false,
         createdBy: userId,
       }),
@@ -99,6 +101,7 @@ export class RecurrenceService {
         endDate: c.endDate,
         autoBill: c.autoBill,
         paymentMethod: c.paymentMethod,
+        dueDays: c.dueDays,
         autoNfse: c.autoNfse,
       },
     );
@@ -183,7 +186,7 @@ export class RecurrenceService {
     const due = (await qb.getMany()).filter((c) => isDue(c, today));
     const done: RecurringRun[] = [];
     for (const c of due) {
-      const run = await this.processContract(c, today.competence);
+      const run = await this.processContract(c, today);
       if (run) done.push(run);
     }
     return done;
@@ -206,8 +209,9 @@ export class RecurrenceService {
 
   private async processContract(
     c: RecurringContract,
-    competence: string,
+    today: LocalDay,
   ): Promise<RecurringRun | null> {
+    const competence = today.competence;
     let orderId: string | null = null;
     let status = RunStatus.GENERATED;
     const notes: string[] = [];
@@ -243,6 +247,18 @@ export class RecurrenceService {
             [c.tenantId, c.createdBy],
           );
           if (!open.length) notes.push('sem caixa aberto: sem lançamento');
+        } else if (
+          c.autoBill &&
+          (await this.entitlements.isEnabled(c.tenantId, ModuleKey.FINANCEIRO))
+        ) {
+          // a prazo: one receivable due run date + dueDays (the OS id keeps it one per competence)
+          await this.orders.bill(
+            c.tenantId,
+            orderId,
+            { dueDate: addDays(today.date, c.dueDays) },
+            c.createdBy as string,
+          );
+          st = 'faturada';
         } else if (c.autoBill) {
           notes.push('Sem forma de pagamento: OS concluída, não faturada');
         }

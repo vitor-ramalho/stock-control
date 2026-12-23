@@ -1,7 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
 import { localDay } from '../recurrence/recurrence-schedule';
 import { fromCents, toCents } from './money';
-import { addMonthsClamped, isOverdue, splitSchedule } from './finance-schedule';
+import {
+  addDays,
+  addMonthsClamped,
+  isOverdue,
+  splitSchedule,
+} from './finance-schedule';
 
 describe('splitSchedule', () => {
   it('parcelas: 100,00 in 3 = 33,34/33,33/33,33 with clamped, non-chained dates (AC7)', () => {
@@ -82,5 +87,13 @@ describe('money', () => {
     expect(fromCents(toCents('0.1') + toCents('0.2'))).toBe(0.3);
     expect(toCents('1500.00')).toBe(150000);
     expect(toCents(19.99)).toBe(1999);
+  });
+});
+
+describe('addDays', () => {
+  it('crosses month and year boundaries', () => {
+    expect(addDays('2026-12-30', 5)).toBe('2027-01-04');
+    expect(addDays('2028-02-27', 2)).toBe('2028-02-29');
+    expect(addDays('2027-01-10', 0)).toBe('2027-01-10');
   });
 });
