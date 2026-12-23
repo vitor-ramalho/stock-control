@@ -3,12 +3,16 @@
 import { Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { withAuth } from '@/components/auth/with-auth';
+import { TitlesTable } from '@/components/financeiro/titles-table';
 import { CategoriesView } from '@/components/financeiro/categories-view';
 import { withModule } from '@/components/module-gate';
 import { Button } from '@/components/ui/button';
 import { PageLoading } from '@/components/ui/loading-spinner';
+import { TITLE_STATUSES } from '@/lib/labels';
 
 const TABS = [
+  { key: 'pagar', label: 'Contas a pagar' },
+  { key: 'receber', label: 'Contas a receber' },
   { key: 'categorias', label: 'Categorias' },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
@@ -18,6 +22,9 @@ function FinanceiroTabs() {
   const params = useSearchParams();
   const requested = params.get('tab');
   const tab: TabKey = TABS.find((t) => t.key === requested)?.key ?? TABS[0].key;
+
+  const requestedStatus = params.get('status');
+  const status = requestedStatus === 'vencido' ? 'vencido' : TITLE_STATUSES.find((s) => s === requestedStatus);
 
   return (
     <div className="space-y-6">
@@ -39,6 +46,7 @@ function FinanceiroTabs() {
           </Button>
         ))}
       </div>
+      {(tab === 'pagar' || tab === 'receber') && <TitlesTable key={`${tab}-${status}`} type={tab} initialStatus={status} />}
       {tab === 'categorias' && <CategoriesView />}
     </div>
   );
