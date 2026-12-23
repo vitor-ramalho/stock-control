@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, In, DataSource } from 'typeorm';
 import {
@@ -30,6 +31,7 @@ export class CashRegisterService {
     @InjectRepository(FinancialEntry)
     private financialEntryRepository: Repository<FinancialEntry>,
     private dataSource: DataSource,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   /**
@@ -41,29 +43,33 @@ export class CashRegisterService {
     userId: string,
     tenantId: string,
   ): Promise<CashRegister> {
-    // Check if user already has an open register
-    const existingOpenRegister = await this.cashRegisterRepository.findOne({
-      where: {
-        userId,
+    // The tenant row lock serializes concurrent opens, so the limit count and the insert are atomic.
+    return this.dataSource.transaction(async (manager) => {
+      await manager.query(`SELECT id FROM tenants WHERE id = $1 FOR UPDATE`, [
         tenantId,
-        status: CashRegisterStatus.OPEN,
-      },
-    });
-
-    if (existingOpenRegister) {
-      throw new BadRequestException(
-        'Você já tem um caixa aberto. Feche-o antes de abrir outro.',
+      ]);
+      const existingOpenRegister = await manager.findOne(CashRegister, {
+        where: { userId, tenantId, status: CashRegisterStatus.OPEN },
+      });
+      if (existingOpenRegister) {
+        throw new BadRequestException(
+          'Você já tem um caixa aberto. Feche-o antes de abrir outro.',
+        );
+      }
+      await this.entitlements.assertLimit(
+        tenantId,
+        'maxOpenCashRegisters',
+        (await this.entitlements.usage(tenantId, manager)).openCashRegisters,
       );
-    }
-
-    const cashRegister = this.cashRegisterRepository.create({
-      tenantId,
-      userId,
-      initialBalance: openCashRegisterDto.initialBalance || 0,
-      status: CashRegisterStatus.OPEN,
+      return manager.save(
+        manager.create(CashRegister, {
+          tenantId,
+          userId,
+          initialBalance: openCashRegisterDto.initialBalance || 0,
+          status: CashRegisterStatus.OPEN,
+        }),
+      );
     });
-
-    return this.cashRegisterRepository.save(cashRegister);
   }
 
   /**

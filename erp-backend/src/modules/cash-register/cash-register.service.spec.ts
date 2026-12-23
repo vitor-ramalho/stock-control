@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import { CashRegisterService } from './cash-register.service';
 import { CashRegister } from './entities/cash-register.entity';
 import { FinancialEntry } from '../financial-entry/entities/financial-entry.entity';
@@ -32,6 +33,7 @@ describe('CashRegisterService', () => {
           provide: DataSource,
           useValue: { transaction: jest.fn() },
         },
+        { provide: EntitlementsService, useValue: {} },
       ],
     }).compile();
 

@@ -2,11 +2,14 @@ import { ForbiddenException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import { UsersService } from './users.service';
 import { User, UserRole } from './entities/user.entity';
 
 const admin = { userId: 'a1', role: UserRole.ADMIN };
 const superadmin = { userId: 's1', role: UserRole.SUPERADMIN };
+
+const entitlements = { assertCanAddUser: jest.fn().mockResolvedValue(undefined) };
 
 describe('UsersService.update tokenVersion', () => {
   let service: UsersService;
@@ -25,6 +28,7 @@ describe('UsersService.update tokenVersion', () => {
       providers: [
         UsersService,
         { provide: getRepositoryToken(User), useValue: repo },
+        { provide: EntitlementsService, useValue: entitlements },
       ],
     }).compile();
     service = module.get(UsersService);
@@ -56,6 +60,7 @@ describe('UsersService.findActiveAuthContext', () => {
       providers: [
         UsersService,
         { provide: getRepositoryToken(User), useValue: repo },
+        { provide: EntitlementsService, useValue: entitlements },
       ],
     }).compile();
     await module.get(UsersService).findActiveAuthContext('u1', 't1');
@@ -100,6 +105,7 @@ describe('UsersService privilege rules', () => {
       providers: [
         UsersService,
         { provide: getRepositoryToken(User), useValue: repo },
+        { provide: EntitlementsService, useValue: entitlements },
       ],
     }).compile();
     service = module.get(UsersService);
@@ -170,5 +176,38 @@ describe('UsersService privilege rules', () => {
     await service.remove('u1', 't1', superadmin);
     expect(repo.save).toHaveBeenCalledTimes(1);
     expect(repo.remove).toHaveBeenCalledTimes(1);
+  });
+
+  describe('plan maxUsers limit', () => {
+    const limit = () =>
+      new ForbiddenException({ code: 'PLAN_LIMIT_REACHED', limit: 'maxUsers' });
+
+    it('create is blocked when the plan limit is reached', async () => {
+      repo.findOne.mockResolvedValue(null);
+      entitlements.assertCanAddUser.mockRejectedValueOnce(limit());
+      await expect(
+        service.create(newUser(UserRole.CASHIER), 't1', admin),
+      ).rejects.toThrow(ForbiddenException);
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('reactivating an inactive user is checked; other updates are not', async () => {
+      repo.findOne.mockResolvedValue({ ...target(UserRole.CASHIER), isActive: false });
+      entitlements.assertCanAddUser.mockRejectedValueOnce(limit());
+      await expect(
+        service.update('u1', { isActive: true }, 't1', admin),
+      ).rejects.toThrow(ForbiddenException);
+      expect(repo.save).not.toHaveBeenCalled();
+      entitlements.assertCanAddUser.mockClear();
+      repo.findOne.mockResolvedValue({ ...target(UserRole.CASHIER), isActive: true });
+      await service.update('u1', { name: 'N2' }, 't1', admin);
+      expect(entitlements.assertCanAddUser).not.toHaveBeenCalled();
+    });
+
+    it('a superadmin user does not consume a slot', async () => {
+      repo.findOne.mockResolvedValue(null);
+      await service.create(newUser(UserRole.SUPERADMIN), 't1', superadmin);
+      expect(entitlements.assertCanAddUser).not.toHaveBeenCalled();
+    });
   });
 });

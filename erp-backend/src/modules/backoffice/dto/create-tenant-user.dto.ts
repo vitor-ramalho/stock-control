@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsEmail,
   IsEnum,
   IsNotEmpty,
@@ -25,4 +26,9 @@ export class CreateTenantUserDto {
   @IsOptional()
   @IsEnum(UserRole)
   role?: UserRole;
+
+  /** Superadmin override of the plan's maxUsers; audited. */
+  @IsOptional()
+  @IsBoolean()
+  ignoreLimit?: boolean;
 }

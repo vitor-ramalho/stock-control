@@ -11,6 +11,7 @@ import * as bcrypt from 'bcrypt';
 import { User, UserRole } from './entities/user.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import { revokesSessions } from './session-revocation';
 
 export interface Actor {
@@ -23,6 +24,7 @@ export class UsersService {
   constructor(
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   /** Privilege checks; must run before any write. `target` is set for update/remove. */
@@ -59,6 +61,9 @@ export class UsersService {
       throw new BadRequestException('TenantId is required');
     }
     this.assertCanManage(actor, undefined, createUserDto.role);
+    if (createUserDto.role !== UserRole.SUPERADMIN) {
+      await this.entitlements.assertCanAddUser(tenantId);
+    }
 
     const existingUser = await this.userRepository.findOne({
       where: { email: createUserDto.email, tenantId },
@@ -142,6 +147,13 @@ export class UsersService {
   ): Promise<User> {
     const user = await this.findOne(id, tenantId);
     this.assertCanManage(actor, user, updateUserDto.role);
+    if (
+      updateUserDto.isActive === true &&
+      !user.isActive &&
+      user.role !== UserRole.SUPERADMIN
+    ) {
+      await this.entitlements.assertCanAddUser(tenantId);
+    }
 
     const updateData: UpdateUserDto = { ...updateUserDto };
     if (updateData.password) {

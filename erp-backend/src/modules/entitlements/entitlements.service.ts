@@ -41,6 +41,11 @@ export interface TenantState {
 
 export type LimitName = keyof PlanLimits;
 
+export interface Usage {
+  users: number;
+  openCashRegisters: number;
+}
+
 @Injectable()
 export class EntitlementsService {
   // shortcut: per-process cache; a toggle on another instance is seen after <=30s. Move to Redis if scaled out.
@@ -193,6 +198,25 @@ export class EntitlementsService {
     if (after.effective.has(ModuleKey.FINANCEIRO)) {
       await seedFinanceCategories(manager, tenantId);
     }
+  }
+
+  /** Active non-superadmin users and OPEN registers: what the plan limits count. */
+  async usage(
+    tenantId: string,
+    manager: EntityManager = this.dataSource.manager,
+  ): Promise<Usage> {
+    const [row]: { users: number; registers: number }[] = await manager.query(
+      `SELECT
+         (SELECT count(*)::int FROM users WHERE "tenantId" = $1 AND "isActive" = true AND role <> 'superadmin') AS users,
+         (SELECT count(*)::int FROM cash_registers WHERE "tenantId" = $1 AND status = 'open') AS registers`,
+      [tenantId],
+    );
+    return { users: row.users, openCashRegisters: row.registers };
+  }
+
+  /** Call before creating or reactivating a non-superadmin user. */
+  async assertCanAddUser(tenantId: string) {
+    await this.assertLimit(tenantId, 'maxUsers', (await this.usage(tenantId)).users);
   }
 
   /** 403 PLAN_LIMIT_REACHED when `current` has already reached the plan limit (null/absent = ilimitado). */

@@ -9,18 +9,13 @@ import { addDays } from '../finance/finance-schedule';
 import { localDay } from '../recurrence/recurrence-schedule';
 import { BackofficeAuditService } from './backoffice-audit.service';
 import { SetSubscriptionDto } from './dto/subscription.dto';
-import { EntitlementsService, LimitName } from './entitlements.service';
+import { EntitlementsService, LimitName, Usage } from './entitlements.service';
 import { Plan } from './entities/plan.entity';
 import { TenantSubscription } from './entities/tenant-subscription.entity';
 import { subscriptionAccess } from './subscription-access';
 import { toPlanView } from './plans.service';
 
 export const DEFAULT_TRIAL_DAYS = 14;
-
-export interface Usage {
-  users: number;
-  openCashRegisters: number;
-}
 
 @Injectable()
 export class SubscriptionService {
@@ -30,24 +25,13 @@ export class SubscriptionService {
     private readonly entitlements: EntitlementsService,
   ) {}
 
-  /** Active non-superadmin users and OPEN registers: what the plan limits count. */
-  async usage(tenantId: string, manager: EntityManager = this.dataSource.manager): Promise<Usage> {
-    const [row]: { users: number; registers: number }[] = await manager.query(
-      `SELECT
-         (SELECT count(*)::int FROM users WHERE "tenantId" = $1 AND "isActive" = true AND role <> 'superadmin') AS users,
-         (SELECT count(*)::int FROM cash_registers WHERE "tenantId" = $1 AND status = 'open') AS registers`,
-      [tenantId],
-    );
-    return { users: row.users, openCashRegisters: row.registers };
-  }
-
   async get(tenantId: string) {
     const sub = await this.dataSource.getRepository(TenantSubscription).findOne({
       where: { tenantId },
       relations: { plan: true },
     });
     if (!sub) throw new NotFoundException('Assinatura não encontrada');
-    return this.view(sub, await this.usage(tenantId));
+    return this.view(sub, await this.entitlements.usage(tenantId));
   }
 
   async set(actorUserId: string, tenantId: string, dto: SetSubscriptionDto) {

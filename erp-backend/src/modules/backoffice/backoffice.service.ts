@@ -7,11 +7,12 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { ILike, In, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { Tenant } from '../tenant/entities/tenant.entity';
-import { User } from '../users/entities/user.entity';
+import { User, UserRole } from '../users/entities/user.entity';
 import { revokesSessions } from '../users/session-revocation';
 import { BackofficeAuditService } from '../entitlements/backoffice-audit.service';
 import { UpdateTenantStatusDto } from '../entitlements/dto/subscription.dto';
 import { TenantSubscription } from '../entitlements/entities/tenant-subscription.entity';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import { SubscriptionService } from '../entitlements/subscription.service';
 import { subscriptionAccess } from '../entitlements/subscription-access';
 import { localDay } from '../recurrence/recurrence-schedule';
@@ -27,6 +28,7 @@ export class BackofficeService {
     private readonly userRepository: Repository<User>,
     private readonly audit: BackofficeAuditService,
     private readonly subscriptions: SubscriptionService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   async findAllTenants(page = 1, pageSize = 20, search?: string) {
@@ -123,6 +125,10 @@ export class BackofficeService {
       );
     }
 
+    if (dto.role !== UserRole.SUPERADMIN && !dto.ignoreLimit) {
+      await this.entitlements.assertCanAddUser(tenantId);
+    }
+
     const hashedPassword = await bcrypt.hash(dto.password, 10);
 
     const user = this.userRepository.create({
@@ -139,6 +145,7 @@ export class BackofficeService {
       userId: savedUser.id,
       email: savedUser.email,
       role: savedUser.role,
+      ignoredLimit: !!dto.ignoreLimit,
     });
     return this.sanitizeUser(savedUser);
   }
@@ -185,6 +192,14 @@ export class BackofficeService {
           'Já existe um usuário com este e-mail nesta empresa',
         );
       }
+    }
+
+    if (
+      dto.isActive === true &&
+      !user.isActive &&
+      user.role !== UserRole.SUPERADMIN
+    ) {
+      await this.entitlements.assertCanAddUser(tenantId);
     }
 
     if (revokesSessions(user, dto)) {

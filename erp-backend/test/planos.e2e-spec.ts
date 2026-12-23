@@ -76,6 +76,7 @@ describe('Planos E2E', () => {
 
   afterAll(async () => {
     await ds.query(`DELETE FROM backoffice_audit_log WHERE "actorUserId" = $1`, [rootId]);
+    await ds.query(`DELETE FROM cash_registers WHERE "tenantId" = ANY($1)`, [created.tenants]);
     await ds.query(`DELETE FROM financial_categories WHERE "tenantId" = ANY($1)`, [created.tenants]);
     await ds.query(`DELETE FROM tenant_subscriptions WHERE "tenantId" = ANY($1)`, [created.tenants]);
     await ds.query(`DELETE FROM users WHERE "tenantId" = ANY($1)`, [created.tenants]);
@@ -476,6 +477,91 @@ describe('Planos E2E', () => {
         subscriptionStatus: 'inadimplente',
         accessState: 'inadimplente',
       });
+    });
+  });
+
+  describe('limits (B4)', () => {
+    let planIds: Record<string, string>;
+    beforeAll(async () => {
+      const rows = await ds.query(`SELECT id, slug FROM plans`);
+      planIds = Object.fromEntries(rows.map((r: { id: string; slug: string }) => [r.slug, r.id]));
+    });
+    const newUser = (email: string) => ({ email, password: 'Passw0rd!', name: 'N', role: 'cashier' });
+
+    it('AC14: 4th user on maxUsers=3 is 403 PLAN_LIMIT_REACHED; reactivation too; superadmin can ignore (audited)', async () => {
+      const t = await mkTenant('ac14');
+      await subscribe(t.id, planIds['essencial']);
+      await mkUser(t.id, `adm-ac14-${suffix}@pl.test`, 'admin');
+      await mkUser(t.id, `m-ac14-${suffix}@pl.test`, 'manager');
+      await mkUser(t.id, `c-ac14-${suffix}@pl.test`, 'cashier');
+      const [{ id: inactiveId }] = await ds.query(
+        `INSERT INTO users ("tenantId", email, name, role, "isActive", password) VALUES ($1,$2,'T','cashier',false,'x') RETURNING id`,
+        [t.id, `off-ac14-${suffix}@pl.test`],
+      );
+      const admin = await login(`adm-ac14-${suffix}@pl.test`, t.slug);
+
+      const blocked = await http().post('/users').set(bearer(admin)).send(newUser(`n-${suffix}@ac14.test`)).expect(403);
+      expect(blocked.body).toMatchObject({ code: 'PLAN_LIMIT_REACHED', limit: 'maxUsers', max: 3, current: 3 });
+      const react = await http().patch(`/users/${inactiveId}`).set(bearer(admin)).send({ isActive: true }).expect(403);
+      expect(react.body.code).toBe('PLAN_LIMIT_REACHED');
+      // unrelated edits are never blocked
+      await http().patch(`/users/${inactiveId}`).set(bearer(admin)).send({ name: 'Renamed' }).expect(200);
+
+      const bo = await http().post(`/backoffice/tenants/${t.id}/users`).set(bearer(root)).send(newUser(`bo-${suffix}@ac14.test`)).expect(403);
+      expect(bo.body.code).toBe('PLAN_LIMIT_REACHED');
+      await http().patch(`/backoffice/tenants/${t.id}/users/${inactiveId}/status`).set(bearer(root)).send({ isActive: true }).expect(403);
+      await http().post(`/backoffice/tenants/${t.id}/users`).set(bearer(root)).send({ ...newUser(`ign-${suffix}@ac14.test`), ignoreLimit: true }).expect(201);
+      const [{ n }] = await ds.query(
+        `SELECT count(*)::int n FROM backoffice_audit_log WHERE "tenantId" = $1 AND action = 'user.create' AND payload->>'ignoredLimit' = 'true'`,
+        [t.id],
+      );
+      expect(n).toBe(1);
+
+      // raising the plan unblocks creation (usage now 4 <= completo's unlimited)
+      await http().put(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).send({ planId: planIds['completo'], status: 'ativo' }).expect(200);
+      await http().post('/users').set(bearer(admin)).send(newUser(`ok-${suffix}@ac14.test`)).expect(201);
+    });
+
+    it('legado tenants have no limits', async () => {
+      const t = await mkTenant('lim-legado');
+      await subscribe(t.id, planIds['legado']);
+      await mkUser(t.id, `adm-lg-${suffix}@pl.test`, 'admin');
+      const admin = await login(`adm-lg-${suffix}@pl.test`, t.slug);
+      for (const n of [1, 2, 3, 4]) await http().post('/users').set(bearer(admin)).send(newUser(`l${n}-${suffix}@lg.test`)).expect(201);
+    });
+
+    it('AC15: two parallel opens on maxOpenCashRegisters=1 -> exactly one 201, the other 403', async () => {
+      const t = await mkTenant('ac15');
+      await subscribe(t.id, planIds['essencial']);
+      await mkUser(t.id, `a-ac15-${suffix}@pl.test`, 'cashier');
+      await mkUser(t.id, `b-ac15-${suffix}@pl.test`, 'cashier');
+      const a = await login(`a-ac15-${suffix}@pl.test`, t.slug);
+      const b = await login(`b-ac15-${suffix}@pl.test`, t.slug);
+      const open = (tok: string) => http().post('/cash/open').set(bearer(tok)).send({ initialBalance: 10 });
+      const [r1, r2] = await Promise.all([open(a), open(b)]);
+      expect([r1.status, r2.status].sort()).toEqual([201, 403]);
+      const denied = r1.status === 403 ? r1 : r2;
+      expect(denied.body).toMatchObject({ code: 'PLAN_LIMIT_REACHED', limit: 'maxOpenCashRegisters', max: 1, current: 1 });
+      const [{ n }] = await ds.query(`SELECT count(*)::int n FROM cash_registers WHERE "tenantId" = $1 AND status = 'open'`, [t.id]);
+      expect(n).toBe(1);
+      // the same user still gets the existing message, and closing frees the slot
+      const winner = r1.status === 201 ? a : b;
+      const loser = r1.status === 201 ? b : a;
+      await open(winner).expect(400);
+      await http().post('/cash/close').set(bearer(winner)).send({ finalBalance: 10 });
+      await open(loser).expect(201);
+      await ds.query(`DELETE FROM cash_registers WHERE "tenantId" = $1`, [t.id]);
+    });
+
+    it('unlimited plans open several registers at once', async () => {
+      const t = await mkTenant('unl');
+      await subscribe(t.id, planIds['completo']);
+      await mkUser(t.id, `a-unl-${suffix}@pl.test`, 'cashier');
+      await mkUser(t.id, `b-unl-${suffix}@pl.test`, 'cashier');
+      const a = await login(`a-unl-${suffix}@pl.test`, t.slug);
+      const b = await login(`b-unl-${suffix}@pl.test`, t.slug);
+      await Promise.all([a, b].map((tok) => http().post('/cash/open').set(bearer(tok)).send({ initialBalance: 0 }).expect(201)));
+      await ds.query(`DELETE FROM cash_registers WHERE "tenantId" = $1`, [t.id]);
     });
   });
 });

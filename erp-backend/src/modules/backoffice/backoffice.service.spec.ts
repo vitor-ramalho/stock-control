@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import { SubscriptionService } from '../entitlements/subscription.service';
 import { BackofficeService } from './backoffice.service';
 import { BackofficeAuditService } from '../entitlements/backoffice-audit.service';
@@ -35,6 +36,7 @@ describe('BackofficeService.updateTenantUser tokenVersion', () => {
         { provide: getRepositoryToken(User), useValue: userRepo },
         { provide: BackofficeAuditService, useValue: audit },
         { provide: SubscriptionService, useValue: {} },
+        { provide: EntitlementsService, useValue: {} },
       ],
     }).compile();
     service = module.get(BackofficeService);
@@ -78,6 +80,7 @@ describe('BackofficeService audit', () => {
         { provide: getRepositoryToken(User), useValue: userRepo },
         { provide: BackofficeAuditService, useValue: audit },
         { provide: SubscriptionService, useValue: {} },
+        { provide: EntitlementsService, useValue: {} },
       ],
     }).compile();
     await moduleRef
