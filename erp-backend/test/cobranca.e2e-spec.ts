@@ -600,6 +600,123 @@ describe('Cobranca E2E', () => {
     });
   });
 
+  describe('B5 reminders and overdue', () => {
+    type Item = {
+      chargeId: string;
+      titleId: string;
+      phone: string | null;
+      waUrl: string | null;
+    };
+    type Group = { offset: number; kind: string; items: Item[] };
+    const todayQueue = async (token = tok.cashier) =>
+      (await get('/charges/reminders/today', token).expect(200)).body as {
+        date: string;
+        groups: Group[];
+      };
+    const find = (q: { groups: Group[] }, titleId: string) =>
+      q.groups
+        .flatMap((g) => g.items.map((i) => ({ ...i, g })))
+        .find((i) => i.titleId === titleId);
+
+    it('AC19/20: queue groups by offset, creates charges lazily once, wa.me link, POST removes the item', async () => {
+      const ana = await mkCustomer(ids.a, 'Carla Dias', '31 98888-7777');
+      const before = await mkTitle(ids.a, 3, 250, ana, 'Fila antes');
+      const same = await mkTitle(ids.a, 0, 300, ana, 'Fila hoje');
+      const late = await mkTitle(ids.a, -3, 180, ana, 'Fila atraso');
+      const noPhone = await mkTitle(ids.a, 3, 120, null, 'Fila sem fone');
+      const off = await mkTitle(ids.a, 1, 99, ana, 'Fora do offset');
+      const q = await todayQueue();
+      const cases: [string, number, string][] = [
+        [before.id, -3, 'antes'],
+        [same.id, 0, 'hoje'],
+        [late.id, 3, 'atraso'],
+      ];
+      for (const [id, offset, kind] of cases) {
+        const it = find(q, id)!;
+        expect(it.g).toMatchObject({ offset, kind });
+        expect(it.phone).toBe('5531988887777');
+        expect(it.waUrl).toContain('https://wa.me/5531988887777?text=');
+      }
+      expect(decodeURIComponent(find(q, late.id)!.waUrl!)).toContain(
+        'venceu em',
+      );
+      const np = find(q, noPhone.id)!;
+      expect(np.phone).toBeNull();
+      expect(np.waUrl).toBeNull();
+      expect(find(q, off.id)).toBeUndefined();
+
+      await todayQueue(tok.manager);
+      const n = await ds.query(
+        `SELECT count(*)::int AS n FROM charges WHERE "titleId" = $1`,
+        [before.id],
+      );
+      expect(n[0].n).toBe(1);
+
+      const item = find(q, before.id)!;
+      const rec = await post(
+        `/charges/${item.chargeId}/reminders`,
+        tok.cashier,
+        { offset: -3 },
+      ).expect(201);
+      expect(rec.body.id).toBeDefined();
+      await post(`/charges/${item.chargeId}/reminders`, tok.manager, {
+        offset: -3,
+      }).expect(409);
+      expect(find(await todayQueue(), before.id)).toBeUndefined();
+      expect(find(await todayQueue(), same.id)).toBeDefined();
+      await post(`/charges/${item.chargeId}/cancel`, tok.cashier).expect(403);
+      await post(`/charges/${item.chargeId}/reminders`, tok.adminB, {
+        offset: 0,
+      }).expect(404);
+    });
+
+    it('AC21: overdue view groups per customer, fees to date, sorted by total desc', async () => {
+      await http()
+        .put('/charges/settings')
+        .set(bearer(tok.admin))
+        .send(settingsBody({ feesEnabled: true }))
+        .expect(200);
+      const x = await mkCustomer(ids.a, 'Eva Inadimplente', null);
+      const y = await mkCustomer(ids.a, 'Diego Atrasado', null);
+      const t10 = await mkTitle(ids.a, -10, 450, x, 'Atraso 10');
+      await mkTitle(ids.a, -3, 180, x, 'Atraso 3');
+      await mkTitle(ids.a, -1, 300, y, 'Atraso 1');
+      const c = (await post('/charges', tok.admin, { titleId: t10.id })).body;
+      const res = (await get('/charges/overdue', tok.manager).expect(200)).body;
+      const names = res.customers.map((g: { name: string }) => g.name);
+      const gx = res.customers.find(
+        (g: { name: string }) => g.name === 'Eva Inadimplente',
+      );
+      const gy = res.customers.find(
+        (g: { name: string }) => g.name === 'Diego Atrasado',
+      );
+      expect(gx.rows).toHaveLength(2);
+      expect(names.indexOf('Eva Inadimplente')).toBeLessThan(
+        names.indexOf('Diego Atrasado'),
+      );
+      const r10 = gx.rows.find(
+        (r: { titleId: string }) => r.titleId === t10.id,
+      );
+      // 450: fine 9.00 + interest 450*1%*10/30 = 1.50
+      expect(r10).toMatchObject({
+        daysLate: 10,
+        balance: 450,
+        fine: 9,
+        interest: 1.5,
+        total: 460.5,
+        chargeId: c.id,
+      });
+      expect(
+        gx.rows.find((r: { titleId: string }) => r.titleId !== t10.id).chargeId,
+      ).toBeNull();
+      expect(gy.total).toBeGreaterThan(300);
+      expect(res.kpis.oldestDaysLate).toBeGreaterThanOrEqual(10);
+      expect(res.kpis.customers).toBeGreaterThanOrEqual(2);
+      await get('/charges/overdue', tok.cashier).expect(403);
+      await get('/charges/overdue', tok.adminB).expect(200);
+    });
+  });
+
   describe('public rate limit', () => {
     it('AC14: public endpoint answers 429 once the per-IP window is exhausted', async () => {
       const statuses: number[] = [];

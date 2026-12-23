@@ -108,7 +108,7 @@ export class ChargesService {
     return c;
   }
 
-  private async phones(tenantId: string, titles: TitleView[]) {
+  async phones(tenantId: string, titles: TitleView[]) {
     const ids = [
       ...new Set(
         titles.map((t) => t.customerId).filter((x): x is string => !!x),

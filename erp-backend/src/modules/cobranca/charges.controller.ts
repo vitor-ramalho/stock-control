@@ -19,11 +19,13 @@ import { ModuleKey } from '../entitlements/module-keys';
 import { RequiresModule } from '../entitlements/requires-module.decorator';
 import { UserRole } from '../users/entities/user.entity';
 import { ChargeSettingsService } from './charge-settings.service';
+import { ChargeRemindersService } from './charge-reminders.service';
 import { ChargesService } from './charges.service';
 import {
   ChargePaymentDto,
   CreateChargeDto,
   ListChargesDto,
+  ReminderDto,
   UpsertChargeSettingsDto,
 } from './dto/cobranca.dto';
 
@@ -39,6 +41,7 @@ export class ChargesController {
   constructor(
     private readonly charges: ChargesService,
     private readonly settings: ChargeSettingsService,
+    private readonly reminders: ChargeRemindersService,
   ) {}
 
   @Get('settings')
@@ -54,6 +57,31 @@ export class ChargesController {
     @Body() dto: UpsertChargeSettingsDto,
   ) {
     return this.settings.upsert(tenantId, user.userId, dto);
+  }
+
+  @Get('reminders/today')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.CASHIER)
+  remindersToday(
+    @TenantId() tenantId: string,
+    @CurrentUser() user: AuthUserPayload,
+  ) {
+    return this.reminders.today(tenantId, user.userId);
+  }
+
+  @Get('overdue')
+  overdue(@TenantId() tenantId: string) {
+    return this.reminders.overdue(tenantId);
+  }
+
+  @Post(':id/reminders')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.CASHIER)
+  remind(
+    @TenantId() tenantId: string,
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReminderDto,
+  ) {
+    return this.reminders.record(tenantId, user.userId, id, dto.offset);
   }
 
   @Post()

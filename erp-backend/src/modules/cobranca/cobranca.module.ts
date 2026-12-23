@@ -4,6 +4,7 @@ import { EntitlementsModule } from '../entitlements/entitlements.module';
 import { FinanceModule } from '../finance/finance.module';
 import { StaticPixAdapter } from './adapters/static-pix.adapter';
 import { StubPaymentAdapter } from './adapters/stub.adapter';
+import { ChargeRemindersService } from './charge-reminders.service';
 import { ChargeSettingsService } from './charge-settings.service';
 import { ChargesController } from './charges.controller';
 import { ChargesService } from './charges.service';
@@ -24,6 +25,7 @@ import { PublicChargesController } from './public-charges.controller';
   providers: [
     ChargesService,
     ChargeSettingsService,
+    ChargeRemindersService,
     {
       provide: PaymentProviderPort,
       useFactory: () =>
