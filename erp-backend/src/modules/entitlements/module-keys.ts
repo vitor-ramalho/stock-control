@@ -10,6 +10,7 @@ export enum ModuleKey {
   RECORRENCIA = 'recorrencia',
   INTEGRACAO_AGENDADOR = 'integracao_agendador',
   FINANCEIRO = 'financeiro',
+  COBRANCA = 'cobranca',
 }
 
 export const MODULE_KEYS: ModuleKey[] = Object.values(ModuleKey);
@@ -21,6 +22,7 @@ export const MODULE_DEPENDENCIES: Partial<Record<ModuleKey, ModuleKey[]>> = {
   [ModuleKey.INTEGRACAO_AGENDADOR]: [ModuleKey.SERVICOS],
   [ModuleKey.NFCE]: [ModuleKey.PDV],
   [ModuleKey.PDV]: [ModuleKey.CAIXA],
+  [ModuleKey.COBRANCA]: [ModuleKey.FINANCEIRO],
 };
 
 /** Modules every new tenant starts with (the original softV Caixa product). */
