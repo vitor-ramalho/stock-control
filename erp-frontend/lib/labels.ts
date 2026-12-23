@@ -89,6 +89,7 @@ export const MODULE_KEYS = [
   'nfse',
   'recorrencia',
   'integracao_agendador',
+  'financeiro',
 ] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
@@ -101,6 +102,7 @@ export const MODULE_INFO: Record<ModuleKey, { label: string; description: string
   nfse: { label: 'NFS-e', description: 'Emissão de NFS-e a partir das ordens de serviço.' },
   recorrencia: { label: 'Recorrência', description: 'Contratos que geram cobranças automaticamente.' },
   integracao_agendador: { label: 'Integração Agendador', description: 'Recebe ordens de serviço do sistema de agendamento.' },
+  financeiro: { label: 'Financeiro', description: 'Contas a pagar e receber, fluxo de caixa e DRE.' },
 };
 
 export function moduleLabel(key: string): string {
@@ -194,3 +196,25 @@ export function nfseEnvironmentLabel(mode: 'STUB' | 'NACIONAL' | undefined, env:
   if (mode === 'STUB') return 'Simulador (STUB)';
   return env === 'PRODUCTION' ? 'Produção' : 'Produção restrita';
 }
+
+export const TITLE_STATUSES = ['aberto', 'parcial', 'pago', 'cancelado'] as const;
+export type TitleStatus = (typeof TITLE_STATUSES)[number];
+
+const TITLE_STATUS_LABELS: Record<TitleStatus | 'vencido', string> = {
+  aberto: 'Em aberto',
+  parcial: 'Parcial',
+  pago: 'Pago',
+  cancelado: 'Cancelado',
+  vencido: 'Vencido',
+};
+
+export function titleStatusLabel(status?: string | null): string {
+  if (!status) return '-';
+  return TITLE_STATUS_LABELS[status as TitleStatus | 'vencido'] ?? status;
+}
+
+export type TitleType = 'pagar' | 'receber';
+export const titleTypeLabel = (t: TitleType) => (t === 'pagar' ? 'Contas a pagar' : 'Contas a receber');
+
+const TITLE_ORIGIN_LABELS: Record<string, string> = { manual: 'Manual', os: 'Ordem de serviço', recorrencia: 'Recorrência' };
+export const titleOriginLabel = (o?: string | null) => (o ? (TITLE_ORIGIN_LABELS[o] ?? o) : '-');
