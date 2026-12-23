@@ -9,7 +9,18 @@ Branch `audit/lancamento` (a partir de `origin/master`, que é o que está no ar
 
 - **Produção**, só leitura e sem login: `curl` de `/`, `/login`, `/register`, `/termos`, `/privacidade`, rota inexistente, `/robots.txt`, `/sitemap.xml`, `/favicon.ico`, `/icon.svg` (status, tamanho, `<head>`, headers).
 - **Local**: front em `next dev -p 4101`, no navegador embutido em desktop e em **390×844** (`resize_window`, restaurado ao final). Foram testados a landing, o menu mobile, `/register` (validação vazia e envio), `/login` (envio), a rota inexistente e o layout do app em `/pos`, este com uma sessão falsa no `localStorage` (apagada depois), para ver o layout sem backend.
-- **Sem banco:** o Docker do Mac está travado (`docker ps` não responde e o Postgres em `localhost:55432` fecha a conexão), então a API (`:4100`) não subiu. Os envios de cadastro e login testaram o **estado de erro com a API fora do ar**. A jornada até a venda no PDV vale pelo resultado da 1ª rodada.
+- **Primeiro sem banco** (o Docker estava travado): os envios de cadastro e login testaram o **estado de erro com a API fora do ar**.
+- **Depois com banco**, quando o Docker foi reiniciado: API em `:4100` (`erp_fin` em `localhost:55432`, `FISCAL_TRANSMISSION_MODE=MOCK`, `NFSE_TRANSMISSION_MODE=STUB`) e front em `:4101`. **Jornada completa pela interface, com uma empresa nova**:
+  1. Cadastro em 390px.
+  2. Login antes da liberação.
+  3. Liberação feita direto no banco (`tenants.isActive = true`, o que o backoffice faria).
+  4. Login com senha errada e depois com a certa.
+  5. Painel em 390px.
+  6. Abertura de caixa com R$ 100.
+  7. Cadastro do 1º produto (envio vazio e válido).
+  8. PDV: carrinho, finalizar em dinheiro sem valor recebido (erro) e com R$ 20 (sucesso).
+
+  Os erros da API foram conferidos por `curl` (cadastro duplicado e payload inválido). A empresa de teste foi apagada do `erp_fin` no final.
 - `tsc --noEmit` e `next build` (export estático) antes e depois da correção desta rodada. O HTML gerado em `out/` foi conferido página por página.
 
 ## O que mudou desde a 1ª rodada
@@ -21,6 +32,16 @@ Branch `audit/lancamento` (a partir de `origin/master`, que é o que está no ar
 - **Achado novo (menor):** a rota do app gera erro de hidratação do React no dev (o layout lê a sessão do `localStorage` no cliente, então o HTML estático é "Carregando..." e o cliente renderiza a sidebar). O React se recupera, mas é ruído no console e um re-render a mais.
 - **Achado novo (menor):** o `out/404.html` tem dois `<title>` ("404: This page could not be found." e "softV Caixa"). Some quando existir um `app/not-found.tsx`.
 
+### Achados da jornada com banco (2ª rodada)
+
+- ✅ **A jornada funciona de ponta a ponta para uma empresa nova.** Cadastro → "Conta criada! Aguarde a ativação pela nossa equipe para entrar." → redirect para `/login`. Depois da liberação: login → painel ("Teste grátis ativo.") → "Caixa aberto com sucesso!" → "Produto criado com sucesso" (a categoria não é obrigatória) → PDV → "Venda concluída!" com recibo, troco de R$ 1,10 e os botões "Imprimir recibo" e "Nova venda". Os loadings apareceram ("Criando conta...").
+- ⚠️ **Login antes da liberação** mostra "Empresa inativa. Entre em contato com o suporte.". Para quem acabou de se cadastrar, "inativa" assusta, e a mensagem não diz como falar com o suporte (sem WhatsApp). Melhor algo como "Seu cadastro está em análise. Fale com a gente no WhatsApp…".
+- ❌ **Erros da API em inglês chegam crus no toast.** Cadastro duplicado → `409 "Tenant name or slug already exists"`, e o front mostra a `message` tal como vem (`hooks/use-auth.ts:70`). O payload inválido devolve array em inglês (`"user.email must be an email"`, `"user.password must be longer than or equal to 6 characters"`). O caso do duplicado é real na jornada, porque o zod do front não o pega.
+- ⚠️ **`SALES_WHATSAPP` no `.env` local é o número de exemplo** (`5531999999999`), então o banner "Falar com a softV" do app aponta para um número falso no ambiente local. Em produção, `deploy/docker-compose.prod.yml:36` usa `${SALES_WHATSAPP:-5531973104849}`, que está certo **desde que o `deploy/.env` do servidor não defina o placeholder** (não verificado: o servidor exige acesso).
+- ⚠️ **Acessibilidade no PDV:** os botões de −, + e remover item do carrinho não têm nome acessível (o leitor de tela lê só "botão"). O campo "Quantidade" do produto começa com "0" e digitar "10" vira "010" (o valor final ficou certo, mas confunde).
+- ❌ **App em 390px com dados reais:** no painel, a sidebar de 256px empurra os cards, que ficam cortados ("R$ 0,0…"), e o banner de teste quebra uma palavra por linha.
+- Console: o erro de hidratação aparece em toda tela do app (dev). Nenhum outro erro durante a venda.
+
 ## Resumo item a item
 
 | # | Item | Status | Evidência |
@@ -30,9 +51,9 @@ Branch `audit/lancamento` (a partir de `origin/master`, que é o que está no ar
 | 3 | Títulos e descrições | ✅ na branch (páginas públicas) | `out/`: `/` "Estoque, PDV, caixa e NFC-e no mesmo sistema", `/login` "Entrar \| softV Caixa", `/register` "Criar conta \| softV Caixa", `/termos` "Termos de uso \| softV Caixa", `/privacidade` "Política de privacidade \| softV Caixa", `/pagar` "Pagamento via PIX \| softV Caixa" (noindex), cada uma com descrição própria em pt-BR. As rotas do app (`/dashboard`, `/pos`…) ficam com "softV Caixa" e a descrição padrão. São telas logadas, mas indexáveis (P11). |
 | 4 | Open Graph e favicon | ⚠️ na branch / ❌ em produção | `out/*.html` têm `og:title`, `og:description`, `og:image=https://erp.softv.cloud/icons/icon-512.png`, `og:locale=pt_BR` e `<link rel="icon" href="/icon.svg">`. Produção: nenhuma tag `og:*` e nenhum `<link rel="icon">`, e `/favicon.ico` dá 404. Fica ⚠️ porque a imagem é o ícone quadrado de 512px e não um banner 1200×630. |
 | 5 | robots.txt e sitemap.xml | ✅ na branch / ❌ em produção | `out/robots.txt`: `Allow: /` + `Sitemap:`. `out/sitemap.xml`: `/`, `/register`, `/login`, `/termos`, `/privacidade`. Nenhuma rota interna aparece (nem `/backoffice`). Produção: os dois dão 404. |
-| 6 | Alt text e acessibilidade | ⚠️ | Alt: o logo (`components/landing/brand.tsx`) usa `alt=""` decorativo ao lado do texto da marca e os QR usam `alt="QR Code PIX"`. Ícones lucide com `aria-hidden`. **Alvos de toque < 48px** medidos em 390px: os links do menu mobile "Recursos", "Como funciona", "Contato" e "Entrar" (342×20), "Criar conta" no menu (342×44), "Crie sua conta" (99×18), "Termos de uso" (95×20), "Política de privacidade" (146×20) e o botão do menu (44×44). Contraste não foi medido com ferramenta. |
-| 7 | Navegação e CTA mobile | ⚠️ landing / ❌ app | Landing em 390px: o menu abre e fecha, não há scroll horizontal (`scrollWidth` = 390) e os CTAs estão ao alcance do polegar. **App em 390px: a sidebar `w-64` (`components/layout/sidebar.tsx:67`) ocupa 256px e sobram 134px para o conteúdo** (medido em `/pos`). Não há como recolher. |
-| 8 | Estados de loading, erro e sucesso | ⚠️ | ✅ Cadastro vazio: 6 mensagens em pt-BR por campo. ✅ Botões com loading ("Criando conta...", "Entrando..."). ✅ PDV (1ª rodada): caixa fechado, erro de valor recebido e "Venda concluída!". ✅ (corrigido agora) O `ErrorState` estava em inglês. ⚠️ Com a API fora do ar, só "Falha ao criar conta" / "Falha no login", sem indicar problema de conexão, mais `AxiosError` não tratado no console. ⚠️ Os erros de validação da API vêm em inglês e em array (1ª rodada). ⚠️ O sucesso do cadastro é um toast + redirect para `/login`, sem tela de "recebemos seu cadastro". |
+| 6 | Alt text e acessibilidade | ⚠️ | PDV: os botões −, + e remover do carrinho não têm `aria-label`. Alt: o logo (`components/landing/brand.tsx`) usa `alt=""` decorativo ao lado do texto da marca e os QR usam `alt="QR Code PIX"`. Ícones lucide com `aria-hidden`. **Alvos de toque < 48px** medidos em 390px: os links do menu mobile "Recursos", "Como funciona", "Contato" e "Entrar" (342×20), "Criar conta" no menu (342×44), "Crie sua conta" (99×18), "Termos de uso" (95×20), "Política de privacidade" (146×20) e o botão do menu (44×44). Contraste não foi medido com ferramenta. |
+| 7 | Navegação e CTA mobile | ⚠️ landing / ❌ app | Landing em 390px: o menu abre e fecha, não há scroll horizontal (`scrollWidth` = 390) e os CTAs estão ao alcance do polegar. **App em 390px: a sidebar `w-64` (`components/layout/sidebar.tsx:67`) ocupa 256px e sobram 134px para o conteúdo** (medido em `/pos`). Não há como recolher. Com dados reais, os cards do painel ficam cortados. |
+| 8 | Estados de loading, erro e sucesso | ⚠️ | ✅ Jornada real com banco: cadastro, login, abrir caixa, produto e venda, todos com loading e toast de sucesso em pt-BR, e a venda termina na tela "Venda concluída!". ❌ Cadastro duplicado mostra "Tenant name or slug already exists" (inglês, cru). ⚠️ Login antes da liberação: "Empresa inativa…". ✅ Cadastro vazio: 6 mensagens em pt-BR por campo. ✅ Botões com loading ("Criando conta...", "Entrando..."). ✅ PDV (1ª rodada): caixa fechado, erro de valor recebido e "Venda concluída!". ✅ (corrigido agora) O `ErrorState` estava em inglês. ⚠️ Com a API fora do ar, só "Falha ao criar conta" / "Falha no login", sem indicar problema de conexão, mais `AxiosError` não tratado no console. ⚠️ Os erros de validação da API vêm em inglês e em array (confirmado por `curl`). ⚠️ O sucesso do cadastro é um toast + redirect para `/login`, sem tela de "recebemos seu cadastro". |
 | 9 | Privacidade, termos e cookies | ⚠️ | `/termos` e `/privacidade` existem e estão no rodapé da landing. Não há banner de cookies, o que está certo: não há rastreamento, e a sessão em `localStorage` é essencial. Lacunas: a política não cita CNPJ nem controlador (grep "CNPJ" = 0), não fala de PIX, cobrança ou NFS-e (grep = 0) e não cita o armazenamento local. **`/register` não tem link para os termos nem para a privacidade** (links da página: só "Voltar para Início" e "Fazer login"). `/login` não tem rodapé. |
 | 10 | Analytics e contato | ❌ | Nenhum analytics: nenhum script de terceiros no HTML de produção, e grep por gtag/plausible/umami/clarity/posthog no front vazio. O `mailto:softv.admin@gmail.com` é clicável. O WhatsApp está correto só na branch. Não há telefone visível. **O cadastro não avisa a softV**: `AuthService.register` não manda e-mail nem WhatsApp (o lead só aparece no backoffice). |
 
@@ -56,7 +77,7 @@ Validação na 2ª rodada: `tsc --noEmit` sem erros, `next build` OK, e "Tentar 
 | P1 | 10 – lead invisível | Avisar a softV a cada novo cadastro (e-mail ou WhatsApp de vendas) com empresa, contato e slug. | M |
 | P2 | 1 – 404 | `app/not-found.tsx` em pt-BR (texto, "Voltar ao início" e "Falar no WhatsApp") + `handle_errors 404 { rewrite * /404.html; file_server }` no bloco `{$APP_DOMAIN}` do `deploy/Caddyfile`, como já existe no bloco do site. | P |
 | P3 | 8 – obrigado do cadastro | Tela "Recebemos seu cadastro" com próximos passos (prazo de liberação, WhatsApp, identificador da empresa) no lugar de toast + redirect. | P |
-| P4 | 8 – erros | Mensagens em pt-BR no `ValidationPipe` (`erp-backend/src/main.ts:22`). No front, tratar `message` em array e o erro de rede ("Sem conexão com o servidor, tente de novo"), e envolver `mutateAsync` de login e cadastro em `try/catch` (`app/login/page.tsx:38`, `app/register/page.tsx:50`). | P |
+| P4 | 8 – erros | Traduzir as exceções do `AuthService` (ex.: 409 → "Já existe uma empresa com esse nome"), trocar "Empresa inativa" por "Cadastro em análise" com o WhatsApp, e mensagens em pt-BR no `ValidationPipe` (`erp-backend/src/main.ts:22`). No front, tratar `message` em array e o erro de rede ("Sem conexão com o servidor, tente de novo"), e envolver `mutateAsync` de login e cadastro em `try/catch` (`app/login/page.tsx:38`, `app/register/page.tsx:50`). | P |
 | P5 | 9 – privacidade e termos | Controlador (razão social e CNPJ), cobrança/PIX/recorrência/NFS-e, armazenamento local e operadores. Links para termos e privacidade em `/register` (e em `/login`). **Texto legal: pendência do dono.** | M |
 | P6 | 7 – app no celular | Sidebar escondida abaixo de `md`, com botão de menu (Sheet/Dialog já instalados), e `p-8` → `p-4` no mobile em `app/(dashboard)/layout.tsx`. | M |
 | P7 | 2 – consistência | `/login` diz "Sistema ERP" e "Criar conta gratuita", enquanto a landing e os termos falam em liberação após conferência. Alinhar o texto. **O produto é gratuito? Pendência do dono.** | P |
@@ -65,6 +86,8 @@ Validação na 2ª rodada: `tsc --noEmit` sem erros, `next build` OK, e "Tentar 
 | P10 | 4 – imagem de compartilhamento | Banner 1200×630 para `og:image`. **Arte: pendência do dono.** | P |
 | P11 | 3 – rotas do app | `noindex` nas rotas logadas. O layout `(dashboard)` é client, então precisa de um layout server por cima (mexe na estrutura de rotas). | P |
 | P12 | Headers | Copiar `Strict-Transport-Security`, `X-Content-Type-Options` e `Referrer-Policy` do bloco do site para o bloco do app no Caddy. | P |
+| P14 | 6 – PDV | `aria-label` nos botões −, + e remover do carrinho. O campo de quantidade seleciona o conteúdo ao focar. | P |
+| P15 | Config | Confirmar no servidor que o `deploy/.env` não define `SALES_WHATSAPP=5531999999999`. Trocar o `.env` local para o número real (é só ambiente de dev). | P |
 | P13 | Hidratação | Renderizar o mesmo "Carregando..." no servidor e no 1º render do cliente (ler a sessão só depois de montar) em `app/(dashboard)/layout.tsx`. | P |
 
 ## Pendências do dono
@@ -75,11 +98,13 @@ Validação na 2ª rodada: `tsc --noEmit` sem erros, `next build` OK, e "Tentar 
 - Arte da imagem de compartilhamento.
 - Telefone: nenhum publicado. Ficam só WhatsApp e e-mail?
 - E-mail `softv.admin@gmail.com` como canal público definitivo? (um domínio próprio passa mais confiança)
-- **Reiniciar o Docker Desktop** para que a jornada com banco (cadastro real, login, venda no PDV) possa ser refeita localmente.
 
 ## Não testado
 
-- **Nesta rodada, nada que dependa do banco**, porque o Docker está travado: login com sucesso, abrir o caixa, venda no PDV, cadastro gravado, erros de validação vindos da API. Valem os resultados da 1ª rodada, feita no mesmo código.
+- Emissão de NFC-e na venda: a empresa de teste não tinha configuração fiscal, e o modo era MOCK.
+- Venda em PIX, cartão e com cliente vinculado nesta rodada (o PIX foi testado na 1ª).
+- Liberação pela tela do backoffice: foi feita direto no banco.
+- O `deploy/.env` de produção (o valor de `SALES_WHATSAPP`).
 - Preview real de compartilhamento no WhatsApp ou Instagram (depende de deploy).
 - Comportamento do Caddy com as correções (404 e headers): só leitura do `Caddyfile`, sem Caddy local.
 - Contraste medido com ferramenta (só inspeção visual).
