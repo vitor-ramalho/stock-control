@@ -28,7 +28,7 @@ export class TenantService {
 
     const tenant = this.tenantRepository.create(createTenantDto);
     const saved = await this.tenantRepository.save(tenant);
-    await this.entitlements.seedDefaults(saved.id);
+    await this.entitlements.startOnEssencial(saved.id);
     return saved;
   }
 

@@ -1,100 +1,222 @@
-import { Injectable } from '@nestjs/common';
-import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { ForbiddenException, Injectable } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { seedFinanceCategories } from '../finance/finance-categories.seed';
+import { localDay } from '../recurrence/recurrence-schedule';
 import { BackofficeAuditService } from './backoffice-audit.service';
+import {
+  effectiveModules,
+  effectiveSet,
+  ModuleSource,
+} from './effective-modules';
+import { PlanLimits } from './entities/plan.entity';
 import { TenantModuleEntitlement } from './entities/tenant-module.entity';
+import { TenantSubscription } from './entities/tenant-subscription.entity';
 import {
   assertToggleAllowed,
-  DEFAULT_MODULES,
   isModuleKey,
   ModuleKey,
   MODULE_DEPENDENCIES,
   MODULE_KEYS,
 } from './module-keys';
+import {
+  SubscriptionAccess,
+  subscriptionAccess,
+  SubStatus,
+} from './subscription-access';
 
 const CACHE_TTL_MS = 30_000;
+
+export interface TenantState {
+  effective: Set<ModuleKey>;
+  sources: Map<ModuleKey, ModuleSource>;
+  overrides: Map<ModuleKey, boolean>;
+  planId: string | null;
+  planModules: ModuleKey[];
+  limits: Partial<PlanLimits>;
+  /** null = tenant has no subscription row (legado semantics, full access). */
+  status: SubStatus | null;
+  trialEndsAt: string | null;
+}
+
+export type LimitName = keyof PlanLimits;
 
 @Injectable()
 export class EntitlementsService {
   // shortcut: per-process cache; a toggle on another instance is seen after <=30s. Move to Redis if scaled out.
-  private readonly cache = new Map<
-    string,
-    { at: number; enabled: Set<ModuleKey> }
-  >();
+  private readonly cache = new Map<string, { at: number; state: TenantState }>();
 
   constructor(
-    @InjectRepository(TenantModuleEntitlement)
-    private readonly repo: Repository<TenantModuleEntitlement>,
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly audit: BackofficeAuditService,
   ) {}
 
+  invalidate(tenantId: string) {
+    this.cache.delete(tenantId);
+  }
+
+  /** A plan update affects N tenants. */
+  invalidateAll() {
+    this.cache.clear();
+  }
+
   async isEnabled(tenantId: string, module: ModuleKey): Promise<boolean> {
-    return (await this.enabledSet(tenantId)).has(module);
+    return (await this.state(tenantId)).effective.has(module);
+  }
+
+  /** Access level, computed on read from the America/Sao_Paulo day (never cached). */
+  async access(tenantId: string): Promise<SubscriptionAccess> {
+    const s = await this.state(tenantId);
+    return accessOf(s);
+  }
+
+  async state(tenantId: string): Promise<TenantState> {
+    const hit = this.cache.get(tenantId);
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.state;
+    const state = await this.loadState(tenantId);
+    this.cache.set(tenantId, { at: Date.now(), state });
+    return state;
+  }
+
+  /** Uncached read; pass `manager` to see the caller's uncommitted writes. */
+  async loadState(
+    tenantId: string,
+    manager: EntityManager = this.dataSource.manager,
+  ): Promise<TenantState> {
+    const sub = await manager.findOne(TenantSubscription, {
+      where: { tenantId },
+      relations: { plan: true },
+    });
+    const rows = await manager.find(TenantModuleEntitlement, {
+      where: { tenantId },
+    });
+    const overrides = new Map<ModuleKey, boolean>();
+    for (const r of rows) if (isModuleKey(r.module)) overrides.set(r.module, r.enabled);
+    const planModules = (sub?.plan.modules ?? []).filter(isModuleKey);
+    const sources = effectiveModules(
+      planModules,
+      [...overrides].map(([module, enabled]) => ({ module, enabled })),
+    );
+    return {
+      effective: effectiveSet(sources),
+      sources,
+      overrides,
+      planId: sub?.planId ?? null,
+      planModules,
+      limits: sub?.plan.limits ?? {},
+      status: sub?.status ?? null,
+      trialEndsAt: sub?.trialEndsAt ?? null,
+    };
   }
 
   async list(tenantId: string) {
-    const enabled = await this.enabledSet(tenantId);
+    const s = await this.state(tenantId);
     return MODULE_KEYS.map((module) => ({
       module,
-      enabled: enabled.has(module),
+      enabled: s.effective.has(module),
       requires: MODULE_DEPENDENCIES[module] ?? [],
       dependents: MODULE_KEYS.filter((m) =>
         MODULE_DEPENDENCIES[m]?.includes(module),
       ),
+      source: s.sources.get(module) ?? 'off',
     }));
   }
 
-  /** Default set for newly created tenants (pdv, caixa, estoque). */
-  async seedDefaults(tenantId: string, manager?: EntityManager) {
-    const repo = manager
-      ? manager.getRepository(TenantModuleEntitlement)
-      : this.repo;
-    await repo.save(
-      DEFAULT_MODULES.map((module) =>
-        repo.create({ tenantId, module, enabled: true, updatedBy: null }),
-      ),
-    );
-    this.cache.delete(tenantId);
+  /** Backoffice view: `list` plus the raw override (null = follows the plan). */
+  async listWithOverrides(tenantId: string) {
+    const s = await this.state(tenantId);
+    return (await this.list(tenantId)).map((m) => ({
+      ...m,
+      override: s.overrides.get(m.module) ?? null,
+    }));
   }
 
+  /** New tenants start on Essencial in trial (not yet activated: trialEndsAt null); no module rows. */
+  async startOnEssencial(tenantId: string) {
+    await this.dataSource.query(
+      `INSERT INTO tenant_subscriptions ("tenantId","planId","status")
+       SELECT $1, id, 'trial' FROM plans WHERE slug = 'essencial'
+       ON CONFLICT ("tenantId") DO NOTHING`,
+      [tenantId],
+    );
+    this.invalidate(tenantId);
+  }
+
+  /** `enabled: null` = "Seguir plano": the override row is deleted. */
   async set(
     actorUserId: string,
     tenantId: string,
     module: ModuleKey,
-    enabled: boolean,
+    enabled: boolean | null,
   ) {
     try {
       await this.dataSource.transaction(async (manager) => {
-        const repo = manager.getRepository(TenantModuleEntitlement);
-        const rows = await repo.find({ where: { tenantId, enabled: true } });
-        const current = new Set(rows.map((r) => r.module).filter(isModuleKey));
-        assertToggleAllowed(current, module, enabled);
-        await repo.save({ tenantId, module, enabled, updatedBy: actorUserId });
-        if (enabled && module === ModuleKey.FINANCEIRO) {
-          await seedFinanceCategories(manager, tenantId);
+        const before = await this.loadState(tenantId, manager);
+        if (enabled !== null) {
+          assertToggleAllowed(before.effective, module, enabled);
+          await manager
+            .getRepository(TenantModuleEntitlement)
+            .save({ tenantId, module, enabled, updatedBy: actorUserId });
+        } else {
+          await manager
+            .getRepository(TenantModuleEntitlement)
+            .delete({ tenantId, module });
         }
+        await this.seedIfFinanceiroGained(manager, tenantId, before.effective);
         await this.audit.record(
           actorUserId,
           tenantId,
           'module.set',
-          { module, enabled, before: current.has(module) },
+          {
+            module,
+            enabled,
+            before: before.overrides.get(module) ?? null,
+            after: enabled,
+          },
           manager,
         );
       });
     } finally {
-      this.cache.delete(tenantId);
+      this.invalidate(tenantId);
     }
-    return this.list(tenantId);
+    return this.listWithOverrides(tenantId);
   }
 
-  private async enabledSet(tenantId: string): Promise<Set<ModuleKey>> {
-    const hit = this.cache.get(tenantId);
-    if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.enabled;
-    const rows = await this.repo.find({ where: { tenantId, enabled: true } });
-    const enabled = new Set(rows.map((r) => r.module).filter(isModuleKey));
-    this.cache.set(tenantId, { at: Date.now(), enabled });
-    return enabled;
+  /** D10: financeiro may become effective through a plan or subscription change, not only `set`. Idempotent. */
+  async seedIfFinanceiroGained(
+    manager: EntityManager,
+    tenantId: string,
+    before: ReadonlySet<ModuleKey>,
+  ) {
+    if (before.has(ModuleKey.FINANCEIRO)) return;
+    const after = await this.loadState(tenantId, manager);
+    if (after.effective.has(ModuleKey.FINANCEIRO)) {
+      await seedFinanceCategories(manager, tenantId);
+    }
   }
+
+  /** 403 PLAN_LIMIT_REACHED when `current` has already reached the plan limit (null/absent = ilimitado). */
+  async assertLimit(tenantId: string, limit: LimitName, current: number) {
+    const max = (await this.state(tenantId)).limits[limit];
+    if (max === null || max === undefined || current < max) return;
+    throw new ForbiddenException({
+      code: 'PLAN_LIMIT_REACHED',
+      limit,
+      max,
+      current,
+      message:
+        limit === 'maxUsers'
+          ? `Seu plano permite ${max} usuário(s)`
+          : `Seu plano permite ${max} caixa(s) aberto(s) ao mesmo tempo`,
+    });
+  }
+}
+
+export function accessOf(s: TenantState): SubscriptionAccess {
+  return s.status
+    ? subscriptionAccess(
+        { status: s.status, trialEndsAt: s.trialEndsAt },
+        localDay(new Date()).date,
+      )
+    : { state: 'ativo', access: 'full', daysLeft: null, graceDaysLeft: null };
 }

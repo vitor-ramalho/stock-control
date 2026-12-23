@@ -4,6 +4,8 @@ import { BackofficeAuditService } from './backoffice-audit.service';
 import { EntitlementsController } from './entitlements.controller';
 import { EntitlementsService } from './entitlements.service';
 import { BackofficeAuditLog } from './entities/backoffice-audit-log.entity';
+import { Plan } from './entities/plan.entity';
+import { TenantSubscription } from './entities/tenant-subscription.entity';
 import { TenantModuleEntitlement } from './entities/tenant-module.entity';
 import { ModuleGuard } from './module.guard';
 
@@ -11,7 +13,7 @@ import { ModuleGuard } from './module.guard';
 @Global()
 @Module({
   imports: [
-    TypeOrmModule.forFeature([TenantModuleEntitlement, BackofficeAuditLog]),
+    TypeOrmModule.forFeature([TenantModuleEntitlement, BackofficeAuditLog, Plan, TenantSubscription]),
   ],
   controllers: [EntitlementsController],
   providers: [EntitlementsService, BackofficeAuditService, ModuleGuard],

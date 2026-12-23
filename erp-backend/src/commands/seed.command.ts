@@ -54,6 +54,11 @@ export class SeedCommand extends CommandRunner {
             }),
           ),
         );
+        await queryRunner.query(
+          `INSERT INTO tenant_subscriptions ("tenantId","planId","status")
+           SELECT $1, id, 'ativo' FROM plans WHERE slug = 'legado' ON CONFLICT ("tenantId") DO NOTHING`,
+          [tenant.id],
+        );
         console.log('✅ Created default tenant');
       }
 

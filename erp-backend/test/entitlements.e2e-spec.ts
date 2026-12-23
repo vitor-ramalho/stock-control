@@ -191,7 +191,7 @@ describe('Entitlements E2E', () => {
     expect(list.body.items[0].id).toBe(ids.tenantB);
   });
 
-  it('new tenants get the default module set (pdv, caixa, estoque)', async () => {
+  it('new tenants start on Essencial/trial with no module rows (D12)', async () => {
     const reg = await http()
       .post('/auth/register')
       .send({
@@ -209,14 +209,16 @@ describe('Entitlements E2E', () => {
     expect(reg.status).toBe(201);
     const tenantId = reg.body.tenant.id as string;
     const rows = await ds.query(
-      `SELECT module FROM tenant_modules WHERE "tenantId"=$1 AND enabled ORDER BY module`,
+      `SELECT module FROM tenant_modules WHERE "tenantId"=$1`,
       [tenantId],
     );
-    expect(rows.map((r: { module: string }) => r.module)).toEqual([
-      'caixa',
-      'estoque',
-      'pdv',
-    ]);
+    expect(rows).toEqual([]);
+    const [sub] = await ds.query(
+      `SELECT p.slug, s.status, s."trialEndsAt" FROM tenant_subscriptions s JOIN plans p ON p.id = s."planId" WHERE s."tenantId"=$1`,
+      [tenantId],
+    );
+    expect(sub).toEqual({ slug: 'essencial', status: 'trial', trialEndsAt: null });
+    await ds.query(`DELETE FROM tenant_subscriptions WHERE "tenantId"=$1`, [tenantId]);
     await ds.query(`DELETE FROM users WHERE "tenantId"=$1`, [tenantId]);
     await ds.query(`DELETE FROM tenants WHERE id=$1`, [tenantId]);
   });
