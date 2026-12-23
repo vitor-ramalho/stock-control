@@ -8,6 +8,7 @@ import {
 } from 'typeorm';
 import { Tenant } from '../../tenant/entities/tenant.entity';
 import { Product } from '../../products/entities/product.entity';
+import { numeric } from '../../../common/numeric.transformer';
 
 export enum MovementType {
   IN = 'in',
@@ -39,7 +40,7 @@ export class StockMovement {
   })
   type: MovementType;
 
-  @Column('int')
+  @Column({ type: 'numeric', precision: 12, scale: 3, transformer: numeric })
   quantity: number;
 
   @Column({ nullable: true })

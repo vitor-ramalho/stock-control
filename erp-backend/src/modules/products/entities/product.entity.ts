@@ -9,6 +9,8 @@ import {
 } from 'typeorm';
 import { Tenant } from '../../tenant/entities/tenant.entity';
 import { Category } from './category.entity';
+import { numeric } from '../../../common/numeric.transformer';
+import { ProductUnit } from '../../../common/quantity';
 
 @Entity('products')
 export class Product {
@@ -34,8 +36,21 @@ export class Product {
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   cost: number;
 
-  @Column({ type: 'int', default: 0 })
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 3,
+    default: 0,
+    transformer: numeric,
+  })
   quantity: number;
+
+  @Column({ type: 'varchar', length: 2, default: ProductUnit.UN })
+  unit: ProductUnit;
+
+  /** PLU printed on scale labels; compared numerically, so leading zeros are ignored. */
+  @Column({ type: 'int', nullable: true })
+  scaleCode: number | null;
 
   @Column({ type: 'uuid', nullable: true })
   categoryId: string;

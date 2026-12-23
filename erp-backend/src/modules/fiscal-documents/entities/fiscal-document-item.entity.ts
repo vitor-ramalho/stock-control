@@ -11,6 +11,7 @@ import { Tenant } from '../../tenant/entities/tenant.entity';
 import { SaleItem } from '../../pos/entities/sale-item.entity';
 import { Product } from '../../products/entities/product.entity';
 import { FiscalDocument } from './fiscal-document.entity';
+import { ProductUnit } from '../../../common/quantity';
 
 @Entity('fiscal_document_items')
 @Index('IDX_FISCAL_DOCUMENT_ITEM_TENANT', ['tenantId'])
@@ -61,6 +62,9 @@ export class FiscalDocumentItem {
 
   @Column({ type: 'varchar', length: 7, nullable: true })
   cest: string | null;
+
+  @Column({ type: 'varchar', length: 2, default: ProductUnit.UN })
+  unit: ProductUnit;
 
   @Column({ type: 'decimal', precision: 14, scale: 4 })
   quantity: number;

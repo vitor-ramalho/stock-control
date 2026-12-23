@@ -8,6 +8,8 @@ import {
 import { Tenant } from '../../tenant/entities/tenant.entity';
 import { Sale } from './sale.entity';
 import { Product } from '../../products/entities/product.entity';
+import { numeric } from '../../../common/numeric.transformer';
+import { ProductUnit } from '../../../common/quantity';
 
 @Entity('sale_items')
 export class SaleItem {
@@ -35,8 +37,12 @@ export class SaleItem {
   @JoinColumn({ name: 'productId' })
   product: Product;
 
-  @Column('int')
+  @Column({ type: 'numeric', precision: 12, scale: 3, transformer: numeric })
   quantity: number;
+
+  /** Snapshot of the product unit at sale time. */
+  @Column({ type: 'varchar', length: 2, default: ProductUnit.UN })
+  unit: ProductUnit;
 
   @Column('decimal', { precision: 10, scale: 2 })
   unitPrice: number;
