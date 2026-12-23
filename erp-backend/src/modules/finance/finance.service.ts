@@ -257,6 +257,17 @@ export class FinanceService {
     return { ...title, payments: payments.map((p) => this.paymentView(p)) };
   }
 
+  /** Batched read by ids (cobrança lists), same shape as getTitle without payments. */
+  getTitles(
+    tenantId: string,
+    ids: string[],
+    manager?: EntityManager,
+  ): Promise<TitleView[]> {
+    return ids.length
+      ? this.presentByIds(tenantId, ids, manager)
+      : Promise.resolve([]);
+  }
+
   async listTitles(tenantId: string, q: ListTitlesDto) {
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? 20;

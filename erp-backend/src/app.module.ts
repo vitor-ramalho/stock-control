@@ -23,6 +23,7 @@ import { ServiceOrdersModule } from './modules/service-orders/service-orders.mod
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { RecurrenceModule } from './modules/recurrence/recurrence.module';
 import { FinanceModule } from './modules/finance/finance.module';
+import { CobrancaModule } from './modules/cobranca/cobranca.module';
 
 import { validateEnv } from './config/env.validation';
 
@@ -76,6 +77,7 @@ const envFilePath = [
     IntegrationsModule,
     RecurrenceModule,
     FinanceModule,
+    CobrancaModule,
   ],
   controllers: [AppController],
   providers: [

@@ -42,7 +42,7 @@ export async function seedFinanceCategories(
 export async function ensureSystemCategory(
   m: EntityManager,
   tenantId: string,
-  name: 'Serviços' | 'Vendas',
+  name: 'Serviços' | 'Vendas' | 'Juros e multas recebidos',
 ): Promise<string> {
   await m.query(
     `INSERT INTO financial_categories ("tenantId", name, kind, "isSystem")
