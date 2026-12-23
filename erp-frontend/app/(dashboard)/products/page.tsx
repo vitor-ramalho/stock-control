@@ -6,6 +6,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { useProducts, useCreateProduct, useUpdateProduct, useDeleteProduct } from '@/hooks/use-products';
 import { useCategories } from '@/hooks/use-categories';
+import { useScaleLabelConfig } from '@/hooks/use-pos';
+import { useModules } from '@/hooks/use-modules';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -22,7 +24,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Product } from '@/types';
 import { formatQuantity, parseQuantity, unitPriceSuffix } from '@/lib/stock';
 import { ScaleLabelSettingsDialog } from '@/components/products/scale-label-settings-dialog';
-import { ProductFormFields, ProductFormValues } from '@/components/products/product-form-fields';
+import { ProductFormFields, ProductFormValues, maxPlu } from '@/components/products/product-form-fields';
 import { withAuth } from '@/components/auth/with-auth';
 import { withModule } from '@/components/module-gate';
 
@@ -56,6 +58,8 @@ function ProductsPage() {
 
   const { data: products, isLoading, error } = useProducts();
   const { data: categories } = useCategories();
+  const { data: labelConfig } = useScaleLabelConfig();
+  const { isEnabled } = useModules();
   const createMutation = useCreateProduct();
   const updateMutation = useUpdateProduct();
   const deleteMutation = useDeleteProduct();
@@ -86,6 +90,11 @@ function ProductsPage() {
       scaleCode: formData.scaleCode ? Number(formData.scaleCode) : null,
       categoryId: formData.categoryId || undefined,
     };
+    const max = maxPlu(labelConfig);
+    if (max !== null && data.scaleCode !== null && data.scaleCode > max) {
+      form.setError('scaleCode', { message: `Código acima do limite da etiqueta (máx. ${max})` });
+      return;
+    }
     try {
       if (editingProduct) {
         await updateMutation.mutateAsync({ id: editingProduct.id, data });
@@ -138,9 +147,11 @@ function ProductsPage() {
           <p className="text-muted-foreground">Gerencie seu catálogo de produtos</p>
         </div>
         <div className="flex gap-2">
-        <Button variant="outline" onClick={() => setIsScaleOpen(true)}>
-          <Scale className="mr-2 h-4 w-4" />Etiqueta de balança
-        </Button>
+        {isEnabled('pdv') && (
+          <Button variant="outline" onClick={() => setIsScaleOpen(true)}>
+            <Scale className="mr-2 h-4 w-4" />Etiqueta de balança
+          </Button>
+        )}
         <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
           <DialogTrigger asChild>
             <Button><Plus className="mr-2 h-4 w-4" />Adicionar Produto</Button>

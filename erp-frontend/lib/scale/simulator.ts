@@ -19,6 +19,8 @@ export interface SimulatorSettings {
 export interface SimulatorPort extends ScalePortLike {
   /** Starts a new read: restarts the unstableReads / "2nd ENQ" counter. */
   resetRead(): void;
+  /** Simulates a non-fatal serial error: the old stream errors, the port exposes a fresh readable. */
+  injectError(): void;
 }
 
 function payloadFor(s: SimulatorSettings, n: number): string {
@@ -56,12 +58,21 @@ export function createSimulatorPort(settings: SimulatorSettings): SimulatorPort 
 
     async open() {
       this.#dead = false;
-      this.readable = new ReadableStream<Uint8Array>({ start: (c) => void (this.#ctl = c) });
+      this.#newReadable();
       this.writable = new WritableStream<Uint8Array>({
         write: (chunk) => {
           for (const byte of chunk) if (byte === ENQ) this.#onEnq();
         },
       });
+    }
+
+    #newReadable() {
+      this.readable = new ReadableStream<Uint8Array>({ start: (c) => void (this.#ctl = c) });
+    }
+
+    injectError() {
+      this.#ctl?.error(new Error("simulated parity error"));
+      this.#newReadable();
     }
 
     async close() {
@@ -77,6 +88,7 @@ export function createSimulatorPort(settings: SimulatorSettings): SimulatorPort 
       if (settings.mode === "disconnect-mid-read" && n >= 1) {
         this.#dead = true;
         ctl.error(new Error("simulated disconnect"));
+        this.readable = null; // a lost port has no readable, unlike a non-fatal error
         this.dispatchEvent(new Event("disconnect"));
         return;
       }

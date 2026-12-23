@@ -32,7 +32,6 @@ interface POSCartStore {
     scaleLabel?: string,
     weightSource?: WeightSource
   ) => boolean;
-  updateWeighedLine: (lineId: string, quantity: number) => void;
   replaceWeight: (lineId: string, quantity: number, source?: 'scale' | 'manual') => void;
   removeItem: (lineId: string) => void;
   updateQuantity: (lineId: string, quantity: number) => void;
@@ -112,7 +111,8 @@ export const usePOSCartStore = create<POSCartStore>()(
         const { items } = get();
         const stock = Number(product.quantity);
         const price = Number(product.price);
-        if (quantity <= 0 || reservedQuantity(items, product.id) + quantity > stock + 1e-9) return false;
+        // non-UN products never block on stock (PRD amendment): stock may go negative
+        if (quantity <= 0) return false;
 
         set({
           items: [
@@ -135,15 +135,11 @@ export const usePOSCartStore = create<POSCartStore>()(
         return true;
       },
 
-      // Editing the weight invalidates a scanned label: the line is repriced at the product price.
-      updateWeighedLine: (lineId, quantity) => get().replaceWeight(lineId, quantity, 'manual'),
-
       // A new weighing (scale re-read or typed) replaces the line's weight and its source.
       replaceWeight: (lineId, quantity, source = 'scale') => {
         const { items } = get();
         const item = items.find((i) => i.lineId === lineId);
         if (!item || quantity <= 0) return;
-        if (reservedQuantity(items, item.productId, lineId) + quantity > item.stock + 1e-9) return;
 
         set({
           items: items.map((i) =>

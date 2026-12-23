@@ -50,6 +50,23 @@ function POSPage() {
     setSearchResetKey((key) => key + 1);
   };
 
+  // Exactly one match is added (weighed products open the weight dialog). Returns whether it was handled.
+  const addBySearch = async (value: string) => {
+    try {
+      const results = await queryClient.fetchQuery({
+        queryKey: productSearchKey(value),
+        queryFn: () => searchProducts(value),
+      });
+      if (results.length !== 1) return false;
+      const [product] = results;
+      if (product.unit !== 'UN') openWeightDialog({ product });
+      else addItem(product);
+      return true;
+    } catch {
+      return false; // the debounced search already surfaces its own empty/error state
+    }
+  };
+
   // Enter in the search bar: a scale label (13 digits, leading 2, reading enabled) goes to the server
   // parser; otherwise exactly one match is added (weighed products open the weight dialog).
   const handleSearchSubmit = async (value: string) => {
@@ -61,29 +78,29 @@ function POSPage() {
         if (addWeighedLine(product, quantity, subtotal, value)) {
           toast.success(`${product.name}: ${formatQuantity(quantity, product.unit)} - ${formatCurrency(subtotal)}`);
         } else {
-          toast.error(`Estoque insuficiente. Disponível: ${formatQuantity(product.quantity, product.unit)}`);
+          toast.error('Quantidade inválida na etiqueta');
         }
+        resetSearch();
+        return;
       } catch (error) {
-        const err = error as { response?: { data?: { message?: string } } };
-        toast.error(err.response?.data?.message ?? 'Não foi possível ler a etiqueta');
+        const err = error as { response?: { status?: number; data?: { message?: string } } };
+        // Unknown PLU: may still be an in-house prefix-2 barcode, so fall through to the normal search.
+        if (err.response?.status !== 404) {
+          toast.error(err.response?.data?.message ?? 'Não foi possível ler a etiqueta');
+          resetSearch();
+          return;
+        }
+        if (await addBySearch(value)) {
+          resetSearch();
+          return;
+        }
+        toast.error(err.response?.data?.message ?? 'Produto não encontrado');
+        resetSearch();
+        return;
       }
-      resetSearch();
-      return;
     }
 
-    try {
-      const results = await queryClient.fetchQuery({
-        queryKey: productSearchKey(value),
-        queryFn: () => searchProducts(value),
-      });
-      if (results.length !== 1) return;
-      const [product] = results;
-      if (product.unit !== 'UN') openWeightDialog({ product });
-      else addItem(product);
-      resetSearch();
-    } catch {
-      // the debounced search already surfaces its own empty/error state
-    }
+    if (await addBySearch(value)) resetSearch();
   };
 
   const handleCheckout = () => {

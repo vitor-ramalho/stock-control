@@ -20,7 +20,7 @@ export interface QuantitySourceProps {
   describedBy?: string;
 }
 
-export function ManualQuantityField({ text, onTextChange, unit, invalid, describedBy }: QuantitySourceProps) {
+export function ManualQuantityField({ text, onTextChange, invalid, describedBy }: QuantitySourceProps) {
   return (
     <Input
       id="weight-dialog-quantity"
@@ -55,6 +55,7 @@ interface WeightDialogProps {
 
 const SCALE_MESSAGE: Partial<Record<ScaleReadPhase['name'], string>> = {
   waiting: 'Coloque o produto na balança',
+  remove: 'Retire e coloque o produto',
   unstable: 'Estabilizando…',
   negative: 'Peso negativo: zere a balança',
   overload: 'Acima da capacidade da balança',
@@ -86,18 +87,23 @@ export function WeightDialog({
 
   const parsed = parseQuantity(text, unit);
   const empty = text.trim() === '';
+  // Non-UN products never block on stock (PRD amendment): over-stock is only a warning. UN keeps the block.
+  const blocksOnStock = unit === 'UN';
   const overStock = parsed.error === undefined && parsed.value > available + 1e-9;
-  const error = empty ? undefined : (parsed.error ?? (overStock ? `Disponível: ${formatQuantity(available, unit)}` : undefined));
-  const valid = parsed.error === undefined && !overStock;
+  const stockMessage = `Disponível: ${formatQuantity(available, unit)}`;
+  const error = empty ? undefined : (parsed.error ?? (overStock && blocksOnStock ? stockMessage : undefined));
+  const manualWarning = !empty && overStock && !blocksOnStock ? stockMessage : undefined;
+  const valid = parsed.error === undefined && !(overStock && blocksOnStock);
 
   const stableKg = phase.name === 'stable' ? phase.kg : null;
   const scaleOverStock = stableKg !== null && stableKg > available + 1e-9;
+  const scaleBlocked = scaleOverStock && blocksOnStock;
   const canRead = ['stable', 'negative', 'overload', 'timeout'].includes(phase.name);
   const canType = phase.name === 'timeout' || phase.name === 'disconnected'; // AC17: explicit fallback only
 
   const submit = () => {
     if (scaleMode) {
-      if (stableKg !== null && !scaleOverStock) onConfirm(stableKg, 'scale');
+      if (stableKg !== null && !scaleBlocked) onConfirm(stableKg, 'scale');
     } else if (valid) onConfirm(parsed.value, 'manual');
   };
 
@@ -138,7 +144,7 @@ export function WeightDialog({
                   </p>
                   <p className="text-xs text-muted-foreground">Origem: Balança</p>
                   {scaleOverStock && (
-                    <p role="alert" className="text-sm text-destructive">Disponível: {formatQuantity(available, unit)}</p>
+                    <p role="alert" className={blocksOnStock ? 'text-sm text-destructive' : 'text-sm text-yellow-600'}>{stockMessage}</p>
                   )}
                 </>
               ) : (
@@ -160,7 +166,7 @@ export function WeightDialog({
                 </Button>
               )}
               {stableKg !== null && (
-                <Button type="button" className="flex-1" disabled={scaleOverStock} onClick={submit}>
+                <Button type="button" className="flex-1" disabled={scaleBlocked} onClick={submit}>
                   Confirmar
                 </Button>
               )}
@@ -187,6 +193,9 @@ export function WeightDialog({
               <p id="weight-dialog-error" role="alert" className="text-sm text-destructive">
                 {error}
               </p>
+            )}
+            {manualWarning && (
+              <p role="status" className="text-sm text-yellow-600">{manualWarning}</p>
             )}
           </div>
 

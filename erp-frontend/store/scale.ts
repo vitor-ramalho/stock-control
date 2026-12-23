@@ -14,6 +14,7 @@ interface ScaleStore {
   reader: ScaleReader | null;
   portLabel: string | null;
   simulatorPort: SimulatorPort | null; // for resetRead() at the start of each read
+  lastConfirmedKg: number | null; // previous scale weighing, so the same item still on the pan is not confirmed twice
   setConfig: (config: ScaleConfig) => void;
 }
 
@@ -25,6 +26,7 @@ export const useScaleStore = create<ScaleStore>()(
       reader: null,
       portLabel: null,
       simulatorPort: null,
+      lastConfirmedKg: null,
       setConfig: (config) => set({ config }),
     }),
     {

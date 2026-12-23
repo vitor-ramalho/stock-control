@@ -6,7 +6,7 @@ import { markScaleDisconnected } from '@/hooks/use-scale-connection';
 import { useScaleStore } from '@/store/scale';
 
 export type ScaleReadPhase =
-  | { name: 'waiting' | 'unstable' | 'negative' | 'overload' | 'timeout' | 'disconnected' }
+  | { name: 'waiting' | 'remove' | 'unstable' | 'negative' | 'overload' | 'timeout' | 'disconnected' }
   | { name: 'stable'; kg: number };
 
 /** One stable-weight read for the capture dialog. `reread` (F2) starts a new one. Aborts on unmount. */
@@ -20,6 +20,8 @@ export function useScaleRead(reader: ScaleReader | null, active: boolean) {
     useScaleStore.getState().simulatorPort?.resetRead();
     void readStableWeight(reader, {
       signal: ctl.signal,
+      ignoreUntilChangedFrom: useScaleStore.getState().lastConfirmedKg ?? undefined,
+      onBlocked: () => setPhase({ name: 'remove' }),
       onFrame: (f) => {
         if (f.status === 'zero') setPhase({ name: 'waiting' });
         else if (f.status === 'negative' || f.status === 'overload') setPhase({ name: f.status });
@@ -41,5 +43,7 @@ export function useScaleRead(reader: ScaleReader | null, active: boolean) {
     setNonce((n) => n + 1);
   }, []);
 
-  return { phase, reread };
+  // No reader while active = the scale went away (e.g. during sleep): offer "Digitar peso" / "Repetir".
+  const effective: ScaleReadPhase = active && !reader ? { name: 'disconnected' } : phase;
+  return { phase: effective, reread };
 }

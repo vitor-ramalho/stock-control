@@ -58,6 +58,8 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
         const stock = Number(product.quantity);
         const lowStock = isLowStock(stock);
         const isOutOfStock = stock <= 0;
+        // non-UN products sell past zero stock (the weight dialog warns); UN is blocked
+        const blocked = isOutOfStock && product.unit === 'UN';
         // weighed products can have several lines: sum them
         const cartQuantity = reservedQuantity(cartItems, product.id);
         const inCart = cartQuantity > 0;
@@ -66,10 +68,10 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
           <Card
             key={product.id}
             className={`group cursor-pointer transition-all hover:shadow-md ${
-              isOutOfStock ? 'opacity-50' : ''
+              blocked ? 'opacity-50' : ''
             } ${inCart ? 'ring-2 ring-primary' : ''}`}
             onClick={() =>
-              !isOutOfStock &&
+              !blocked &&
               (product.unit !== 'UN' ? openWeightDialog({ product }) : addItem(product))
             }
           >
@@ -106,7 +108,7 @@ export function ProductGrid({ products, isLoading }: ProductGridProps) {
                 </div>
 
                 {/* Add Button Overlay */}
-                {!isOutOfStock && (
+                {!blocked && (
                   <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                     <Button size="sm" variant="secondary">
                       <Plus className="h-4 w-4 mr-2" />

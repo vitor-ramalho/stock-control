@@ -38,6 +38,7 @@ export function WeightDialogHost() {
       initialMode={forceScale || (product.unit === 'KG' && scaleReady) ? 'scale' : 'manual'}
       reader={reader}
       onConfirm={(quantity, source) => {
+        if (source === 'scale') useScaleStore.setState({ lastConfirmedKg: quantity });
         if (lineId) replaceWeight(lineId, quantity, source);
         else addWeighedLine(product, quantity, undefined, undefined, source);
         close();

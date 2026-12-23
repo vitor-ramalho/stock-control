@@ -6,7 +6,11 @@ import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { UNIT_OPTIONS, unitSuffix } from '@/lib/stock';
-import type { ProductUnit } from '@/types';
+import { useScaleLabelConfig } from '@/hooks/use-pos';
+import type { ProductUnit, ScaleLabelConfig } from '@/types';
+
+/** Max PLU that fits the label's code field; null while label reading is off. */
+export const maxPlu = (config: ScaleLabelConfig | null | undefined) => (config ? 10 ** config.codeLength - 1 : null);
 
 export interface ProductFormValues {
   name: string;
@@ -26,6 +30,10 @@ export function ProductFormFields({ form }: { form: UseFormReturn<ProductFormVal
   const unit = useWatch({ control: form.control, name: 'unit' });
   const weighed = unit !== 'UN';
   const suffix = unitSuffix(unit);
+  const { data: labelConfig } = useScaleLabelConfig();
+  const max = maxPlu(labelConfig);
+  const plu = useWatch({ control: form.control, name: 'scaleCode' });
+  const pluTooLong = max !== null && Number(plu) > max;
 
   return (
     <>
@@ -102,8 +110,13 @@ export function ProductFormFields({ form }: { form: UseFormReturn<ProductFormVal
             <FormItem>
               <FormLabel>Código de balança (PLU) (Opcional)</FormLabel>
               <FormControl>
-                <Input inputMode="numeric" maxLength={6} {...field} value={field.value ?? ''} />
+                <Input inputMode="numeric" maxLength={6} aria-invalid={pluTooLong} {...field} value={field.value ?? ''} />
               </FormControl>
+              {max !== null && (
+                <p role={pluTooLong ? 'alert' : undefined} className={pluTooLong ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
+                  {pluTooLong ? `Código acima do limite da etiqueta (máx. ${max})` : `Etiqueta configurada: até ${max}`}
+                </p>
+              )}
               <FormMessage />
             </FormItem>
           )}

@@ -115,3 +115,57 @@ test("config: invalid -> defaults; valid kept", () => {
   const ok = { ...DEFAULT_SCALE_CONFIG, protocol: "toledo-filizola" as const, baudRate: 9600 as const };
   assert.deepEqual(parseScaleConfig(ok), ok);
 });
+
+test("non-fatal stream error: reader re-acquires the new readable and keeps reading", async () => {
+  const port = createSimulatorPort({ weightKg: 0.75, unstableReads: 0, mode: "normal" });
+  await port.open({ baudRate: 2400 });
+  const reader = createScaleReader(port, 3);
+  assert.deepEqual(await readStableWeight(reader, { intervalMs: 10, timeoutMs: 200 }), { status: "stable", kg: 0.75 });
+  port.injectError();
+  port.resetRead();
+  assert.deepEqual(await readStableWeight(reader, { intervalMs: 10, timeoutMs: 200 }), { status: "stable", kg: 0.75 });
+  await reader.close();
+});
+
+test("superseded request: the old request's late reply never resolves the new one", async () => {
+  let push!: (b: Uint8Array) => void;
+  const port = Object.assign(new EventTarget(), {
+    readable: new ReadableStream<Uint8Array>({ start: (c) => void (push = (b) => c.enqueue(b)) }),
+    writable: new WritableStream<Uint8Array>(),
+    open: async () => {},
+    close: async () => {},
+  });
+  const reader = createScaleReader(port as unknown as Parameters<typeof createScaleReader>[0], 3);
+  const a = reader.requestFrame(1000);
+  const b = reader.requestFrame(1000); // F2 while A is pending
+  assert.equal(await a, null);
+  push(encodeFrame("00100")); // reply to A
+  push(encodeFrame("00200")); // reply to B
+  assert.deepEqual(await b, { status: "stable", kg: 0.2 });
+  await reader.close();
+});
+
+test("previous weighing still on the scale is ignored until zero or a different weight", async () => {
+  const port = createSimulatorPort({ weightKg: 0.512, unstableReads: 0, mode: "normal" });
+  await port.open({ baudRate: 2400 });
+  const reader = createScaleReader(port, 3);
+  let blocked = 0;
+  const r = await readStableWeight(reader, { intervalMs: 10, timeoutMs: 150, ignoreUntilChangedFrom: 0.512, onBlocked: () => blocked++ });
+  assert.equal(r.status, "timeout");
+  assert.ok(blocked > 1);
+  await reader.close();
+});
+
+test("same weight is accepted again after the scale reads zero; a different weight is accepted at once", async () => {
+  const s = { weightKg: 0.512, unstableReads: 0, mode: "normal" as SimulatorMode };
+  const port = createSimulatorPort(s);
+  await port.open({ baudRate: 2400 });
+  const reader = createScaleReader(port, 3);
+  setTimeout(() => (s.mode = "zero"), 40);
+  setTimeout(() => (s.mode = "normal"), 90);
+  const r = await readStableWeight(reader, { intervalMs: 10, timeoutMs: 400, ignoreUntilChangedFrom: 0.512 });
+  assert.deepEqual(r, { status: "stable", kg: 0.512 });
+  s.weightKg = 0.3;
+  assert.deepEqual(await readStableWeight(reader, { intervalMs: 10, timeoutMs: 200, ignoreUntilChangedFrom: 0.512 }), { status: "stable", kg: 0.3 });
+  await reader.close();
+});
