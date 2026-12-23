@@ -23,6 +23,7 @@
     "migration:run": "npm run typeorm -- migration:run -d src/config/typeorm.config.ts",
     "migration:revert": "npm run typeorm -- migration:revert -d src/config/typeorm.config.ts",
     "seed": "ts-node -r tsconfig-paths/register src/cli.ts seed",
+    "seed:financeiro": "ts-node -r tsconfig-paths/register src/commands/seed-financeiro.ts",
     "create-superadmin": "ts-node -r tsconfig-paths/register src/cli.ts create-superadmin"
   },
   "dependencies": {

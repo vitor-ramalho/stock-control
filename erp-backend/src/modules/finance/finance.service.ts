@@ -652,7 +652,7 @@ export class FinanceService {
     kind: string,
     name: string,
   ) {
-    const [hit] = await m.query(
+    const [hit] = await m.query<unknown[]>(
       `SELECT 1 FROM financial_categories WHERE "tenantId" = $1 AND kind = $2 AND lower(name) = lower($3)`,
       [tenantId, kind, name],
     );
