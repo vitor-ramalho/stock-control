@@ -529,11 +529,21 @@ export class FinanceService {
         'A data do pagamento não pode ser futura',
       );
     }
+    // Cash records by default; any other method only on an explicit registerCash (e.g. OS billed à vista).
+    const toRegister =
+      dto.paymentMethod === PaymentMethod.CASH
+        ? dto.registerCash !== false
+        : dto.registerCash === true;
     const cashEntryId =
-      dto.paymentMethod === PaymentMethod.CASH &&
-      dto.registerCash !== false &&
-      actorUserId
-        ? await this.cashEntry(m, tenantId, actorUserId, title, cents)
+      toRegister && actorUserId
+        ? await this.cashEntry(
+            m,
+            tenantId,
+            actorUserId,
+            title,
+            cents,
+            dto.paymentMethod,
+          )
         : null;
     const payment = await m.save(
       FinancialTitlePayment,
@@ -564,6 +574,7 @@ export class FinanceService {
     userId: string,
     title: FinancialTitle,
     cents: number,
+    method: PaymentMethod,
   ): Promise<string | null> {
     const register = await m.findOne(CashRegister, {
       where: { tenantId, userId, status: CashRegisterStatus.OPEN },
@@ -581,7 +592,7 @@ export class FinanceService {
         value: fromCents(cents),
         description: title.description,
         category: category?.name,
-        paymentMethod: PaymentMethod.CASH,
+        paymentMethod: method,
         titleId: title.id,
       }),
     );
@@ -632,7 +643,7 @@ export class FinanceService {
 
   // ---------- internals ----------
 
-  protected async lockTitle(m: EntityManager, tenantId: string, id: string) {
+  async lockTitle(m: EntityManager, tenantId: string, id: string) {
     const t = await m.findOne(FinancialTitle, {
       where: { id, tenantId },
       lock: { mode: 'pessimistic_write' },

@@ -5,6 +5,7 @@ export type CategoryKind = 'receita' | 'despesa';
 const DEFAULTS: { name: string; kind: CategoryKind; isSystem: boolean }[] = [
   { name: 'Vendas', kind: 'receita', isSystem: true },
   { name: 'Serviços', kind: 'receita', isSystem: true },
+  { name: 'Juros e multas recebidos', kind: 'receita', isSystem: true },
   { name: 'Outras receitas', kind: 'receita', isSystem: false },
   { name: 'Aluguel', kind: 'despesa', isSystem: false },
   { name: 'Fornecedores', kind: 'despesa', isSystem: false },
@@ -44,14 +45,12 @@ export async function ensureSystemCategory(
   tenantId: string,
   name: 'Serviços' | 'Vendas' | 'Juros e multas recebidos',
 ): Promise<string> {
-  await m.query(
-    `INSERT INTO financial_categories ("tenantId", name, kind, "isSystem")
-     VALUES ($1, $2, 'receita', true) ON CONFLICT DO NOTHING`,
-    [tenantId, name],
-  );
+  // A same-named user category is promoted to system (and reactivated) instead of being duplicated.
   const [row] = await m.query<{ id: string }[]>(
-    `SELECT id FROM financial_categories
-      WHERE "tenantId" = $1 AND kind = 'receita' AND lower(name) = lower($2)`,
+    `INSERT INTO financial_categories ("tenantId", name, kind, "isSystem")
+     VALUES ($1, $2, 'receita', true)
+     ON CONFLICT ("tenantId", kind, lower(name)) DO UPDATE SET "isSystem" = true, active = true
+     RETURNING id`,
     [tenantId, name],
   );
   return row.id;

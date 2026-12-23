@@ -133,12 +133,16 @@ export class FinanceController {
     @TenantId() tenantId: string,
     @CurrentUser() user: AuthUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: SettleDto,
+    @Body() { idempotencyKey, ...dto }: SettleDto,
   ) {
     return this.finance.settle(
       tenantId,
       id,
-      { ...dto, source: 'manual', externalRef: null },
+      {
+        ...dto,
+        source: 'manual',
+        externalRef: idempotencyKey ? `ui:${idempotencyKey}` : null,
+      },
       user.userId,
     );
   }

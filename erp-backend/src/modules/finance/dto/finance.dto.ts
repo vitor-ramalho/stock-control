@@ -171,6 +171,12 @@ export class SettleDto {
   @IsOptional()
   @IsBoolean()
   registerCash?: boolean;
+
+  /** Optional replay guard: the same key on the same title applies once (stored as externalRef `ui:<key>`). */
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{8,64}$/)
+  idempotencyKey?: string;
 }
 
 export class ListTitlesDto {

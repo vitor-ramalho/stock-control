@@ -136,18 +136,19 @@ describe('Finance E2E', () => {
     it('enabling financeiro seeds the defaults exactly once, even after disable -> enable; toggle is audit-logged', async () => {
       expect(await categoryCount(ids.a!)).toBe(0);
       await setModule(ids.a!, 'financeiro', true).expect(200);
-      expect(await categoryCount(ids.a!)).toBe(10);
+      expect(await categoryCount(ids.a!)).toBe(11);
       const system = await ds.query(
         `SELECT name FROM financial_categories WHERE "tenantId" = $1 AND "isSystem" ORDER BY name`,
         [ids.a],
       );
       expect(system.map((r: { name: string }) => r.name)).toEqual([
+        'Juros e multas recebidos',
         'Serviços',
         'Vendas',
       ]);
       await setModule(ids.a!, 'financeiro', false).expect(200);
       await setModule(ids.a!, 'financeiro', true).expect(200);
-      expect(await categoryCount(ids.a!)).toBe(10);
+      expect(await categoryCount(ids.a!)).toBe(11);
       const audit = await ds.query(
         `SELECT count(*) FROM backoffice_audit_log WHERE "tenantId" = $1 AND action = 'module.set' AND payload->>'module' = 'financeiro'`,
         [ids.a],
@@ -163,7 +164,7 @@ describe('Finance E2E', () => {
       );
       await setModule(ids.b!, 'financeiro', false).expect(200);
       await setModule(ids.b!, 'financeiro', true).expect(200);
-      expect(await categoryCount(ids.b!)).toBe(9);
+      expect(await categoryCount(ids.b!)).toBe(10);
     });
   });
 
@@ -635,6 +636,34 @@ describe('Finance E2E', () => {
       ]);
     });
 
+    it('registerCash:true records the entry with its real method for any method; idempotencyKey replays once', async () => {
+      const t = await mkTitle({ amount: 90 });
+      const r = await pay(t.id, {
+        amount: 40,
+        paymentMethod: 'pix',
+        registerCash: true,
+        idempotencyKey: 'ui-key-0001',
+      }).expect(201);
+      expect(r.body.alreadyApplied).toBe(false);
+      expect(await entriesOf(t.id)).toEqual([
+        { type: 'in', value: 40, category: 'Serviços', paymentMethod: 'pix' },
+      ]);
+      const again = await pay(t.id, {
+        amount: 40,
+        paymentMethod: 'pix',
+        registerCash: true,
+        idempotencyKey: 'ui-key-0001',
+      }).expect(201);
+      expect(again.body.alreadyApplied).toBe(true);
+      expect(await entriesOf(t.id)).toHaveLength(1);
+      const other = await mkTitle({ amount: 10 });
+      await pay(other.id, {
+        amount: 10,
+        idempotencyKey: 'ui-key-0001',
+      }).expect(409);
+      await pay(t.id, { amount: 1, idempotencyKey: 'short' }).expect(400);
+    });
+
     it('AC13/14: cancel needs zero payments; estorno deletes the entry while the register is open, 409 once closed; non-cash always reversible', async () => {
       // register of admin is still open from the previous test
       const t = await mkTitle({ amount: 300 });
@@ -888,6 +917,26 @@ describe('Finance E2E', () => {
       );
       expect(entry).toEqual([{ type: 'in', value: 120, titleId: t2.id }]);
       await post('/cash/close', tok.admin, { finalBalance: 120 }).expect(201);
+    });
+
+    it('OS billed in PIX with financeiro on is recorded in the open register under pix', async () => {
+      const cust = await mkCustomer(ids.a!, 'Cliente Pix');
+      await post('/cash/open', tok.admin, { initialBalance: 0 }).expect(201);
+      const os = await mkOs(tok.admin, cust, 77);
+      await post(`/service-orders/${os}/bill`, tok.admin, {
+        paymentMethod: 'pix',
+      }).expect(201);
+      const [t] = await titlesOfOs(os);
+      expect(t.status).toBe('pago');
+      const ov = (
+        await http().get('/cash/overview').set(bearer(tok.admin)).expect(200)
+      ).body as {
+        registers: { paymentMethods: { pix: number } }[];
+      };
+      expect(ov.registers.reduce((a, r) => a + r.paymentMethods.pix, 0)).toBe(
+        77,
+      );
+      await post('/cash/close', tok.admin, { finalBalance: 0 }).expect(201);
     });
 
     it('bill validation: dueDate in the past is 400; neither method nor dueDate is 400; invalid date is 400', async () => {
