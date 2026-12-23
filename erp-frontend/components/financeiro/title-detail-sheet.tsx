@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { ChargeCard } from '@/components/cobranca/charge-card';
 import { PageLoading } from '@/components/ui/loading-spinner';
 import { SettleDialog } from '@/components/financeiro/settle-dialog';
 import { TitleFormDialog } from '@/components/financeiro/title-form-dialog';
@@ -61,6 +62,8 @@ export function TitleDetailSheet({ id, onClose }: { id: string | null; onClose: 
                 <Button variant="outline" onClick={() => setConfirmCancel(true)}>Cancelar título</Button>
               )}
             </div>
+
+            {open && title.type === 'receber' && <ChargeCard titleId={title.id} />}
 
             <section>
               <h3 className="mb-2 font-semibold">Baixas</h3>
