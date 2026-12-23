@@ -2,7 +2,8 @@
 
 import type { ReactNode } from 'react';
 import { PageLoading } from '@/components/ui/loading-spinner';
-import { EmptyState, ErrorState } from '@/components/ui/states';
+import { ErrorState } from '@/components/ui/states';
+import { UpsellLock } from '@/components/upsell-lock';
 import { useModules } from '@/hooks/use-modules';
 import type { ModuleKey } from '@/lib/labels';
 
@@ -10,9 +11,8 @@ export function ModuleGate({ module, children }: { module: ModuleKey | ModuleKey
   const { isLoading, isError, refetch, isEnabled } = useModules();
   if (isLoading) return <PageLoading />;
   if (isError) return <ErrorState message="Falha ao carregar módulos" retry={() => refetch()} />;
-  if (![module].flat().some(isEnabled)) {
-    return <EmptyState title="Módulo não contratado. Fale com a softV para ativar." />;
-  }
+  const modules = [module].flat();
+  if (!modules.some(isEnabled)) return <UpsellLock module={modules[0]} />;
   return <>{children}</>;
 }
 
