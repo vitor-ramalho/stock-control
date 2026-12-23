@@ -3,11 +3,21 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
-import { DataSource, EntityManager, In } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull } from 'typeorm';
+import {
+  CashRegister,
+  CashRegisterStatus,
+} from '../cash-register/entities/cash-register.entity';
 import { Customer } from '../customers/entities/customer.entity';
+import {
+  EntryType,
+  FinancialEntry,
+} from '../financial-entry/entities/financial-entry.entity';
+import { PaymentMethod } from '../pos/entities/sale.entity';
 import { localDay, LocalDay } from '../recurrence/recurrence-schedule';
 import {
   CreateCategoryDto,
@@ -18,7 +28,11 @@ import {
 } from './dto/finance.dto';
 import { FinancialCategory } from './entities/financial-category.entity';
 import { FinancialTitle, TitleStatus } from './entities/financial-title.entity';
-import { FinancialTitlePayment } from './entities/financial-title-payment.entity';
+import {
+  FinancialTitlePayment,
+  PaymentSource,
+} from './entities/financial-title-payment.entity';
+import { fitsBalance, titleState } from './finance-settle';
 import { isOverdue, splitSchedule } from './finance-schedule';
 import { fromCents, toCents } from './money';
 import {
@@ -36,6 +50,21 @@ const conflict = (code: string, message: string) =>
   fail(ConflictException, code, message);
 const badRequest = (code: string, message: string) =>
   fail(BadRequestException, code, message);
+
+export interface SettleInput {
+  amount: number;
+  paidAt?: string;
+  paymentMethod: PaymentMethod;
+  source?: PaymentSource;
+  externalRef?: string | null;
+  registerCash?: boolean;
+}
+
+export interface SettleResult {
+  title: TitleView;
+  payment: PaymentView;
+  alreadyApplied: boolean;
+}
 
 const MAX_CENTS = 9_999_999_999; // decimal(12,2)
 
@@ -369,6 +398,225 @@ export class FinanceService {
       await m.update(FinancialTitle, { id }, { status: 'cancelado' });
     });
     return (await this.presentByIds(tenantId, [id]))[0];
+  }
+
+  // ---------- settle / estorno ----------
+
+  /**
+   * One transaction (the caller's when `manager` is given): lock title -> idempotency on
+   * (tenantId, externalRef) -> balance check -> payment (+ cash entry) -> recompute.
+   */
+  async settle(
+    tenantId: string,
+    titleId: string,
+    dto: SettleInput,
+    actorUserId: string | null,
+    manager?: EntityManager,
+  ): Promise<SettleResult> {
+    try {
+      return await this.run(manager, (m) =>
+        this.settleIn(m, tenantId, titleId, dto, actorUserId),
+      );
+    } catch (err) {
+      // Concurrent same-ref settle on ANOTHER title raced past the check: re-read the winner.
+      // (Only reachable when we own the transaction; inside a caller's tx the error propagates.)
+      if (
+        !manager &&
+        dto.externalRef &&
+        (err as { code?: string }).code === '23505'
+      ) {
+        const hit = await this.findByRef(
+          this.dataSource.manager,
+          tenantId,
+          dto.externalRef,
+        );
+        if (hit) return this.applied(this.dataSource.manager, tenantId, hit);
+      }
+      throw err;
+    }
+  }
+
+  async reversePayment(
+    tenantId: string,
+    titleId: string,
+    paymentId: string,
+    actorUserId: string | null,
+    manager?: EntityManager,
+  ): Promise<TitleView> {
+    await this.run(manager, async (m) => {
+      const title = await this.lockTitle(m, tenantId, titleId);
+      const p = await m.findOne(FinancialTitlePayment, {
+        where: { id: paymentId, tenantId, titleId },
+      });
+      if (!p) throw new NotFoundException('Pagamento não encontrado');
+      if (p.reversedAt) {
+        conflict('PAYMENT_ALREADY_REVERSED', 'Pagamento já foi estornado');
+      }
+      if (p.cashEntryId) {
+        const entry = await m.findOne(FinancialEntry, {
+          where: { id: p.cashEntryId, tenantId },
+          relations: ['cashRegister'],
+        });
+        if (entry) {
+          if (entry.cashRegister.status !== CashRegisterStatus.OPEN) {
+            conflict(
+              'CASH_REGISTER_CLOSED',
+              'O caixa deste pagamento já foi fechado; não é possível estornar',
+            );
+          }
+          await m.delete(FinancialEntry, { id: entry.id });
+        }
+      }
+      await m.update(
+        FinancialTitlePayment,
+        { id: p.id },
+        { reversedAt: new Date(), reversedBy: actorUserId, cashEntryId: null },
+      );
+      await this.recompute(m, title);
+    });
+    return (await this.presentByIds(tenantId, [titleId], manager))[0];
+  }
+
+  private async settleIn(
+    m: EntityManager,
+    tenantId: string,
+    titleId: string,
+    dto: SettleInput,
+    actorUserId: string | null,
+  ): Promise<SettleResult> {
+    const title = await this.lockTitle(m, tenantId, titleId);
+    if (dto.externalRef) {
+      const prior = await this.findByRef(m, tenantId, dto.externalRef);
+      if (prior) {
+        if (prior.titleId !== titleId) {
+          conflict(
+            'EXTERNAL_REF_REUSED',
+            'Esta referência externa já foi usada em outro título',
+          );
+        }
+        return this.applied(m, tenantId, prior);
+      }
+    }
+    if (title.status === 'pago' || title.status === 'cancelado') {
+      conflict('TITLE_NOT_OPEN', 'Título não está aberto para baixa');
+    }
+    const cents = this.cents(dto.amount);
+    const amountCents = toCents(title.amount);
+    const paidCents = toCents(title.paidAmount);
+    if (!fitsBalance(cents, amountCents, paidCents)) {
+      throw new UnprocessableEntityException({
+        code: 'AMOUNT_EXCEEDS_BALANCE',
+        balance: fromCents(amountCents - paidCents),
+        message: 'O valor excede o saldo em aberto do título',
+      });
+    }
+    const today = localDay(new Date()).date;
+    const paidAt = dto.paidAt ?? today;
+    if (paidAt > today) {
+      badRequest(
+        'PAID_AT_IN_FUTURE',
+        'A data do pagamento não pode ser futura',
+      );
+    }
+    const cashEntryId =
+      dto.paymentMethod === PaymentMethod.CASH &&
+      dto.registerCash !== false &&
+      actorUserId
+        ? await this.cashEntry(m, tenantId, actorUserId, title, cents)
+        : null;
+    const payment = await m.save(
+      FinancialTitlePayment,
+      m.create(FinancialTitlePayment, {
+        tenantId,
+        titleId,
+        amount: fromCents(cents).toFixed(2),
+        paidAt,
+        paymentMethod: dto.paymentMethod,
+        source: dto.source ?? 'manual',
+        externalRef: dto.externalRef ?? null,
+        cashEntryId,
+        createdBy: actorUserId,
+      }),
+    );
+    await this.recompute(m, title);
+    return {
+      title: (await this.presentByIds(tenantId, [titleId], m))[0],
+      payment: this.paymentView(payment),
+      alreadyApplied: false,
+    };
+  }
+
+  /** Cash entry only when the actor has an open register; none otherwise (settle still succeeds). */
+  private async cashEntry(
+    m: EntityManager,
+    tenantId: string,
+    userId: string,
+    title: FinancialTitle,
+    cents: number,
+  ): Promise<string | null> {
+    const register = await m.findOne(CashRegister, {
+      where: { tenantId, userId, status: CashRegisterStatus.OPEN },
+    });
+    if (!register) return null;
+    const category = await m.findOne(FinancialCategory, {
+      where: { id: title.categoryId },
+    });
+    const entry = await m.save(
+      FinancialEntry,
+      m.create(FinancialEntry, {
+        tenantId,
+        cashRegisterId: register.id,
+        type: title.type === 'receber' ? EntryType.IN : EntryType.OUT,
+        value: fromCents(cents),
+        description: title.description,
+        category: category?.name,
+        paymentMethod: PaymentMethod.CASH,
+        titleId: title.id,
+      }),
+    );
+    return entry.id;
+  }
+
+  /** paidAmount / status / paidAt from the non-reversed payments. */
+  private async recompute(m: EntityManager, title: FinancialTitle) {
+    const active = await m.find(FinancialTitlePayment, {
+      where: {
+        tenantId: title.tenantId,
+        titleId: title.id,
+        reversedAt: IsNull(),
+      },
+    });
+    const s = titleState(
+      toCents(title.amount),
+      active.map((p) => ({ amountCents: toCents(p.amount), paidAt: p.paidAt })),
+    );
+    await m.update(
+      FinancialTitle,
+      { id: title.id },
+      {
+        paidAmount: fromCents(s.paidCents).toFixed(2),
+        status: s.status,
+        paidAt: s.paidAt,
+      },
+    );
+  }
+
+  private findByRef(m: EntityManager, tenantId: string, externalRef: string) {
+    return m.findOne(FinancialTitlePayment, {
+      where: { tenantId, externalRef },
+    });
+  }
+
+  private async applied(
+    m: EntityManager,
+    tenantId: string,
+    p: FinancialTitlePayment,
+  ): Promise<SettleResult> {
+    return {
+      title: (await this.presentByIds(tenantId, [p.titleId], m))[0],
+      payment: this.paymentView(p),
+      alreadyApplied: true,
+    };
   }
 
   // ---------- internals ----------

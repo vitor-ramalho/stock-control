@@ -4,6 +4,8 @@ import * as request from 'supertest';
 import * as bcrypt from 'bcrypt';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
+import { FinanceService } from '../src/modules/finance/finance.service';
+import { PaymentMethod } from '../src/modules/pos/entities/sale.entity';
 
 // Needs a migrated Postgres (see .env). Creates its own tenants/users, cleans up after.
 // A: all modules (financeiro via backoffice PUT) · B: financeiro · C: servicos only.
@@ -512,6 +514,281 @@ describe('Finance E2E', () => {
         .set(bearer(tok.adminB))
         .expect(200);
       expect(listB.body.total).toBe(0);
+    });
+  });
+
+  describe('B3 settle / estorno (AC11-15, AC22)', () => {
+    const mkTitle = async (over: object = {}) =>
+      (
+        await post(
+          '/finance/titles',
+          tok.admin,
+          await titleBody({
+            type: 'receber',
+            categoryId: await cat(ids.a!, 'Serviços'),
+            description: 'Recebível',
+            ...over,
+          }),
+        ).expect(201)
+      ).body[0] as { id: string };
+    const pay = (id: string, body: object, token = tok.admin) =>
+      post(`/finance/titles/${id}/payments`, token, {
+        paymentMethod: 'pix',
+        ...body,
+      });
+    const entriesOf = (titleId: string) =>
+      ds.query(
+        `SELECT type, value::float AS value, category, "paymentMethod" FROM financial_entries WHERE "titleId" = $1`,
+        [titleId],
+      );
+
+    it('AC11: partial then full settle; above-balance is 422; paid title is 409', async () => {
+      const t = await mkTitle({ amount: 1500 });
+      const r1 = await pay(t.id, { amount: 500, paidAt: '2025-01-05' }).expect(
+        201,
+      );
+      expect(r1.body).toMatchObject({
+        alreadyApplied: false,
+        title: { status: 'parcial', paidAmount: 500, balance: 1000 },
+        payment: { amount: 500, source: 'manual', paidAt: '2025-01-05' },
+      });
+      await pay(t.id, { amount: 1, paidAt: '2999-01-01' }).expect(400);
+      const over = await pay(t.id, { amount: 1000.01 }).expect(422);
+      expect(over.body).toMatchObject({
+        code: 'AMOUNT_EXCEEDS_BALANCE',
+        balance: 1000,
+      });
+      const r2 = await pay(t.id, { amount: 1000, paidAt: '2025-01-03' }).expect(
+        201,
+      );
+      expect(r2.body.title).toMatchObject({
+        status: 'pago',
+        paidAmount: 1500,
+        paidAt: '2025-01-05',
+        overdue: false,
+      });
+      const closed = await pay(t.id, { amount: 1 }).expect(409);
+      expect(closed.body.code).toBe('TITLE_NOT_OPEN');
+      await pay(t.id, { amount: 0 }).expect(400);
+      const detail = await http()
+        .get(`/finance/titles/${t.id}`)
+        .set(bearer(tok.admin));
+      expect(detail.body.payments).toHaveLength(2);
+    });
+
+    it('AC12: cash entry only with cash + open register + registerCash; in for receber, out for pagar', async () => {
+      const noRegister = await mkTitle({ amount: 100 });
+      await pay(noRegister.id, { amount: 100, paymentMethod: 'cash' }).expect(
+        201,
+      );
+      expect(await entriesOf(noRegister.id)).toHaveLength(0);
+
+      await post('/cash/open', tok.admin, { initialBalance: 0 }).expect(201);
+      const pixT = await mkTitle({ amount: 100 });
+      await pay(pixT.id, { amount: 100, paymentMethod: 'pix' }).expect(201);
+      await pay((await mkTitle({ amount: 50 })).id, {
+        amount: 50,
+        paymentMethod: 'credit_card',
+      }).expect(201);
+      const skip = await mkTitle({ amount: 30 });
+      await pay(skip.id, {
+        amount: 30,
+        paymentMethod: 'cash',
+        registerCash: false,
+      }).expect(201);
+      expect(await entriesOf(pixT.id)).toHaveLength(0);
+      expect(await entriesOf(skip.id)).toHaveLength(0);
+
+      const rec = await mkTitle({ amount: 200 });
+      const r = await pay(rec.id, {
+        amount: 200,
+        paymentMethod: 'cash',
+      }).expect(201);
+      expect(await entriesOf(rec.id)).toEqual([
+        { type: 'in', value: 200, category: 'Serviços', paymentMethod: 'cash' },
+      ]);
+      expect(r.body.payment.cashEntryId).toBeTruthy();
+
+      const out = (
+        await post(
+          '/finance/titles',
+          tok.admin,
+          await titleBody({ amount: 75 }),
+        )
+      ).body[0];
+      await pay(out.id, { amount: 75, paymentMethod: 'cash' }).expect(201);
+      expect(await entriesOf(out.id)).toEqual([
+        { type: 'out', value: 75, category: 'Aluguel', paymentMethod: 'cash' },
+      ]);
+    });
+
+    it('AC13/14: cancel needs zero payments; estorno deletes the entry while the register is open, 409 once closed; non-cash always reversible', async () => {
+      // register of admin is still open from the previous test
+      const t = await mkTitle({ amount: 300 });
+      const p = (
+        await pay(t.id, { amount: 100, paymentMethod: 'cash' }).expect(201)
+      ).body.payment.id as string;
+      const hasPay = await post(
+        `/finance/titles/${t.id}/cancel`,
+        tok.admin,
+      ).expect(409);
+      expect(hasPay.body.code).toBe('TITLE_HAS_PAYMENTS');
+      const rev = await http()
+        .delete(`/finance/titles/${t.id}/payments/${p}`)
+        .set(bearer(tok.admin))
+        .expect(200);
+      expect(rev.body).toMatchObject({
+        status: 'aberto',
+        paidAmount: 0,
+        paidAt: null,
+      });
+      expect(await entriesOf(t.id)).toHaveLength(0);
+      const twice = await http()
+        .delete(`/finance/titles/${t.id}/payments/${p}`)
+        .set(bearer(tok.admin))
+        .expect(409);
+      expect(twice.body.code).toBe('PAYMENT_ALREADY_REVERSED');
+      await post(`/finance/titles/${t.id}/cancel`, tok.admin).expect(201);
+
+      const paid = await mkTitle({ amount: 40 });
+      await pay(paid.id, { amount: 40 }).expect(201);
+      expect(
+        (await post(`/finance/titles/${paid.id}/cancel`, tok.admin).expect(409))
+          .body.code,
+      ).toBe('TITLE_HAS_PAYMENTS');
+
+      const c = await mkTitle({ amount: 60 });
+      const cashPay = (
+        await pay(c.id, { amount: 60, paymentMethod: 'cash' }).expect(201)
+      ).body.payment.id as string;
+      const pixT = await mkTitle({ amount: 60 });
+      const pixPay = (await pay(pixT.id, { amount: 60 }).expect(201)).body
+        .payment.id as string;
+      await post('/cash/close', tok.admin, { finalBalance: 60 }).expect(201);
+      const blocked = await http()
+        .delete(`/finance/titles/${c.id}/payments/${cashPay}`)
+        .set(bearer(tok.admin))
+        .expect(409);
+      expect(blocked.body.code).toBe('CASH_REGISTER_CLOSED');
+      await http()
+        .delete(`/finance/titles/${pixT.id}/payments/${pixPay}`)
+        .set(bearer(tok.admin))
+        .expect(200);
+      // the failed estorno left the payment intact
+      const still = await http()
+        .get(`/finance/titles/${c.id}`)
+        .set(bearer(tok.admin));
+      expect(still.body).toMatchObject({ status: 'pago', paidAmount: 60 });
+    });
+
+    it('AC15: externalRef is idempotent (sequential, concurrent, and after estorno)', async () => {
+      const svc = app.get(FinanceService);
+      const t = await mkTitle({ amount: 100 });
+      const input = {
+        amount: 40,
+        paymentMethod: PaymentMethod.PIX,
+        source: 'cobranca' as const,
+        externalRef: `pix-${suffix}-1`,
+        registerCash: false,
+      };
+      const first = await svc.settle(ids.a!, t.id, input, null);
+      expect(first.alreadyApplied).toBe(false);
+      const second = await svc.settle(ids.a!, t.id, input, null);
+      expect(second.alreadyApplied).toBe(true);
+      expect(second.payment.id).toBe(first.payment.id);
+      expect(second.title).toMatchObject({ status: 'parcial', paidAmount: 40 });
+
+      const t2 = await mkTitle({ amount: 100 });
+      const raced = await Promise.all(
+        [1, 2, 3].map(() =>
+          svc.settle(
+            ids.a!,
+            t2.id,
+            { ...input, externalRef: `pix-${suffix}-2` },
+            null,
+          ),
+        ),
+      );
+      expect(raced.filter((r) => !r.alreadyApplied)).toHaveLength(1);
+      const [{ count }] = await ds.query(
+        `SELECT count(*)::int AS count FROM financial_title_payments WHERE "titleId" = $1`,
+        [t2.id],
+      );
+      expect(count).toBe(1);
+
+      // webhook replay after an estorno must not re-settle the money
+      await http()
+        .delete(`/finance/titles/${t.id}/payments/${first.payment.id}`)
+        .set(bearer(tok.admin))
+        .expect(200);
+      const replay = await svc.settle(ids.a!, t.id, input, null);
+      expect(replay.alreadyApplied).toBe(true);
+      expect(replay.title).toMatchObject({ status: 'aberto', paidAmount: 0 });
+
+      // same ref on another title is rejected, never silently applied
+      const other = await mkTitle({ amount: 100 });
+      await expect(
+        svc.settle(ids.a!, other.id, input, null),
+      ).rejects.toMatchObject({
+        status: 409,
+      });
+      // cross-tenant: tenant B cannot settle A's title via the service either
+      await expect(
+        svc.settle(ids.b!, other.id, { ...input, externalRef: 'x' }, null),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('settle joins a caller transaction: rollback leaves no payment', async () => {
+      const svc = app.get(FinanceService);
+      const t = await mkTitle({ amount: 100 });
+      await expect(
+        ds.transaction(async (m) => {
+          await svc.settle(
+            ids.a!,
+            t.id,
+            { amount: 100, paymentMethod: PaymentMethod.PIX },
+            null,
+            m,
+          );
+          throw new Error('boom');
+        }),
+      ).rejects.toThrow('boom');
+      const after = await http()
+        .get(`/finance/titles/${t.id}`)
+        .set(bearer(tok.admin));
+      expect(after.body).toMatchObject({
+        status: 'aberto',
+        paidAmount: 0,
+        payments: [],
+      });
+    });
+
+    it('AC22: tenant B cannot settle or reverse tenant A payments (404)', async () => {
+      const t = await mkTitle({ amount: 100 });
+      const p = (await pay(t.id, { amount: 10 }).expect(201)).body.payment
+        .id as string;
+      await pay(t.id, { amount: 10 }, tok.adminB).expect(404);
+      await http()
+        .delete(`/finance/titles/${t.id}/payments/${p}`)
+        .set(bearer(tok.adminB))
+        .expect(404);
+    });
+
+    it('listReceivables: receber only, due ASC, overdue/status filters', async () => {
+      const svc = app.get(FinanceService);
+      const late = await mkTitle({
+        amount: 10,
+        dueDate: '2020-02-01',
+        description: 'late',
+      });
+      const all = await svc.listReceivables(ids.a!, { overdue: true });
+      expect(all.every((t) => t.type === 'receber' && t.overdue)).toBe(true);
+      expect(all.map((t) => t.id)).toContain(late.id);
+      const sorted = [...all].sort((a, b) =>
+        a.dueDate.localeCompare(b.dueDate),
+      );
+      expect(all.map((t) => t.id)).toEqual(sorted.map((t) => t.id));
+      expect(await svc.listReceivables(ids.b!, { overdue: true })).toEqual([]);
     });
   });
 });

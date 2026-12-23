@@ -25,6 +25,7 @@ import {
   CreateTitleDto,
   ListCategoriesDto,
   ListTitlesDto,
+  SettleDto,
   UpdateCategoryDto,
   UpdateTitleDto,
 } from './dto/finance.dto';
@@ -114,5 +115,33 @@ export class FinanceController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.finance.cancelTitle(tenantId, id);
+  }
+
+  // ---------- payments ----------
+
+  /** HTTP mirror of settle(): source is forced to manual, no externalRef. */
+  @Post('titles/:id/payments')
+  settle(
+    @TenantId() tenantId: string,
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SettleDto,
+  ) {
+    return this.finance.settle(
+      tenantId,
+      id,
+      { ...dto, source: 'manual', externalRef: null },
+      user.userId,
+    );
+  }
+
+  @Delete('titles/:id/payments/:paymentId')
+  reverse(
+    @TenantId() tenantId: string,
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('paymentId', ParseUUIDPipe) paymentId: string,
+  ) {
+    return this.finance.reversePayment(tenantId, id, paymentId, user.userId);
   }
 }
