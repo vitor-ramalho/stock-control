@@ -1,4 +1,5 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { toast } from 'sonner';
 import { useAuthStore } from './store';
 
 const baseURL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
@@ -86,6 +87,13 @@ api.interceptors.response.use(
     if (error.response?.status === 403 && data?.code === 'MODULE_DISABLED' && typeof window !== 'undefined') {
       // Providers refetches /me/modules; ModuleGate/sidebar react. No redirect (avoids loops).
       window.dispatchEvent(new Event(MODULE_DISABLED_EVENT));
+    }
+    if (error.response?.status === 403 && typeof window !== 'undefined') {
+      const d = error.response.data as { code?: string; message?: string } | undefined;
+      // Fixed id: a burst of blocked requests shows one toast.
+      if (d?.code === 'SUBSCRIPTION_RESTRICTED') {
+        toast.error(d.message || 'Plano restrito: esta ação está bloqueada. Fale com a softV.', { id: 'subscription-restricted' });
+      }
     }
     return Promise.reject(error);
   }

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { withAuth } from '@/components/auth/with-auth';
+import { useRestrictedProps } from '@/hooks/use-plan';
 import {
   useCreateCustomer,
   useCustomers,
@@ -158,6 +159,7 @@ function CustomerFormDialog({
 }
 
 function CustomersPage() {
+  const restrictedProps = useRestrictedProps();
   const [page, setPage] = useState(1);
   const [limit] = useState(20);
   const [search, setSearch] = useState('');
@@ -213,7 +215,7 @@ function CustomersPage() {
           </p>
         </div>
 
-        <Button onClick={() => setCreateOpen(true)}>
+        <Button onClick={() => setCreateOpen(true)} {...restrictedProps}>
           <Plus className="mr-2 h-4 w-4" />
           Novo Cliente
         </Button>

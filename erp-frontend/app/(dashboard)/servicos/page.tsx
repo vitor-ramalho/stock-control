@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ChevronLeft, ChevronRight, Plus, Wrench } from 'lucide-react';
 import { withAuth } from '@/components/auth/with-auth';
 import { withModule } from '@/components/module-gate';
+import { useRestrictedProps } from '@/hooks/use-plan';
 import { OrderOriginBadge, OrderStatusBadge } from '@/components/servicos/order-badges';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -32,6 +33,7 @@ const ALL = 'all';
 const PAGE_SIZE = 20;
 
 function ServicosPage() {
+  const restrictedProps = useRestrictedProps();
   const router = useRouter();
   const { canManageServiceOrders } = usePermissions();
   const [status, setStatus] = useState<string>(ALL);
@@ -59,12 +61,19 @@ function ServicosPage() {
   const filtered = status !== ALL || origin !== ALL || search !== '';
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const newButton = canManageServiceOrders && (
-    <Button asChild>
-      <Link href="/servicos/nova">
+    restrictedProps.disabled ? (
+      <Button {...restrictedProps}>
         <Plus className="mr-2 h-4 w-4" />
         Nova OS
-      </Link>
-    </Button>
+      </Button>
+    ) : (
+      <Button asChild>
+        <Link href="/servicos/nova">
+          <Plus className="mr-2 h-4 w-4" />
+          Nova OS
+        </Link>
+      </Button>
+    )
   );
 
   return (

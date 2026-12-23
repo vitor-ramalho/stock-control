@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { withAuth } from '@/components/auth/with-auth';
+import { useRestrictedProps } from '@/hooks/use-plan';
 import { useCreateUser, useUpdateUser, useUsers } from '@/hooks/use-users';
 import { CreateUserFormData, UpdateUserFormData, User } from '@/types';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -270,6 +271,7 @@ function EditUserFormDialog({
 }
 
 function UsersPage() {
+  const restrictedProps = useRestrictedProps();
   const { user: currentUser } = useAuth();
   const [search, setSearch] = useState('');
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -343,7 +345,7 @@ function UsersPage() {
           </p>
         </div>
 
-        <Button onClick={() => setCreateDialogOpen(true)}>
+        <Button onClick={() => setCreateDialogOpen(true)} {...restrictedProps}>
           <UserPlus className="mr-2 h-4 w-4" />
           Novo Usuário
         </Button>

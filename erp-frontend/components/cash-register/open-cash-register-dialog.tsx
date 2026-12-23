@@ -10,6 +10,7 @@ import { CurrencyInput } from '@/components/ui/currency-input';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDescription } from '@/components/ui/form';
 import { useOpenCashRegister } from '@/hooks/use-cash-register';
 import { Wallet } from 'lucide-react';
+import { useRestrictedProps } from '@/hooks/use-plan';
 
 const openCashRegisterSchema = z.object({
   initialBalance: z.number().min(0, 'Saldo inicial deve ser positivo'),
@@ -18,6 +19,7 @@ const openCashRegisterSchema = z.object({
 type OpenCashRegisterFormData = z.infer<typeof openCashRegisterSchema>;
 
 export function OpenCashRegisterDialog() {
+  const restrictedProps = useRestrictedProps();
   const [open, setOpen] = useState(false);
   const openMutation = useOpenCashRegister();
 
@@ -37,7 +39,7 @@ export function OpenCashRegisterDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="lg" className="w-full md:w-auto">
+        <Button size="lg" className="w-full md:w-auto" {...restrictedProps}>
           <Wallet className="mr-2 h-5 w-5" />
           Abrir Caixa
         </Button>

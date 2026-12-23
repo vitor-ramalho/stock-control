@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRestrictedProps } from '@/hooks/use-plan';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -38,6 +39,7 @@ const productSchema = z.object({
 type ProductFormData = z.infer<typeof productSchema>;
 
 function ProductsPage() {
+  const restrictedProps = useRestrictedProps();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -108,7 +110,7 @@ function ProductsPage() {
         </div>
         <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
           <DialogTrigger asChild>
-            <Button><Plus className="mr-2 h-4 w-4" />Adicionar Produto</Button>
+            <Button {...restrictedProps}><Plus className="mr-2 h-4 w-4" />Adicionar Produto</Button>
           </DialogTrigger>
           <DialogContent className="max-w-2xl" aria-describedby={undefined}>
             <DialogHeader>
@@ -248,7 +250,7 @@ function ProductsPage() {
               title="Nenhum produto"
               description="Crie seu primeiro produto para começar"
               action={
-                <Button onClick={() => setIsCreateOpen(true)}>
+                <Button onClick={() => setIsCreateOpen(true)} {...restrictedProps}>
                   <Plus className="mr-2 h-4 w-4" />
                   Adicionar Produto
                 </Button>
