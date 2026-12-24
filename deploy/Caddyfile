@@ -9,6 +9,8 @@
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
+		# Anti-clickjacking from other origins. XFO, not CSP frame-ancestors: the DANFE preview is a srcdoc iframe that would inherit a CSP.
+		X-Frame-Options SAMEORIGIN
 	}
 	try_files {path} {path}.html {path}/index.html
 	file_server

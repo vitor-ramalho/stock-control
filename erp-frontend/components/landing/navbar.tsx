@@ -5,10 +5,11 @@ import { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { LandingBrand } from '@/components/landing/brand';
 
+// next/link (not <a>) and /#hash (not #hash): Back from /login to /#contato re-renders the landing, and the 404 page reuses this navbar.
 const links = [
-  { href: '#recursos', label: 'Recursos' },
-  { href: '#como-funciona', label: 'Como funciona' },
-  { href: '#contato', label: 'Contato' },
+  { href: '/#recursos', label: 'Recursos' },
+  { href: '/#como-funciona', label: 'Como funciona' },
+  { href: '/#contato', label: 'Contato' },
 ];
 
 const linkClass = 'text-sm font-medium text-slate-700 hover:text-blue-900';
@@ -27,7 +28,7 @@ export function LandingNavbar() {
 
         <div className="hidden items-center gap-6 md:flex">
           {links.map((l) => (
-            <a key={l.href} href={l.href} className={linkClass}>{l.label}</a>
+            <Link key={l.href} href={l.href} className={linkClass}>{l.label}</Link>
           ))}
           <Link href="/login" className={linkClass}>Entrar</Link>
           <Link href="/register" className={ctaClass}>Criar conta</Link>
@@ -49,7 +50,7 @@ export function LandingNavbar() {
         <div id="landing-mobile-menu" className="border-t border-slate-200 md:hidden">
           <div className="mx-auto flex max-w-[1120px] flex-col gap-1 px-6 py-3">
             {links.map((l) => (
-              <a key={l.href} href={l.href} className={mobileLinkClass} onClick={() => setOpen(false)}>{l.label}</a>
+              <Link key={l.href} href={l.href} className={mobileLinkClass} onClick={() => setOpen(false)}>{l.label}</Link>
             ))}
             <Link href="/login" className={mobileLinkClass}>Entrar</Link>
             <Link href="/register" className={`${ctaClass} justify-center`}>Criar conta</Link>
