@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiErrorMessage } from '@/lib/api';
 import api from '@/lib/api';
 import { Product, StockInFormData, StockOutFormData, StockMovement } from '@/types';
 import { toast } from 'sonner';
@@ -68,8 +69,7 @@ export function useStockIn() {
       if (context?.previousProducts) {
         queryClient.setQueryData(['products', 'stock'], context.previousProducts);
       }
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao registrar entrada');
+      toast.error(apiErrorMessage(error, 'Falha ao registrar entrada'));
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['products', 'stock'] });
@@ -116,8 +116,7 @@ export function useStockOut() {
       if (context?.previousProducts) {
         queryClient.setQueryData(['products', 'stock'], context.previousProducts);
       }
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao registrar saída');
+      toast.error(apiErrorMessage(error, 'Falha ao registrar saída'));
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['products', 'stock'] });

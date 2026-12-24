@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { apiErrorMessage } from '@/lib/api';
 import api from '@/lib/api';
 import { Sale } from '@/types';
 import { toast } from 'sonner';
@@ -73,8 +74,7 @@ export async function exportSalesToCSV(params: UseSalesParams = {}) {
 
     toast.success('Vendas exportadas com sucesso');
   } catch (error) {
-    const err = error as { response?: { data?: { message?: string } } };
-    toast.error(err.response?.data?.message || 'Falha ao exportar vendas');
+    toast.error(apiErrorMessage(error, 'Falha ao exportar vendas'));
     throw error;
   }
 }

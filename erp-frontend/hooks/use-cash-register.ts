@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiErrorMessage } from '@/lib/api';
 import api from '@/lib/api';
 import { ClosedCashRegister, CurrentCashRegister, FinancialEntry, OpenCashRegisterFormData, CloseCashRegisterFormData, FinancialEntryFormData } from '@/types';
 import { toast } from 'sonner';
@@ -55,8 +56,7 @@ export function useOpenCashRegister() {
       toast.success('Caixa aberto com sucesso!');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao abrir caixa');
+      toast.error(apiErrorMessage(error, 'Falha ao abrir caixa'));
     },
   });
 }
@@ -77,8 +77,7 @@ export function useCloseCashRegister() {
       toast.success('Caixa fechado com sucesso!');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao fechar caixa');
+      toast.error(apiErrorMessage(error, 'Falha ao fechar caixa'));
     },
   });
 }
@@ -103,8 +102,7 @@ export function useRegisterMovement() {
       toast.success('Movimentação registrada com sucesso!');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao registrar movimentação');
+      toast.error(apiErrorMessage(error, 'Falha ao registrar movimentação'));
     },
   });
 }

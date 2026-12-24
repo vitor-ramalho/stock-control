@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiErrorMessage } from '@/lib/api';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import {
@@ -37,8 +38,7 @@ export function useCreateEstablishment() {
       toast.success('Estabelecimento fiscal criado com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao criar estabelecimento');
+      toast.error(apiErrorMessage(error, 'Falha ao criar estabelecimento'));
     },
   });
 }
@@ -62,8 +62,7 @@ export function useUpdateEstablishment() {
       toast.success('Estabelecimento fiscal atualizado com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao atualizar estabelecimento');
+      toast.error(apiErrorMessage(error, 'Falha ao atualizar estabelecimento'));
     },
   });
 }
@@ -135,8 +134,7 @@ export function useReplaceCertificate() {
       toast.success('Certificado atualizado com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao atualizar certificado');
+      toast.error(apiErrorMessage(error, 'Falha ao atualizar certificado'));
     },
   });
 }
@@ -181,8 +179,7 @@ export function useReplaceCsc() {
       toast.success('CSC atualizado com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao atualizar CSC');
+      toast.error(apiErrorMessage(error, 'Falha ao atualizar CSC'));
     },
   });
 }
@@ -225,8 +222,7 @@ export function useCreateFiscalAttachment() {
       toast.success('Anexo fiscal registrado com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao registrar anexo fiscal');
+      toast.error(apiErrorMessage(error, 'Falha ao registrar anexo fiscal'));
     },
   });
 }

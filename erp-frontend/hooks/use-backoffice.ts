@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { apiErrorMessage } from '@/lib/api';
 import api from '@/lib/api';
 import { toast } from 'sonner';
 import type { ModuleState } from '@/hooks/use-modules';
@@ -83,8 +84,7 @@ export function useSetTenantModule(tenantId: string) {
     mutationFn: async ({ module, enabled }: { module: string; enabled: boolean | null }) =>
       (await api.put<TenantModuleState[]>(`/backoffice/tenants/${tenantId}/modules/${module}`, { enabled })).data,
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao atualizar módulo');
+      toast.error(apiErrorMessage(error, 'Falha ao atualizar módulo'));
     },
     onSuccess: (data) => queryClient.setQueryData(key, data),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['backoffice-tenant-audit', tenantId] }),
@@ -134,8 +134,7 @@ export function useSaveSubscription(tenantId: string) {
       toast.success('Assinatura atualizada');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao salvar assinatura');
+      toast.error(apiErrorMessage(error, 'Falha ao salvar assinatura'));
     },
   });
 }
@@ -225,8 +224,7 @@ export function useCreateTenantUser() {
       toast.success('Usuário criado com sucesso!');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao criar usuário');
+      toast.error(apiErrorMessage(error, 'Falha ao criar usuário'));
     },
   });
 }

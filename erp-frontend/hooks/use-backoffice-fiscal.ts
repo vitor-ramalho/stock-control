@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiErrorMessage } from '@/lib/api';
 import api from '@/lib/api';
 import {
   Establishment,
@@ -95,8 +96,7 @@ export function useSetBackofficeFiscalTransmissionMode() {
       toast.success('Modo de transmissão fiscal atualizado');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao atualizar modo fiscal');
+      toast.error(apiErrorMessage(error, 'Falha ao atualizar modo fiscal'));
     },
   });
 }
@@ -135,8 +135,7 @@ export function useRecoverBackofficeStuckEmissions() {
       }
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao recuperar notas travadas');
+      toast.error(apiErrorMessage(error, 'Falha ao recuperar notas travadas'));
     },
   });
 }
@@ -157,8 +156,7 @@ export function useBackofficeDownloadAuthorizedXmlFile() {
       };
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao baixar XML autorizado');
+      toast.error(apiErrorMessage(error, 'Falha ao baixar XML autorizado'));
     },
   });
 }
@@ -173,8 +171,7 @@ export function useBackofficeGetDanfeHtml() {
       return response.data as string;
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao carregar DANFE');
+      toast.error(apiErrorMessage(error, 'Falha ao carregar DANFE'));
     },
   });
 }

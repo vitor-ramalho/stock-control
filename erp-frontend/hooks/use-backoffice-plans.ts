@@ -11,9 +11,9 @@ export interface ApiError {
   response?: { data?: { code?: string; message?: string; missing?: string[]; tenants?: number } };
 }
 
-export function apiErrorMessage(error: unknown, fallback: string): string {
-  return (error as ApiError).response?.data?.message || fallback;
-}
+// Re-exported for existing importers; the one implementation lives in lib/api.
+import { apiErrorMessage } from '@/lib/api';
+export { apiErrorMessage };
 
 export function useBackofficePlans() {
   return useQuery<Plan[]>({

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiErrorMessage } from '@/lib/api';
 import api from '@/lib/api';
 import { Category, CategoryFormData } from '@/types';
 import { toast } from 'sonner';
@@ -25,8 +26,7 @@ export function useCreateCategory() {
       toast.success('Categoria criada com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao criar categoria');
+      toast.error(apiErrorMessage(error, 'Falha ao criar categoria'));
     },
   });
 }
@@ -43,8 +43,7 @@ export function useUpdateCategory() {
       toast.success('Categoria atualizada com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao atualizar categoria');
+      toast.error(apiErrorMessage(error, 'Falha ao atualizar categoria'));
     },
   });
 }
@@ -60,8 +59,7 @@ export function useDeleteCategory() {
       toast.success('Categoria excluída com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao excluir categoria');
+      toast.error(apiErrorMessage(error, 'Falha ao excluir categoria'));
     },
   });
 }

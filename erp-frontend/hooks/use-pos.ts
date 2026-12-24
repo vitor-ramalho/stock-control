@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiErrorMessage } from '@/lib/api';
 import api from '@/lib/api';
 import { toast } from 'sonner';
 import { ScaleLabelConfig } from '@/types';
@@ -50,8 +51,7 @@ export function useCheckout() {
       toast.success('Venda concluída com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao finalizar a venda');
+      toast.error(apiErrorMessage(error, 'Falha ao finalizar a venda'));
     },
   });
 }
@@ -67,8 +67,7 @@ export function useQuickSale() {
       toast.success('Venda rápida concluída');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha na venda rápida');
+      toast.error(apiErrorMessage(error, 'Falha na venda rápida'));
     },
   });
 }
@@ -96,8 +95,7 @@ export function useUpdateScaleLabelConfig() {
       toast.success('Configuração da etiqueta salva');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao salvar a configuração');
+      toast.error(apiErrorMessage(error, 'Falha ao salvar a configuração'));
     },
   });
 }

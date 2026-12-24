@@ -22,9 +22,7 @@ export class AuthService {
 
   async publicRegister(registerDto: RegisterDto) {
     // Create tenant first (inactive by default)
-    const slug = registerDto.company.name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-');
+    const slug = slugify(registerDto.company.name);
 
     const tenant = await this.tenantService.create({
       name: registerDto.company.name,
@@ -41,10 +39,18 @@ export class AuthService {
 
     // Create admin user for the tenant
     // Unauthenticated self-registration: non-privileged system actor (dto role is fixed to ADMIN).
-    const user = await this.usersService.create(createUserDto, tenant.id, {
-      userId: 'system:public-register',
-      role: UserRole.ADMIN,
-    });
+    // shortcut: compensating delete, not one DB transaction (user creation opens its own,
+    // locking the tenant row); a crash between the two writes can still orphan the tenant.
+    let user: User;
+    try {
+      user = await this.usersService.create(createUserDto, tenant.id, {
+        userId: 'system:public-register',
+        role: UserRole.ADMIN,
+      });
+    } catch (error) {
+      await this.tenantService.remove(tenant.id); // subscription row cascades
+      throw error;
+    }
 
     return {
       user: {
@@ -206,4 +212,14 @@ export class AuthService {
 
     return { access_token, refresh_token };
   }
+}
+
+/** "Padaria São João!" -> "padaria-sao-joao": accents transliterated, other runs become one hyphen. */
+export function slugify(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 }

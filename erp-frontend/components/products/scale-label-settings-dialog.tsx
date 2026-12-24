@@ -10,6 +10,7 @@ import { ErrorState } from '@/components/ui/states';
 import { PageLoading } from '@/components/ui/loading-spinner';
 import { useScaleLabelConfig, useUpdateScaleLabelConfig } from '@/hooks/use-pos';
 import { useScaleLabelLookup } from '@/hooks/use-products';
+import { apiErrorMessage } from '@/lib/api';
 import { formatCurrency } from '@/lib/currency';
 import { formatQuantity } from '@/lib/stock';
 import type { ScaleLabelConfig } from '@/types';
@@ -28,8 +29,7 @@ function SettingsForm({ saved }: { saved: ScaleLabelConfig | null }) {
 
   const dirty = enabled !== (saved !== null) || (enabled && saved !== null && (saved.codeLength !== config.codeLength || saved.valueType !== config.valueType));
   const canTest = saved !== null && !dirty && /^\d{13}$/.test(testCode);
-  const lookupError = (lookup.error as { response?: { data?: { message?: string } } } | null)?.response?.data?.message
-    ?? (lookup.isError ? 'Não foi possível ler a etiqueta' : undefined);
+  const lookupError = lookup.isError ? apiErrorMessage(lookup.error, 'Não foi possível ler a etiqueta') : undefined;
 
   return (
     <div className="space-y-4">

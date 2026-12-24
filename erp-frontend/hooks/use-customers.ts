@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiErrorMessage } from '@/lib/api';
 import api from '@/lib/api';
 import { Customer, CustomerFormData, PaginatedResponse } from '@/types';
 import { toast } from 'sonner';
@@ -57,8 +58,7 @@ export function useCreateCustomer() {
       toast.success('Cliente criado com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao criar cliente');
+      toast.error(apiErrorMessage(error, 'Falha ao criar cliente'));
     },
   });
 }
@@ -76,8 +76,7 @@ export function useUpdateCustomer() {
       toast.success('Cliente atualizado com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao atualizar cliente');
+      toast.error(apiErrorMessage(error, 'Falha ao atualizar cliente'));
     },
   });
 }
@@ -94,8 +93,7 @@ export function useDeleteCustomer() {
       toast.success('Cliente desativado com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao desativar cliente');
+      toast.error(apiErrorMessage(error, 'Falha ao desativar cliente'));
     },
   });
 }

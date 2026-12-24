@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiErrorMessage } from '@/lib/api';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { CreateUserFormData, UpdateUserFormData, User } from '@/types';
@@ -27,8 +28,7 @@ export function useCreateUser() {
       toast.success('Usuário criado com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao criar usuário');
+      toast.error(apiErrorMessage(error, 'Falha ao criar usuário'));
     },
   });
 }
@@ -46,8 +46,7 @@ export function useUpdateUser() {
       toast.success('Usuário atualizado com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao atualizar usuário');
+      toast.error(apiErrorMessage(error, 'Falha ao atualizar usuário'));
     },
   });
 }

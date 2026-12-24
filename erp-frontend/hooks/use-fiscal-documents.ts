@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiErrorMessage } from '@/lib/api';
 import api from '@/lib/api';
 import {
   FiscalDocument,
@@ -93,8 +94,7 @@ export function useRequestFiscalEmission() {
       toast.success('Emissão fiscal solicitada com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao solicitar emissão fiscal');
+      toast.error(apiErrorMessage(error, 'Falha ao solicitar emissão fiscal'));
     },
   });
 }
@@ -117,8 +117,7 @@ export function useRequestFiscalCancel() {
       toast.success('Cancelamento solicitado');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao solicitar cancelamento');
+      toast.error(apiErrorMessage(error, 'Falha ao solicitar cancelamento'));
     },
   });
 }
@@ -150,8 +149,7 @@ export function useRequestFiscalVoid() {
       toast.success('Inutilização solicitada');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao solicitar inutilização');
+      toast.error(apiErrorMessage(error, 'Falha ao solicitar inutilização'));
     },
   });
 }
@@ -172,8 +170,7 @@ export function useRequestFiscalReconciliation() {
       toast.success('Reconciliação de status solicitada');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao solicitar reconciliação');
+      toast.error(apiErrorMessage(error, 'Falha ao solicitar reconciliação'));
     },
   });
 }
@@ -185,8 +182,7 @@ export function useDownloadAuthorizedXml() {
       return response.data as { xml: string };
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao carregar XML autorizado');
+      toast.error(apiErrorMessage(error, 'Falha ao carregar XML autorizado'));
     },
   });
 }
@@ -206,8 +202,7 @@ export function useDownloadAuthorizedXmlFile() {
       };
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao baixar XML autorizado');
+      toast.error(apiErrorMessage(error, 'Falha ao baixar XML autorizado'));
     },
   });
 }
@@ -221,8 +216,7 @@ export function useGetDanfeHtml() {
       return response.data as string;
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao carregar DANFE');
+      toast.error(apiErrorMessage(error, 'Falha ao carregar DANFE'));
     },
   });
 }

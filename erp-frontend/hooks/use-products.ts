@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiErrorMessage } from '@/lib/api';
 import api from '@/lib/api';
 import { Product, ProductFormData, ScaleLabelLookup } from '@/types';
 import { toast } from 'sonner';
@@ -42,7 +43,7 @@ export function useCreateProduct() {
     onError: (error) => {
       const err = error as { response?: { status?: number; data?: { message?: string } } };
       if (err.response?.status === 409) return; // duplicate PLU: shown inline on the field, no toast
-      toast.error(err.response?.data?.message || 'Falha ao criar produto');
+      toast.error(apiErrorMessage(error, 'Falha ao criar produto'));
     },
   });
 }
@@ -61,7 +62,7 @@ export function useUpdateProduct() {
     onError: (error) => {
       const err = error as { response?: { status?: number; data?: { message?: string } } };
       if (err.response?.status === 409) return; // duplicate PLU: shown inline on the field, no toast
-      toast.error(err.response?.data?.message || 'Falha ao atualizar produto');
+      toast.error(apiErrorMessage(error, 'Falha ao atualizar produto'));
     },
   });
 }
@@ -77,8 +78,7 @@ export function useDeleteProduct() {
       toast.success('Produto excluído com sucesso');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao excluir produto');
+      toast.error(apiErrorMessage(error, 'Falha ao excluir produto'));
     },
   });
 }

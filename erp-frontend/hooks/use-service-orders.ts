@@ -63,11 +63,9 @@ export interface ServiceOrderFilters {
 export type PaymentMethodKey = 'cash' | 'credit_card' | 'debit_card' | 'pix';
 export type ServiceOrderAction = 'start' | 'conclude' | 'cancel' | 'bill';
 
-/** Backend message (string or class-validator array) or a fallback. */
-export function apiErrorMessage(error: unknown, fallback: string): string {
-  const message = (error as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
-  return Array.isArray(message) ? message.join('; ') : message || fallback;
-}
+// Re-exported for existing importers; the one implementation lives in lib/api.
+import { apiErrorMessage } from '@/lib/api';
+export { apiErrorMessage };
 
 export function useServiceOrders(filters: ServiceOrderFilters) {
   return useQuery<{ items: ServiceOrder[]; total: number; page: number; pageSize: number }>({

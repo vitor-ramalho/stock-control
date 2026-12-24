@@ -65,6 +65,7 @@ describe('AuthService', () => {
             create: jest.fn(),
             findOne: jest.fn(),
             findBySlug: jest.fn(),
+            remove: jest.fn(),
           },
         },
         {
@@ -271,5 +272,30 @@ describe('AuthService', () => {
     expect(result).not.toHaveProperty('access_token');
     expect(result).not.toHaveProperty('refresh_token');
     expect(jest.spyOn(jwtService, 'sign')).not.toHaveBeenCalled();
+  });
+
+  it('register removes the tenant when the admin user cannot be created', async () => {
+    tenantService.create.mockResolvedValue({ id: 'tenant-1', name: 'Loja', slug: 'loja' } as Tenant);
+    usersService.create.mockRejectedValue(new Error('db down'));
+
+    await expect(
+      service.publicRegister({
+        company: { name: 'Loja' },
+        user: { email: 'a@b.co', password: 'secret123', fullName: 'A' },
+      } as never),
+    ).rejects.toThrow('db down');
+    expect(tenantService.remove).toHaveBeenCalledWith('tenant-1');
+  });
+
+  it('register derives an accent-free slug', async () => {
+    tenantService.create.mockResolvedValue({ id: 't', name: 'x', slug: 'x' } as Tenant);
+    usersService.create.mockResolvedValue(dbUser());
+
+    await service.publicRegister({
+      company: { name: '  Padaria São João & Cia!' },
+      user: { email: 'a@b.co', password: 'secret123', fullName: 'A' },
+    } as never);
+
+    expect(tenantService.create).toHaveBeenCalledWith(expect.objectContaining({ slug: 'padaria-sao-joao-cia' }));
   });
 });
