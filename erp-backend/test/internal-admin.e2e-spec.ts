@@ -410,4 +410,32 @@ describe('Internal admin API E2E', () => {
       ).toEqual([]);
     });
   });
+
+  it('hides internal tenants (SUPERADMIN user): out of list and stats, 404 on detail and mutations', async () => {
+    const before = (await get('/stats').expect(200)).body;
+    const id = await mkTenant('internal', true, 'essencial', 'trial', null);
+    await ds.query(
+      `INSERT INTO users ("tenantId", email, name, role, "isActive", password) VALUES ($1,$2,'Root','superadmin',true,'x')`,
+      [id, `root-${suffix}@ia.test`],
+    );
+    expect((await get('/stats').expect(200)).body).toEqual(before);
+    expect(
+      (await get(`/tenants?q=ia-internal-${suffix}`).expect(200)).body,
+    ).toEqual({
+      items: [],
+      total: 0,
+    });
+    for (const res of [
+      await get(`/tenants/${id}`).expect(404),
+      await post(`/tenants/${id}/suspend`, { reason: 'x' }).expect(404),
+      await get(`/tenants/${id}/users`).expect(404),
+    ]) {
+      expect(res.body.error.code).toBe('TENANT_NOT_FOUND');
+    }
+    const [{ isActive }] = await ds.query(
+      `SELECT "isActive" FROM tenants WHERE id = $1`,
+      [id],
+    );
+    expect(isActive).toBe(true);
+  });
 });

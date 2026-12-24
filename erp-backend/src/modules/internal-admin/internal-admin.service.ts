@@ -46,7 +46,9 @@ interface SummaryRow {
   ownerEmail: string | null;
 }
 
-const FROM = `FROM tenants t
+// Internal = the platform's own tenant: slug 'platform' or any SUPERADMIN user (the role is what grants the old backoffice).
+const FROM = `FROM (SELECT * FROM tenants WHERE slug IS DISTINCT FROM 'platform' AND NOT EXISTS
+    (SELECT 1 FROM users su WHERE su."tenantId" = tenants.id AND su.role = '${UserRole.SUPERADMIN}')) t
   LEFT JOIN tenant_subscriptions s ON s."tenantId" = t.id
   LEFT JOIN plans p ON p.id = s."planId"`;
 
