@@ -3,17 +3,19 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { Menu } from 'lucide-react';
-import { useAuth } from '@/hooks/use-auth';
+import { useAuth, useLogout } from '@/hooks/use-auth';
 import { Sidebar } from '@/components/layout/sidebar';
 import { SubscriptionBanner } from '@/components/subscription-banner';
 import { PageLoading } from '@/components/ui/loading-spinner';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 
 const noop = () => () => {};
+const ADMIN_URL = 'https://admin.softv.cloud';
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const logout = useLogout();
   // false on the server and during hydration, so the first client render matches the static HTML.
   const isClient = useSyncExternalStore(noop, () => true, () => false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -27,6 +29,33 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   if (!authed) {
     return <PageLoading />;
+  }
+
+  // The old in-app backoffice is gone; superadmins work in softv-admin now.
+  if (user?.role === 'superadmin') {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-gray-50 p-4">
+        <div className="w-full max-w-md space-y-4 rounded-lg border bg-white p-6 text-center shadow-sm">
+          <h1 className="text-xl font-semibold">O backoffice agora fica em admin.softv.cloud</h1>
+          <p className="text-sm text-muted-foreground">
+            A gestão de empresas, planos e módulos saiu do softV Caixa e passou para o painel da softV.
+          </p>
+          <a
+            href={ADMIN_URL}
+            className="inline-flex h-12 w-full items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            Ir para admin.softv.cloud
+          </a>
+          <button
+            type="button"
+            onClick={logout}
+            className="inline-flex h-12 w-full items-center justify-center rounded-md border px-4 font-medium hover:bg-gray-100"
+          >
+            Sair
+          </button>
+        </div>
+      </main>
+    );
   }
 
   return (

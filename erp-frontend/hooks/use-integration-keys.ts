@@ -53,11 +53,3 @@ export function useRevokeIntegrationKey() {
     onError: (e) => toast.error(apiErrorMessage(e, 'Falha ao revogar chave')),
   });
 }
-
-export function useBackofficeIntegrationKeys(tenantId: string) {
-  return useQuery<IntegrationKey[]>({
-    queryKey: ['backoffice-integration-keys', tenantId],
-    queryFn: async () => (await api.get(`/backoffice/tenants/${tenantId}/integration-keys`)).data,
-    enabled: !!tenantId,
-  });
-}

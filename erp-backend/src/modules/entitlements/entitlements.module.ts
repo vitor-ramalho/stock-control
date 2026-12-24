@@ -4,7 +4,6 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { BackofficeAuditService } from './backoffice-audit.service';
 import { EntitlementsController } from './entitlements.controller';
 import { SubscriptionAccessInterceptor } from './subscription-access.interceptor';
-import { PlansController } from './plans.controller';
 import { SubscriptionService } from './subscription.service';
 import { PlansService } from './plans.service';
 import { EntitlementsService } from './entitlements.service';
@@ -25,7 +24,7 @@ import { ModuleGuard } from './module.guard';
       TenantSubscription,
     ]),
   ],
-  controllers: [EntitlementsController, PlansController],
+  controllers: [EntitlementsController],
   providers: [
     EntitlementsService,
     PlansService,

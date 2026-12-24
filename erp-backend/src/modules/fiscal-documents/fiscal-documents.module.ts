@@ -14,7 +14,6 @@ import { FiscalIdempotencyKey } from './entities/fiscal-idempotency-key.entity';
 import { FiscalSchemaVersion } from './entities/fiscal-schema-version.entity';
 import { FiscalDocumentsService } from './fiscal-documents.service';
 import { FiscalDocumentsController } from './fiscal-documents.controller';
-import { FiscalDocumentsBackofficeController } from './fiscal-documents-backoffice.controller';
 import { FiscalXmlBuilderService } from './services/fiscal-xml-builder.service';
 import { FiscalXmlSignerService } from './services/fiscal-xml-signer.service';
 import { FiscalSefazAdapterService } from './services/fiscal-sefaz-adapter.service';
@@ -49,7 +48,7 @@ import { Product } from '../products/entities/product.entity';
       Product,
     ]),
   ],
-  controllers: [FiscalDocumentsController, FiscalDocumentsBackofficeController],
+  controllers: [FiscalDocumentsController],
   providers: [
     FiscalDocumentsService,
     FiscalXmlBuilderService,

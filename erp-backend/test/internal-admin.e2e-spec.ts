@@ -126,8 +126,9 @@ describe('Internal admin API E2E', () => {
       expect(res.body.error.code).toBe('ADMIN_ACTOR_REQUIRED');
     });
 
-    it('user JWT routes are untouched: /backoffice still needs a JWT', async () => {
-      await http().get('/backoffice/tenants').set(auth).expect(401);
+    it('the old /backoffice routes are gone: 404 even with the internal token', async () => {
+      await http().get('/backoffice/tenants').set(auth).expect(404);
+      await http().get('/backoffice/plans').set(auth).expect(404);
     });
   });
 
@@ -408,6 +409,94 @@ describe('Internal admin API E2E', () => {
         (await get(`/tenants/${t.pending}/fiscal/queue/pending`).expect(200))
           .body,
       ).toEqual([]);
+    });
+  });
+
+  describe('fiscal v1.2 (xml, danfe, stuck emissions)', () => {
+    const doc = async (state: string, number: number, xml: string | null) => {
+      const [row] = await ds.query(
+        `INSERT INTO fiscal_documents ("tenantId","establishmentId","documentModel",environment,series,number,state,"schemaVersion","createdByUserId","authorizedXml")
+         SELECT $1, e.id, 'NFCE_65', 'HOMOLOGATION', 1, $2, $3, '1', u.id, $4
+         FROM establishments e JOIN users u ON u."tenantId" = e."tenantId" WHERE e."tenantId" = $1 LIMIT 1
+         RETURNING id`,
+        [t.active, number, state, xml],
+      );
+      return row.id as string;
+    };
+    const XML = '<nfeProc versao="4.00"><NFe>e2e</NFe></nfeProc>';
+
+    it('xml: attachment with application/xml; 404 for other tenant, unknown and malformed ids', async () => {
+      const id = await doc('AUTHORIZED', 7001, XML);
+      const res = await get(`/tenants/${t.active}/fiscal/documents/${id}/xml`)
+        .buffer(true)
+        .parse((r, cb) => {
+          let data = '';
+          r.on('data', (c: Buffer) => (data += c.toString()));
+          r.on('end', () => cb(null, data));
+        })
+        .expect(200);
+      expect(res.headers['content-type']).toMatch(/^application\/xml/);
+      expect(res.headers['content-disposition']).toBe(
+        'attachment; filename="nfe-7001.xml"',
+      );
+      expect(res.body).toBe(XML);
+      for (const path of [
+        `/tenants/${t.pending}/fiscal/documents/${id}/xml`,
+        `/tenants/${t.active}/fiscal/documents/00000000-0000-4000-8000-000000000000/xml`,
+        `/tenants/${t.active}/fiscal/documents/nope/xml`,
+      ]) {
+        const nf = await get(path).expect(404);
+        expect(nf.body.error.code).toMatch(/NOT_FOUND/);
+      }
+    });
+
+    it('danfe: html of the same document; 404 for another tenant', async () => {
+      const id = await doc('AUTHORIZED', 7002, XML);
+      const res = await get(
+        `/tenants/${t.active}/fiscal/documents/${id}/danfe`,
+      ).expect(200);
+      expect(res.headers['content-type']).toMatch(/^text\/html/);
+      expect(res.text).toContain('7002');
+      await get(`/tenants/${t.pending}/fiscal/documents/${id}/danfe`).expect(
+        404,
+      );
+    });
+
+    it('stuck emissions: dry run counts, real run recovers and is audited with the admin e-mail', async () => {
+      const id = await doc('TRANSMITTING', 7003, null);
+      const path = `/tenants/${t.active}/fiscal/recovery/stuck-emissions`;
+      const dry = (await post(path, { dryRun: true }).expect(201)).body;
+      expect(dry).toMatchObject({
+        dryRun: true,
+        documentsFound: 1,
+        documentsRecovered: 0,
+        documentIds: [id],
+      });
+      await post(path, { limit: 0 }).expect(400);
+      const run = (await post(path).expect(201)).body;
+      expect(run).toMatchObject({
+        dryRun: false,
+        documentsFound: 1,
+        documentsRecovered: 1,
+      });
+      const [{ state }] = await ds.query(
+        `SELECT state FROM fiscal_documents WHERE id = $1`,
+        [id],
+      );
+      expect(state).toBe('TECHNICAL_FAILURE');
+      const [hist] = await ds.query(
+        `SELECT "createdByUserId" FROM fiscal_state_history WHERE "fiscalDocumentId" = $1`,
+        [id],
+      );
+      expect(hist.createdByUserId).toBeNull();
+      const [audit] = await ds.query(
+        `SELECT "actorEmail", payload FROM backoffice_audit_log WHERE "tenantId" = $1 AND action = 'fiscal.recover_stuck_emissions'`,
+        [t.active],
+      );
+      expect(audit).toMatchObject({
+        actorEmail: ACTOR,
+        payload: { documentsRecovered: 1 },
+      });
     });
   });
 

@@ -4,6 +4,7 @@ import * as request from 'supertest';
 import * as bcrypt from 'bcrypt';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
+import { enableInternalAdmin, IA, iaAuth } from './internal-admin-auth';
 import { sign } from '../src/modules/integrations/signature';
 
 // Needs a migrated Postgres (see .env). Creates its own tenants/users, cleans up after.
@@ -12,7 +13,7 @@ describe('Integrations inbound E2E', () => {
   let ds: DataSource;
   const suffix = Date.now().toString(36);
   const ids: { a?: string; b?: string; c?: string } = {};
-  const tok: { a?: string; b?: string; c?: string; sa?: string } = {};
+  const tok: { a?: string; b?: string; c?: string } = {};
   const http = () => request(app.getHttpServer());
   const bearer = (t?: string) => ({ Authorization: `Bearer ${t}` });
 
@@ -75,6 +76,7 @@ describe('Integrations inbound E2E', () => {
   }
 
   beforeAll(async () => {
+    enableInternalAdmin();
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -96,8 +98,6 @@ describe('Integrations inbound E2E', () => {
     tok.a = await mkAdmin(ids.a, `int-a-${suffix}`);
     tok.b = await mkAdmin(ids.b, `int-b-${suffix}`);
     tok.c = await mkAdmin(ids.c, `int-c-${suffix}`);
-    // Superadmin lives in tenant A here only to call /backoffice.
-    tok.sa = await mkAdmin(ids.a, `int-a-${suffix}`, 'superadmin');
   });
 
   afterAll(async () => {
@@ -130,8 +130,8 @@ describe('Integrations inbound E2E', () => {
     expect(list.body[0]).not.toHaveProperty('keyHash');
     expect(list.body[0]).not.toHaveProperty('keyEncrypted');
     const bo = await http()
-      .get(`/backoffice/tenants/${ids.a}/integration-keys`)
-      .set(bearer(tok.sa))
+      .get(`${IA}/tenants/${ids.a}/integration-keys`)
+      .set(iaAuth)
       .expect(200);
     expect(bo.body.length).toBeGreaterThan(0);
     const res = await http()
@@ -201,15 +201,15 @@ describe('Integrations inbound E2E', () => {
   it('module disabled after key creation -> 403 MODULE_DISABLED', async () => {
     const { key } = await newKey(tok.b);
     await http()
-      .put(`/backoffice/tenants/${ids.b}/modules/integracao_agendador`)
-      .set(bearer(tok.sa))
+      .put(`${IA}/tenants/${ids.b}/modules/integracao_agendador`)
+      .set(iaAuth)
       .send({ enabled: false })
       .expect(200);
     const res = await inbound(key, `agendador:${suffix}-5`).expect(403);
     expect(res.body.code).toBe('MODULE_DISABLED');
     await http()
-      .put(`/backoffice/tenants/${ids.b}/modules/integracao_agendador`)
-      .set(bearer(tok.sa))
+      .put(`${IA}/tenants/${ids.b}/modules/integracao_agendador`)
+      .set(iaAuth)
       .send({ enabled: true })
       .expect(200);
   });

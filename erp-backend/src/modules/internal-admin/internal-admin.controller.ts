@@ -5,16 +5,19 @@ import {
   Delete,
   Get,
   HttpCode,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Put,
   Query,
+  Res,
   UseFilters,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { BackofficeService } from '../backoffice/backoffice.service';
 import { CreateTenantUserDto } from '../backoffice/dto/create-tenant-user.dto';
 import { SetModuleDto } from '../backoffice/dto/set-module.dto';
@@ -27,6 +30,7 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { isModuleKey } from '../entitlements/module-keys';
 import { PlansService } from '../entitlements/plans.service';
 import { SubscriptionService } from '../entitlements/subscription.service';
+import { RecoverStuckEmissionsDto } from '../fiscal-documents/dto/recover-stuck-emissions.dto';
 import { FiscalDocumentsService } from '../fiscal-documents/fiscal-documents.service';
 import { IntegrationKeysService } from '../integrations/integration-keys.service';
 import { NfseService } from '../nfse/nfse.service';
@@ -42,6 +46,15 @@ import { InternalAdminService } from './internal-admin.service';
 import { InternalTokenGuard } from './internal-token.guard';
 
 const Id = () => Param('id', ParseUUIDPipe);
+// v1.2: a malformed document id is just a document that does not exist.
+const DocumentId = () =>
+  Param(
+    'documentId',
+    new ParseUUIDPipe({
+      exceptionFactory: () =>
+        new NotFoundException('Documento fiscal não encontrado'),
+    }),
+  );
 const actor = SOFTV_ADMIN_ACTOR_ID; // the person is stamped by AdminActorInterceptor (audit actorEmail)
 
 /**
@@ -212,6 +225,51 @@ export class InternalAdminController {
   async fiscalQueue(@Id() id: string) {
     await this.admin.ensureTenant(id);
     return this.fiscal.listPendingQueue(id);
+  }
+
+  @Get('tenants/:id/fiscal/documents/:documentId/xml')
+  async fiscalXml(
+    @Id() id: string,
+    @DocumentId() documentId: string,
+    @Res() res: Response,
+  ) {
+    await this.admin.ensureTenant(id);
+    const { xml, fileName } = await this.fiscal.getAuthorizedXmlDownload(
+      id,
+      documentId,
+    );
+    res
+      .set('Content-Type', 'application/xml; charset=utf-8')
+      .set('Content-Disposition', `attachment; filename="${fileName}"`)
+      .send(xml);
+  }
+
+  @Get('tenants/:id/fiscal/documents/:documentId/danfe')
+  async fiscalDanfe(
+    @Id() id: string,
+    @DocumentId() documentId: string,
+    @Res() res: Response,
+  ) {
+    await this.admin.ensureTenant(id);
+    const { html } = await this.fiscal.getDanfeHtml(id, documentId);
+    res.set('Content-Type', 'text/html; charset=utf-8').send(html);
+  }
+
+  /** userId null: the admin is no Caixa user (state-history FK); the person goes to backoffice audit. */
+  @Post('tenants/:id/fiscal/recovery/stuck-emissions')
+  async recoverStuckEmissions(
+    @Id() id: string,
+    @Body() dto: RecoverStuckEmissionsDto,
+  ) {
+    await this.admin.ensureTenant(id);
+    const result = await this.fiscal.recoverStuckEmissions(id, null, dto);
+    if (!result.dryRun) {
+      await this.audit.record(actor, id, 'fiscal.recover_stuck_emissions', {
+        documentsRecovered: result.documentsRecovered,
+        queueItemsReset: result.queueItemsReset,
+      });
+    }
+    return result;
   }
 
   @Get('plans')

@@ -4,6 +4,7 @@ import * as request from 'supertest';
 import * as bcrypt from 'bcrypt';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
+import { enableInternalAdmin, IA, iaAuth } from './internal-admin-auth';
 import { CreateEntitlementsAndAudit1768200000000 } from '../src/migrations/1768200000000-CreateEntitlementsAndAudit';
 
 // Needs a migrated Postgres (see .env). Creates its own tenants/users, cleans up after.
@@ -12,7 +13,7 @@ describe('Entitlements E2E', () => {
   let ds: DataSource;
   const suffix = Date.now().toString(36);
   const ids: { tenantA?: string; tenantB?: string } = {};
-  const tokens: { admin?: string; superadmin?: string } = {};
+  const tokens: { admin?: string } = {};
   const http = () => request(app.getHttpServer());
   const bearer = (t?: string) => ({ Authorization: `Bearer ${t}` });
 
@@ -39,6 +40,7 @@ describe('Entitlements E2E', () => {
   }
 
   beforeAll(async () => {
+    enableInternalAdmin();
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -52,9 +54,7 @@ describe('Entitlements E2E', () => {
     ids.tenantA = await mkTenant(`ent-a-${suffix}`);
     ids.tenantB = await mkTenant(`ent-b-${suffix}`);
     await mkUser(ids.tenantA, `admin-${suffix}@a.test`, 'admin');
-    await mkUser(ids.tenantA, `root-${suffix}@a.test`, 'superadmin');
     tokens.admin = await login(`admin-${suffix}@a.test`, `ent-a-${suffix}`);
-    tokens.superadmin = await login(`root-${suffix}@a.test`, `ent-a-${suffix}`);
   });
 
   afterAll(async () => {
@@ -83,8 +83,8 @@ describe('Entitlements E2E', () => {
     });
 
     await http()
-      .put(`/backoffice/tenants/${ids.tenantA}/modules/estoque`)
-      .set(bearer(tokens.superadmin))
+      .put(`${IA}/tenants/${ids.tenantA}/modules/estoque`)
+      .set(iaAuth)
       .send({ enabled: true })
       .expect(200);
     await http().get('/products').set(bearer(tokens.admin)).expect(200);
@@ -104,19 +104,40 @@ describe('Entitlements E2E', () => {
     );
   });
 
-  it('tenant admin cannot use backoffice module endpoints', async () => {
+  it('the old /backoffice routes are gone (404); the internal admin API refuses a user JWT', async () => {
+    const t = ids.tenantA;
+    await http().get('/backoffice/tenants').set(bearer(tokens.admin)).expect(404);
     await http()
-      .put(`/backoffice/tenants/${ids.tenantA}/modules/pdv`)
+      .put(`/backoffice/tenants/${t}/modules/pdv`)
       .set(bearer(tokens.admin))
       .send({ enabled: true })
-      .expect(403);
+      .expect(404);
+    await http().get('/backoffice/plans').set(bearer(tokens.admin)).expect(404);
+    await http()
+      .get(`/backoffice/fiscal/tenants/${t}/documents`)
+      .set(bearer(tokens.admin))
+      .expect(404);
+    await http()
+      .post(`/backoffice/fiscal/tenants/${t}/recovery/stuck-emissions`)
+      .set(bearer(tokens.admin))
+      .send({})
+      .expect(404);
+    await http()
+      .get(`/backoffice/fiscal/tenants/${t}/establishments`)
+      .set(bearer(tokens.admin))
+      .expect(404);
+    await http()
+      .put(`${IA}/tenants/${t}/modules/pdv`)
+      .set(bearer(tokens.admin))
+      .send({ enabled: true })
+      .expect(401);
   });
 
   it('enforces dependencies in both directions and writes audit rows', async () => {
     const put = (m: string, enabled: boolean) =>
       http()
-        .put(`/backoffice/tenants/${ids.tenantA}/modules/${m}`)
-        .set(bearer(tokens.superadmin))
+        .put(`${IA}/tenants/${ids.tenantA}/modules/${m}`)
+        .set(iaAuth)
         .send({ enabled });
 
     await put('nfse', true).expect(400); // needs servicos
@@ -127,8 +148,8 @@ describe('Entitlements E2E', () => {
     await put('bogus', true).expect(400);
 
     const audit = await http()
-      .get(`/backoffice/tenants/${ids.tenantA}/audit?pageSize=50`)
-      .set(bearer(tokens.superadmin))
+      .get(`${IA}/tenants/${ids.tenantA}/audit?pageSize=50`)
+      .set(iaAuth)
       .expect(200);
     const sets = audit.body.items.filter(
       (i: { action: string }) => i.action === 'module.set',
@@ -141,8 +162,8 @@ describe('Entitlements E2E', () => {
 
   it('modules list carries requires/dependents; nfse-readiness explains a missing establishment', async () => {
     const mods = await http()
-      .get(`/backoffice/tenants/${ids.tenantB}/modules`)
-      .set(bearer(tokens.superadmin))
+      .get(`${IA}/tenants/${ids.tenantB}/modules`)
+      .set(iaAuth)
       .expect(200);
     const by = (k: string) =>
       mods.body.find((m: { module: string }) => m.module === k);
@@ -154,8 +175,8 @@ describe('Entitlements E2E', () => {
       expect.arrayContaining(['nfse', 'recorrencia']),
     );
     const r = await http()
-      .get(`/backoffice/tenants/${ids.tenantB}/nfse-readiness`)
-      .set(bearer(tokens.superadmin))
+      .get(`${IA}/tenants/${ids.tenantB}/nfse-readiness`)
+      .set(iaAuth)
       .expect(200);
     // Same shape as a real readiness: the backoffice card reads municipality.status.
     expect(r.body).toMatchObject({
@@ -163,33 +184,34 @@ describe('Entitlements E2E', () => {
       municipality: { status: 'nao_verificado' },
       checks: [{ key: 'establishment', ok: false }],
     });
+    // A tenant user's JWT is not the internal token.
     await http()
-      .get(`/backoffice/tenants/${ids.tenantB}/nfse-readiness`)
+      .get(`${IA}/tenants/${ids.tenantB}/nfse-readiness`)
       .set(bearer(tokens.admin))
-      .expect(403);
+      .expect(401);
   });
 
-  it('backoffice mutations are audited and tenant list is paginated/searchable', async () => {
+  it('admin mutations are audited with the admin e-mail and tenant list is searchable', async () => {
     await http()
-      .patch(`/backoffice/tenants/${ids.tenantB}/status`)
-      .set(bearer(tokens.superadmin))
-      .send({ isActive: false })
+      .post(`${IA}/tenants/${ids.tenantB}/suspend`)
+      .set(iaAuth)
+      .send({ reason: 'teste' })
       .expect(200);
     const audit = await http()
-      .get(`/backoffice/tenants/${ids.tenantB}/audit`)
-      .set(bearer(tokens.superadmin))
+      .get(`${IA}/tenants/${ids.tenantB}/audit`)
+      .set(iaAuth)
       .expect(200);
     expect(audit.body.items[0]).toMatchObject({
       action: 'tenant.status',
-      payload: { isActive: false },
-      actorName: 'T',
+      payload: { isActive: false, reason: 'teste' },
+      actorName: iaAuth['X-Admin-Actor'],
     });
 
     const list = await http()
-      .get(`/backoffice/tenants?search=ent-b-${suffix}&page=1&pageSize=5`)
-      .set(bearer(tokens.superadmin))
+      .get(`${IA}/tenants?q=ent-b-${suffix}&page=1&pageSize=5`)
+      .set(iaAuth)
       .expect(200);
-    expect(list.body).toMatchObject({ total: 1, page: 1, pageSize: 5 });
+    expect(list.body).toMatchObject({ total: 1 });
     expect(list.body.items[0].id).toBe(ids.tenantB);
   });
 

@@ -4,6 +4,8 @@ import * as bcrypt from 'bcrypt';
 import * as request from 'supertest';
 import { DataSource, QueryRunner } from 'typeorm';
 import { AppModule } from '../src/app.module';
+import { SOFTV_ADMIN_ACTOR_ID } from '../src/modules/entitlements/admin-actor-context';
+import { enableInternalAdmin, IA, iaAuth } from './internal-admin-auth';
 import { CreatePlansAndSubscriptions1768900000000 } from '../src/migrations/1768900000000-CreatePlansAndSubscriptions';
 import { addDays } from '../src/modules/finance/finance-schedule';
 import { localDay } from '../src/modules/recurrence/recurrence-schedule';
@@ -22,8 +24,7 @@ describe('Planos E2E', () => {
   const http = () => request(app.getHttpServer());
   const bearer = (t: string) => ({ Authorization: `Bearer ${t}` });
   const created = { tenants: [] as string[], plans: [] as string[] };
-  let rootId: string;
-  let root: string;
+  let rootId: string; // a real user: fiscal_documents.createdByUserId has an FK
 
   async function mkTenant(tag: string) {
     const [t] = await ds.query(
@@ -49,8 +50,8 @@ describe('Planos E2E', () => {
   }
   async function mkPlan(slug: string, modules: string[], extra: object = {}) {
     const res = await http()
-      .post('/backoffice/plans')
-      .set(bearer(root))
+      .post(`${IA}/plans`)
+      .set(iaAuth)
       .send({ slug: `${slug}-${suffix}`, name: slug, monthlyPriceCents: 0, modules, ...extra })
       .expect(201);
     created.plans.push(res.body.id);
@@ -65,6 +66,7 @@ describe('Planos E2E', () => {
   }
 
   beforeAll(async () => {
+    enableInternalAdmin();
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -74,8 +76,7 @@ describe('Planos E2E', () => {
     ds = app.get(DataSource);
     ent = app.get(EntitlementsService);
     const t = await mkTenant('root');
-    rootId = await mkUser(t.id, `root-${suffix}@pl.test`, 'superadmin');
-    root = await login(`root-${suffix}@pl.test`, t.slug);
+    rootId = await mkUser(t.id, `root-${suffix}@pl.test`, 'admin');
   });
 
   afterAll(async () => {
@@ -202,49 +203,50 @@ describe('Planos E2E', () => {
   describe('plans CRUD (B2)', () => {
     it('AC1: nfse without servicos is 400 PLAN_DEPENDENCY_MISSING listing servicos', async () => {
       const res = await http()
-        .post('/backoffice/plans')
-        .set(bearer(root))
+        .post(`${IA}/plans`)
+        .set(iaAuth)
         .send({ slug: `dep-${suffix}`, name: 'x', monthlyPriceCents: 0, modules: ['nfse'] })
         .expect(400);
-      expect(res.body).toMatchObject({ code: 'PLAN_DEPENDENCY_MISSING', missing: ['servicos'] });
+      expect(res.body.error).toMatchObject({ code: 'PLAN_DEPENDENCY_MISSING', message: expect.stringContaining('servicos') });
     });
 
     it('AC3: negative price is 400; zero is accepted; slug taken 409; slug immutable', async () => {
       await http()
-        .post('/backoffice/plans')
-        .set(bearer(root))
+        .post(`${IA}/plans`)
+        .set(iaAuth)
         .send({ slug: `neg-${suffix}`, name: 'x', monthlyPriceCents: -1, modules: [] })
         .expect(400);
       const plan = await mkPlan('zero', ['caixa']);
       const dup = await http()
-        .post('/backoffice/plans')
-        .set(bearer(root))
+        .post(`${IA}/plans`)
+        .set(iaAuth)
         .send({ slug: plan.slug, name: 'x', monthlyPriceCents: 0, modules: [] })
         .expect(409);
-      expect(dup.body.code).toBe('PLAN_SLUG_TAKEN');
+      expect(dup.body.error.code).toBe('PLAN_SLUG_TAKEN');
       // production pipe forbids unknown fields (400); this app's pipe strips it. Either way the slug stays.
-      await http().patch(`/backoffice/plans/${plan.id}`).set(bearer(root)).send({ slug: 'other' });
+      await http().patch(`${IA}/plans/${plan.id}`).set(iaAuth).send({ slug: 'other' });
       const [{ slug }] = await ds.query(`SELECT slug FROM plans WHERE id = $1`, [plan.id]);
       expect(slug).toBe(plan.slug);
       await http()
-        .patch(`/backoffice/plans/${plan.id}`)
-        .set(bearer(root))
+        .patch(`${IA}/plans/${plan.id}`)
+        .set(iaAuth)
         .send({ monthlyPriceCents: -5 })
         .expect(400);
     });
 
-    it('is superadmin only', async () => {
+    it('internal admin only: a user JWT is 401, the old /backoffice/plans is gone (404)', async () => {
       const t = await mkTenant('adm');
       await mkUser(t.id, `adm-${suffix}@pl.test`, 'admin');
       const admin = await login(`adm-${suffix}@pl.test`, t.slug);
-      await http().get('/backoffice/plans').set(bearer(admin)).expect(403);
+      await http().get(`${IA}/plans`).set(bearer(admin)).expect(401);
+      await http().get('/backoffice/plans').set(bearer(admin)).expect(404);
     });
 
     it('lists with tenantsCount in sortOrder; limits are normalized (null = ilimitado)', async () => {
       const plan = await mkPlan('cnt', ['caixa'], { sortOrder: 9999, limits: { maxUsers: 2 } });
       const t = await mkTenant('cnt');
       await subscribe(t.id, plan.id);
-      const list = await http().get('/backoffice/plans').set(bearer(root)).expect(200);
+      const list = await http().get(`${IA}/plans`).set(iaAuth).expect(200);
       const mine = list.body.find((p: { id: string }) => p.id === plan.id);
       expect(mine).toMatchObject({
         tenantsCount: 1,
@@ -266,15 +268,15 @@ describe('Planos E2E', () => {
           .map((m: { module: string }) => m.module);
       const before = await mods();
       const res = await http()
-        .patch(`/backoffice/plans/${plan.id}`)
-        .set(bearer(root))
+        .patch(`${IA}/plans/${plan.id}`)
+        .set(iaAuth)
         .send({ isActive: false })
         .expect(200);
       expect(res.body).toMatchObject({ isActive: false, tenantsCount: 1 });
       expect(await mods()).toEqual(before);
       const [{ n }] = await ds.query(
         `SELECT count(*)::int n FROM backoffice_audit_log WHERE action = 'plan.deactivate' AND "actorUserId" = $1 AND payload->'after'->>'id' = $2`,
-        [rootId, plan.id],
+        [SOFTV_ADMIN_ACTOR_ID, plan.id],
       );
       expect(n).toBe(1);
     });
@@ -287,8 +289,8 @@ describe('Planos E2E', () => {
       const tok = await login(`c-${suffix}@pl.test`, t.slug);
       await http().get('/me/modules').set(bearer(tok)).expect(200); // warm the cache
       await http()
-        .patch(`/backoffice/plans/${plan.id}`)
-        .set(bearer(root))
+        .patch(`${IA}/plans/${plan.id}`)
+        .set(iaAuth)
         .send({ modules: ['caixa', 'financeiro'] })
         .expect(200);
       const mods = (await http().get('/me/modules').set(bearer(tok)).expect(200)).body;
@@ -303,8 +305,8 @@ describe('Planos E2E', () => {
       expect(n).toBeGreaterThan(0);
       // removing it again: nothing is deleted, module just stops being effective
       await http()
-        .patch(`/backoffice/plans/${plan.id}`)
-        .set(bearer(root))
+        .patch(`${IA}/plans/${plan.id}`)
+        .set(iaAuth)
         .send({ modules: ['caixa'] })
         .expect(200);
       expect(await ent.isEnabled(t.id, 'financeiro' as never)).toBe(false);
@@ -314,13 +316,13 @@ describe('Planos E2E', () => {
       const plan = await mkPlan('del', ['caixa']);
       const t = await mkTenant('del');
       await subscribe(t.id, plan.id);
-      const res = await http().delete(`/backoffice/plans/${plan.id}`).set(bearer(root)).expect(409);
-      expect(res.body).toMatchObject({ code: 'PLAN_IN_USE', tenants: 1 });
+      const res = await http().delete(`${IA}/plans/${plan.id}`).set(iaAuth).expect(409);
+      expect(res.body.error).toMatchObject({ code: 'PLAN_IN_USE', message: expect.stringContaining('1 tenant') });
       await ds.query(`DELETE FROM tenant_subscriptions WHERE "tenantId" = $1`, [t.id]);
-      await http().delete(`/backoffice/plans/${plan.id}`).set(bearer(root)).expect(204);
+      await http().delete(`${IA}/plans/${plan.id}`).set(iaAuth).expect(204);
       const [{ n }] = await ds.query(
-        `SELECT count(*)::int n FROM backoffice_audit_log WHERE action = 'plan.delete' AND "actorUserId" = $1`,
-        [rootId],
+        `SELECT count(*)::int n FROM backoffice_audit_log WHERE action = 'plan.delete' AND "actorUserId" = $1 AND payload->'before'->>'id' = $2`,
+        [SOFTV_ADMIN_ACTOR_ID, plan.id],
       );
       expect(n).toBe(1);
     });
@@ -328,13 +330,13 @@ describe('Planos E2E', () => {
     it('AC24 (plans): create and update write audit rows with before/after', async () => {
       const plan = await mkPlan('aud', ['caixa']);
       await http()
-        .patch(`/backoffice/plans/${plan.id}`)
-        .set(bearer(root))
+        .patch(`${IA}/plans/${plan.id}`)
+        .set(iaAuth)
         .send({ monthlyPriceCents: 1500 })
         .expect(200);
       const rows = await ds.query(
         `SELECT action, payload FROM backoffice_audit_log WHERE "actorUserId" = $1 AND payload->'after'->>'id' = $2 ORDER BY "createdAt"`,
-        [rootId, plan.id],
+        [SOFTV_ADMIN_ACTOR_ID, plan.id],
       );
       expect(rows.map((r: { action: string }) => r.action)).toEqual(['plan.create', 'plan.update']);
       expect(rows[1].payload.before.monthlyPriceCents).toBe(0);
@@ -366,9 +368,9 @@ describe('Planos E2E', () => {
       return { ...t, token, mods, mod };
     }
     const putMod = (id: string, module: string, enabled: boolean | null) =>
-      http().put(`/backoffice/tenants/${id}/modules/${module}`).set(bearer(root)).send({ enabled });
+      http().put(`${IA}/tenants/${id}/modules/${module}`).set(iaAuth).send({ enabled });
     const putSub = (id: string, body: object) =>
-      http().put(`/backoffice/tenants/${id}/subscription`).set(bearer(root)).send(body);
+      http().put(`${IA}/tenants/${id}/subscription`).set(iaAuth).send(body);
 
     it('AC8: override on over a plan without the module is an add-on', async () => {
       const t = await tenantWithAdmin('ac8', 'essencial');
@@ -394,7 +396,7 @@ describe('Planos E2E', () => {
     it('AC10: add-on without its dependency is rejected, and reported inativo_dependencia after a plan change', async () => {
       const t = await tenantWithAdmin('ac10', 'essencial');
       const res = await putMod(t.id, 'cobranca', true).expect(400);
-      expect(res.body.code).toBe('MODULE_DEPENDENCY_MISSING');
+      expect(res.body.error.code).toBe('MODULE_DEPENDENCY_MISSING');
       // valid on comercio-plus-like state, then the plan changes underneath the override
       await putMod(t.id, 'financeiro', true).expect(200);
       await putMod(t.id, 'cobranca', true).expect(200);
@@ -428,10 +430,10 @@ describe('Planos E2E', () => {
     it('AC22/23: status drives access; extending the trial or setting ativo restores it at once', async () => {
       const t = await tenantWithAdmin('ac22', 'essencial', 'trial');
       await putSub(t.id, { planId: planIds['essencial'], status: 'trial', trialEndsAt: addDays(today(), -10) }).expect(200);
-      let sub = (await http().get(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).expect(200)).body;
+      let sub = (await http().get(`${IA}/tenants/${t.id}/subscription`).set(iaAuth).expect(200)).body;
       expect(sub.access).toMatchObject({ state: 'trial_expired', access: 'restrito' });
       await putSub(t.id, { planId: planIds['essencial'], status: 'cancelado' }).expect(200);
-      sub = (await http().get(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).expect(200)).body;
+      sub = (await http().get(`${IA}/tenants/${t.id}/subscription`).set(iaAuth).expect(200)).body;
       expect(sub.access).toMatchObject({ state: 'cancelado', access: 'restrito' });
       await putSub(t.id, { planId: planIds['essencial'], status: 'ativo' }).expect(200);
       expect(await ent.access(t.id)).toMatchObject({ state: 'ativo', access: 'full' });
@@ -452,7 +454,7 @@ describe('Planos E2E', () => {
       const t = await tenantWithAdmin('ac24', 'essencial');
       await putSub(t.id, { planId: planIds['completo'], status: 'trial', trialEndsAt: addDays(today(), 5), billingDay: 10, notes: 'acordo' }).expect(200);
       await putMod(t.id, 'nfse', false).expect(200);
-      const audit = (await http().get(`/backoffice/tenants/${t.id}/audit`).set(bearer(root)).expect(200)).body.items;
+      const audit = (await http().get(`${IA}/tenants/${t.id}/audit`).set(iaAuth).expect(200)).body.items;
       const sub = audit.find((a: { action: string }) => a.action === 'subscription.set');
       expect(sub.payload.before).toMatchObject({ planSlug: 'essencial', status: 'ativo' });
       expect(sub.payload.after).toMatchObject({ status: 'trial', billingDay: 10, notes: 'acordo' });
@@ -469,33 +471,35 @@ describe('Planos E2E', () => {
       expect(await count()).toBeGreaterThan(0);
     });
 
-    it('activation with a plan starts a trial: trialEndsAt = today + N - 1 (default 14)', async () => {
-      const t = await mkTenant('act');
-      await ds.query(`UPDATE tenants SET "isActive" = false WHERE id = $1`, [t.id]);
-      await ds.query(`INSERT INTO tenant_subscriptions ("tenantId","planId",status) VALUES ($1,$2,'trial')`, [t.id, planIds['essencial']]);
-      await http().patch(`/backoffice/tenants/${t.id}/status`).set(bearer(root)).send({ isActive: true, planId: planIds['servicos'] }).expect(200);
-      let sub = (await http().get(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).expect(200)).body;
+    it('approval with a plan starts a trial: trialEndsAt = today + N - 1 (default 14)', async () => {
+      const pending = async (tag: string) => {
+        const t = await mkTenant(tag);
+        await ds.query(`UPDATE tenants SET "isActive" = false WHERE id = $1`, [t.id]);
+        await ds.query(`INSERT INTO tenant_subscriptions ("tenantId","planId",status) VALUES ($1,$2,'trial')`, [t.id, planIds['essencial']]);
+        return t;
+      };
+      const getSub = async (id: string) => (await http().get(`${IA}/tenants/${id}/subscription`).set(iaAuth).expect(200)).body;
+      const t = await pending('act');
+      await http().post(`${IA}/tenants/${t.id}/approve`).set(iaAuth).send({ planId: planIds['servicos'] }).expect(200);
+      let sub = await getSub(t.id);
       expect(sub).toMatchObject({ status: 'trial', trialEndsAt: addDays(today(), 13) });
       expect(sub.plan.slug).toBe('servicos');
-      await http().patch(`/backoffice/tenants/${t.id}/status`).set(bearer(root)).send({ isActive: true, planId: planIds['servicos'], trialDays: 3 }).expect(200);
-      sub = (await http().get(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).expect(200)).body;
-      expect(sub.trialEndsAt).toBe(addDays(today(), 2));
-      await http().patch(`/backoffice/tenants/${t.id}/status`).set(bearer(root)).send({ isActive: true, trialDays: 0 }).expect(400);
-      // plain toggle keeps the subscription untouched
-      await http().patch(`/backoffice/tenants/${t.id}/status`).set(bearer(root)).send({ isActive: false }).expect(200);
-      sub = (await http().get(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).expect(200)).body;
+      const t3 = await pending('act3');
+      await http().post(`${IA}/tenants/${t3.id}/approve`).set(iaAuth).send({ planId: planIds['servicos'], trialDays: 0 }).expect(400);
+      await http().post(`${IA}/tenants/${t3.id}/approve`).set(iaAuth).send({ planId: planIds['servicos'], trialDays: 3 }).expect(200);
+      expect((await getSub(t3.id)).trialEndsAt).toBe(addDays(today(), 2));
+      // suspending keeps the subscription untouched
+      await http().post(`${IA}/tenants/${t3.id}/suspend`).set(iaAuth).send({ reason: 'teste' }).expect(200);
+      sub = await getSub(t3.id);
       expect(sub.trialEndsAt).toBe(addDays(today(), 2));
     });
 
-    it('tenant list carries planName, subscriptionStatus and accessState', async () => {
+    it('tenant list carries the plan; detail carries subscriptionStatus and accessState', async () => {
       const t = await tenantWithAdmin('lst', 'servicos', 'inadimplente');
-      const res = await http().get(`/backoffice/tenants?search=pl-lst-${suffix}`).set(bearer(root)).expect(200);
-      expect(res.body.items[0]).toMatchObject({
-        id: t.id,
-        planName: 'Serviços',
-        subscriptionStatus: 'inadimplente',
-        accessState: 'inadimplente',
-      });
+      const res = await http().get(`${IA}/tenants?q=pl-lst-${suffix}`).set(iaAuth).expect(200);
+      expect(res.body.items[0]).toMatchObject({ id: t.id, plan: { name: 'Serviços' } });
+      const detail = await http().get(`${IA}/tenants/${t.id}`).set(iaAuth).expect(200);
+      expect(detail.body.extra).toMatchObject({ subscriptionStatus: 'inadimplente', accessState: 'inadimplente' });
     });
   });
 
@@ -526,10 +530,10 @@ describe('Planos E2E', () => {
       // unrelated edits are never blocked
       await http().patch(`/users/${inactiveId}`).set(bearer(admin)).send({ name: 'Renamed' }).expect(200);
 
-      const bo = await http().post(`/backoffice/tenants/${t.id}/users`).set(bearer(root)).send(newUser(`bo-${suffix}@ac14.test`)).expect(403);
-      expect(bo.body.code).toBe('PLAN_LIMIT_REACHED');
-      await http().patch(`/backoffice/tenants/${t.id}/users/${inactiveId}/status`).set(bearer(root)).send({ isActive: true }).expect(403);
-      await http().post(`/backoffice/tenants/${t.id}/users`).set(bearer(root)).send({ ...newUser(`ign-${suffix}@ac14.test`), ignoreLimit: true }).expect(201);
+      const bo = await http().post(`${IA}/tenants/${t.id}/users`).set(iaAuth).send(newUser(`bo-${suffix}@ac14.test`)).expect(403);
+      expect(bo.body.error.code).toBe('PLAN_LIMIT_REACHED');
+      await http().patch(`${IA}/tenants/${t.id}/users/${inactiveId}/status`).set(iaAuth).send({ isActive: true }).expect(403);
+      await http().post(`${IA}/tenants/${t.id}/users`).set(iaAuth).send({ ...newUser(`ign-${suffix}@ac14.test`), ignoreLimit: true }).expect(201);
       const [{ n }] = await ds.query(
         `SELECT count(*)::int n FROM backoffice_audit_log WHERE "tenantId" = $1 AND action = 'user.create' AND payload->>'ignoredLimit' = 'true'`,
         [t.id],
@@ -537,7 +541,7 @@ describe('Planos E2E', () => {
       expect(n).toBe(1);
 
       // raising the plan unblocks creation (usage now 4 <= completo's unlimited)
-      await http().put(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).send({ planId: planIds['completo'], status: 'ativo' }).expect(200);
+      await http().put(`${IA}/tenants/${t.id}/subscription`).set(iaAuth).send({ planId: planIds['completo'], status: 'ativo' }).expect(200);
       await http().post('/users').set(bearer(admin)).send(newUser(`ok-${suffix}@ac14.test`)).expect(201);
     });
 
@@ -554,9 +558,9 @@ describe('Planos E2E', () => {
       expect(rs.filter((r) => r.status === 403)).toHaveLength(4);
       const [{ n }] = await ds.query(`SELECT count(*)::int n FROM users WHERE "tenantId" = $1`, [t.id]);
       expect(n).toBe(3);
-      // backoffice path shares the lock
+      // internal admin path shares the lock
       const bo = await Promise.all(
-        [1, 2, 3].map((k) => http().post(`/backoffice/tenants/${t.id}/users`).set(bearer(root)).send(newUser(`bo${k}-${suffix}@us.test`))),
+        [1, 2, 3].map((k) => http().post(`${IA}/tenants/${t.id}/users`).set(iaAuth).send(newUser(`bo${k}-${suffix}@us.test`))),
       );
       expect(bo.every((r) => r.status === 403)).toBe(true);
     });
@@ -730,7 +734,7 @@ describe('Planos E2E', () => {
       await mkUser(t.id, `adm-rcv-${suffix}@pl.test`, 'admin');
       const admin = await login(`adm-rcv-${suffix}@pl.test`, t.slug);
       // moving to a plan with financeiro seeds the categories (D10)
-      await http().put(`/backoffice/tenants/${t.id}/subscription`).set(bearer(root)).send({ planId: planIds['comercio-plus'], status: 'ativo' }).expect(200);
+      await http().put(`${IA}/tenants/${t.id}/subscription`).set(iaAuth).send({ planId: planIds['comercio-plus'], status: 'ativo' }).expect(200);
       const [{ id: customerId }] = await ds.query(
         `INSERT INTO customers ("tenantId", name, "isActive") VALUES ($1,'Cliente',true) RETURNING id`,
         [t.id],
@@ -865,7 +869,7 @@ describe('Planos E2E', () => {
 
     it('/me/plan splits plan modules from add-ons', async () => {
       const t = await tenantWith('mod', 'essencial');
-      await http().put(`/backoffice/tenants/${t.id}/modules/financeiro`).set(bearer(root)).send({ enabled: true }).expect(200);
+      await http().put(`${IA}/tenants/${t.id}/modules/financeiro`).set(iaAuth).send({ enabled: true }).expect(200);
       const plan = (await http().get('/me/plan').set(bearer(t.tokens.admin)).expect(200)).body;
       expect(plan.modules.adicionais).toEqual(['financeiro']);
       expect(plan.modules.plano).not.toContain('financeiro');
@@ -879,13 +883,13 @@ describe('Planos E2E', () => {
       expect(sug.financeiro).toEqual({ slug: 'comercio-plus', name: 'Comércio+' });
       expect(sug.pdv).toBeUndefined(); // already effective
       // a deactivated plan is never suggested
-      const comercio = (await http().get('/backoffice/plans').set(bearer(root)).expect(200)).body.find((p: { slug: string }) => p.slug === 'comercio-plus');
-      await http().patch(`/backoffice/plans/${comercio.id}`).set(bearer(root)).send({ isActive: false }).expect(200);
+      const comercio = (await http().get(`${IA}/plans`).set(iaAuth).expect(200)).body.find((p: { slug: string }) => p.slug === 'comercio-plus');
+      await http().patch(`${IA}/plans/${comercio.id}`).set(iaAuth).send({ isActive: false }).expect(200);
       try {
         const after = (await http().get('/me/access').set(bearer(t.tokens.cashier)).expect(200)).body.suggestions;
         expect(after.financeiro).toEqual({ slug: 'completo', name: 'Completo' });
       } finally {
-        await http().patch(`/backoffice/plans/${comercio.id}`).set(bearer(root)).send({ isActive: true }).expect(200);
+        await http().patch(`${IA}/plans/${comercio.id}`).set(iaAuth).send({ isActive: true }).expect(200);
       }
     });
 

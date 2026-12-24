@@ -33,11 +33,6 @@ export function tenantPriceLabel(cents: number): string {
   return cents > 0 ? `${formatCurrency(cents / 100)}/mês` : 'Sob consulta';
 }
 
-/** Backoffice price: 0 is shown explicitly as pending. */
-export function backofficePriceLabel(cents: number): string {
-  return cents > 0 ? formatCurrency(cents / 100) : 'R$ 0,00 · a definir';
-}
-
 /** "YYYY-MM-DD" -> "dd/MM/yyyy" without timezone math. */
 export function formatLocalDate(date: string | null): string {
   if (!date) return '-';

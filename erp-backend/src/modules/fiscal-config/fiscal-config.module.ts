@@ -5,7 +5,6 @@ import { LocalSecretCipherService } from '../../common/services/local-secret-cip
 import { SecureFileStorageService } from '../../common/services/secure-file-storage.service';
 import { LocalPrivateFileStorageService } from '../../common/services/local-private-file-storage.service';
 import { FiscalConfigController } from './fiscal-config.controller';
-import { FiscalBackofficeController } from './fiscal-backoffice.controller';
 import { FiscalConfigService } from './fiscal-config.service';
 import { Establishment } from './entities/establishment.entity';
 import { EstablishmentFiscalProfile } from './entities/establishment-fiscal-profile.entity';
@@ -29,7 +28,7 @@ import { FiscalAuditLog } from './entities/fiscal-audit-log.entity';
       FiscalAuditLog,
     ]),
   ],
-  controllers: [FiscalConfigController, FiscalBackofficeController],
+  controllers: [FiscalConfigController],
   providers: [
     FiscalConfigService,
     {

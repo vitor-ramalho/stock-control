@@ -5,6 +5,7 @@ import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
+import { enableInternalAdmin, IA, iaAuth } from './internal-admin-auth';
 import { User, UserRole } from '../src/modules/users/entities/user.entity';
 import { Tenant } from '../src/modules/tenant/entities/tenant.entity';
 
@@ -70,6 +71,7 @@ describe('Security hotfix e2e', () => {
   const me = (token: string) => http().get('/customers').set(bearer(token));
 
   beforeAll(async () => {
+    enableInternalAdmin();
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -133,15 +135,12 @@ describe('Security hotfix e2e', () => {
       const { access } = await login(u, t);
       await me(access).expect(200);
       await http()
-        .patch(`/backoffice/tenants/${t.id}/status`)
-        .set(bearer(superToken))
-        .send({ isActive: false })
+        .post(`${IA}/tenants/${t.id}/suspend`)
+        .set(iaAuth)
+        .send({ reason: 'AC9' })
         .expect(200);
       await me(access).expect(401);
-      await http()
-        .get('/backoffice/tenants')
-        .set(bearer(superToken))
-        .expect(200);
+      await http().get('/me/modules').set(bearer(superToken)).expect(200);
     });
   });
 

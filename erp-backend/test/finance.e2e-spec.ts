@@ -4,6 +4,7 @@ import * as request from 'supertest';
 import * as bcrypt from 'bcrypt';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
+import { enableInternalAdmin, IA, iaAuth } from './internal-admin-auth';
 import { FinanceService } from '../src/modules/finance/finance.service';
 import { PaymentMethod } from '../src/modules/pos/entities/sale.entity';
 
@@ -15,7 +16,6 @@ describe('Finance E2E', () => {
   const suffix = Date.now().toString(36);
   const ids: { a?: string; b?: string; c?: string; d?: string } = {};
   const tok: {
-    root?: string;
     admin?: string;
     manager?: string;
     cashier?: string;
@@ -55,8 +55,8 @@ describe('Finance E2E', () => {
   }
   const setModule = (tenantId: string, module: string, enabled: boolean) =>
     http()
-      .put(`/backoffice/tenants/${tenantId}/modules/${module}`)
-      .set(bearer(tok.root))
+      .put(`${IA}/tenants/${tenantId}/modules/${module}`)
+      .set(iaAuth)
       .send({ enabled });
   const categoryCount = async (tenantId: string) =>
     Number(
@@ -69,6 +69,7 @@ describe('Finance E2E', () => {
     );
 
   beforeAll(async () => {
+    enableInternalAdmin();
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -87,14 +88,12 @@ describe('Finance E2E', () => {
     ids.b = await mkTenant(`fin-b-${suffix}`, ['caixa']);
     ids.c = await mkTenant(`fin-c-${suffix}`, ['servicos']);
     ids.d = await mkTenant(`fin-d-${suffix}`, ['caixa']);
-    await mkUser(ids.a, `root-${suffix}@fa.test`, 'superadmin');
     await mkUser(ids.a, `admin-${suffix}@fa.test`, 'admin');
     await mkUser(ids.a, `mgr-${suffix}@fa.test`, 'manager');
     await mkUser(ids.a, `cash-${suffix}@fa.test`, 'cashier');
     await mkUser(ids.b, `admin-${suffix}@fb.test`, 'admin');
     await mkUser(ids.c, `admin-${suffix}@fc.test`, 'admin');
     await mkUser(ids.d, `admin-${suffix}@fd.test`, 'admin');
-    tok.root = await login(`root-${suffix}@fa.test`, `fin-a-${suffix}`);
     tok.admin = await login(`admin-${suffix}@fa.test`, `fin-a-${suffix}`);
     tok.manager = await login(`mgr-${suffix}@fa.test`, `fin-a-${suffix}`);
     tok.cashier = await login(`cash-${suffix}@fa.test`, `fin-a-${suffix}`);

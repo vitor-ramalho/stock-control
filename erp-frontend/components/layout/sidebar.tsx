@@ -15,7 +15,6 @@ import {
   FileText,
   Users,
   UserPlus,
-  Shield,
   Building,
   Wrench,
   Repeat,
@@ -91,29 +90,6 @@ export function Sidebar({ className, onNavigate }: { className?: string; onNavig
             </Link>
           );
         })}
-
-        {/* Backoffice (superadmin only) */}
-        {permissions.isSuperadmin && (
-          <>
-            <Separator className="bg-gray-700 my-2" />
-            <Link
-              href="/backoffice"
-              onClick={onNavigate}
-              className={cn(
-                'flex items-center gap-3 px-4 py-3 rounded-lg transition-colors text-sm',
-                pathname === '/backoffice'
-                  ? 'bg-orange-600 text-white'
-                  : 'hover:bg-gray-800 text-gray-300'
-              )}
-            >
-              <Shield className="h-5 w-5 shrink-0" />
-              <span>Backoffice</span>
-              <Badge variant="outline" className="ml-auto text-xs border-gray-500 text-gray-100">
-                Admin
-              </Badge>
-            </Link>
-          </>
-        )}
       </nav>
 
       <Separator className="bg-gray-700 my-4" />

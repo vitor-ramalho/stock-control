@@ -69,7 +69,7 @@ export class FiscalDocumentsService {
 
   async recoverStuckEmissions(
     tenantId: string,
-    userId: string,
+    userId: string | null,
     dto: RecoverStuckEmissionsDto,
   ): Promise<{
     dryRun: boolean;

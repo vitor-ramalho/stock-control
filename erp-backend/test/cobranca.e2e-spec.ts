@@ -5,13 +5,14 @@ import * as request from 'supertest';
 import * as bcrypt from 'bcrypt';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
+import { enableInternalAdmin, IA, iaAuth } from './internal-admin-auth';
 import { addDays } from '../src/modules/finance/finance-schedule';
 import { FinanceService } from '../src/modules/finance/finance.service';
 import { crc16ccitt } from '../src/modules/cobranca/pix-brcode';
 import { localDay } from '../src/modules/recurrence/recurrence-schedule';
 
 // Needs a migrated Postgres (see .env). Creates its own tenants/users, cleans up after.
-// A: financeiro+cobranca (via backoffice) · B: same, other tenant · C: financeiro only · D: nothing.
+// A: financeiro+cobranca (via internal admin) · B: same, other tenant · C: financeiro only · D: nothing.
 const prevEnv = {
   mode: process.env.PAYMENT_PROVIDER_MODE,
   secret: process.env.PAYMENT_STUB_SECRET,
@@ -58,8 +59,8 @@ describe('Cobranca E2E', () => {
   }
   const setModule = (tenantId: string, module: string, enabled: boolean) =>
     http()
-      .put(`/backoffice/tenants/${tenantId}/modules/${module}`)
-      .set(bearer(tok.root))
+      .put(`${IA}/tenants/${tenantId}/modules/${module}`)
+      .set(iaAuth)
       .send({ enabled });
   const mkCustomer = async (
     tenantId: string,
@@ -136,6 +137,7 @@ describe('Cobranca E2E', () => {
   beforeAll(async () => {
     process.env.PAYMENT_PROVIDER_MODE = 'STUB';
     process.env.PAYMENT_STUB_SECRET = SECRET;
+    enableInternalAdmin();
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -148,14 +150,12 @@ describe('Cobranca E2E', () => {
     finance = app.get(FinanceService);
     for (const k of ['a', 'b', 'c', 'd'] as const)
       ids[k] = await mkTenant(`cob-${k}-${suffix}`);
-    await mkUser(ids.a, `root-${suffix}@ca.test`, 'superadmin');
     await mkUser(ids.a, `admin-${suffix}@ca.test`, 'admin');
     await mkUser(ids.a, `mgr-${suffix}@ca.test`, 'manager');
     await mkUser(ids.a, `cash-${suffix}@ca.test`, 'cashier');
     await mkUser(ids.b, `admin-${suffix}@cb.test`, 'admin');
     await mkUser(ids.c, `admin-${suffix}@cc.test`, 'admin');
     await mkUser(ids.d, `admin-${suffix}@cd.test`, 'admin');
-    tok.root = await login(`root-${suffix}@ca.test`, `cob-a-${suffix}`);
     tok.admin = await login(`admin-${suffix}@ca.test`, `cob-a-${suffix}`);
     tok.manager = await login(`mgr-${suffix}@ca.test`, `cob-a-${suffix}`);
     tok.cashier = await login(`cash-${suffix}@ca.test`, `cob-a-${suffix}`);
@@ -200,7 +200,7 @@ describe('Cobranca E2E', () => {
       const res = await get('/charges/settings', tok.adminC).expect(403);
       expect(res.body.code).toBe('MODULE_DISABLED');
       const dep = await setModule(ids.d, 'cobranca', true).expect(400);
-      expect(dep.body.code).toBe('MODULE_DEPENDENCY_MISSING');
+      expect(dep.body.error.code).toBe('MODULE_DEPENDENCY_MISSING');
     });
 
     it('settings: unconfigured, 400 per field, ADMIN-only write, normalized save', async () => {

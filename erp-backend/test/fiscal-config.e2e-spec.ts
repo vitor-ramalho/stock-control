@@ -61,11 +61,10 @@ describe('Fiscal Config E2E', () => {
     expect([401, 403]).toContain(response.status);
   });
 
-  it('limits backoffice fiscal endpoints to superadmin context', async () => {
-    const response = await request(app.getHttpServer())
+  it('the old backoffice fiscal endpoints are gone', async () => {
+    await request(app.getHttpServer())
       .get(`/backoffice/fiscal/tenants/${tenantA}/establishments`)
-      .set('Authorization', `Bearer ${fakeToken}`);
-
-    expect([401, 403]).toContain(response.status);
+      .set('Authorization', `Bearer ${fakeToken}`)
+      .expect(404);
   });
 });
