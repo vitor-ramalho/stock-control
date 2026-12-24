@@ -1,9 +1,10 @@
 import './common/utc-timezone';
-import { NestFactory } from '@nestjs/core';
+import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { validationExceptionFactory } from './common/validation-messages';
+import { InvalidInputFilter } from './common/filters/invalid-input.filter';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
@@ -28,6 +29,8 @@ async function bootstrap() {
       exceptionFactory: validationExceptionFactory,
     }),
   );
+
+  app.useGlobalFilters(new InvalidInputFilter(app.get(HttpAdapterHost).httpAdapter));
 
   // Global prefix
   app.setGlobalPrefix('api');
