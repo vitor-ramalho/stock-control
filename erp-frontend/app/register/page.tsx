@@ -9,8 +9,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, MessageCircle } from 'lucide-react';
 import { useRegister } from '@/hooks/use-auth';
+import { WHATSAPP_URL } from '@/lib/contact';
+import type { RegisterResponse } from '@/types';
 
 const registerSchema = z.object({
   // Company fields
@@ -47,6 +49,7 @@ export default function RegisterPage() {
   });
 
   const onSubmit = async (data: RegisterFormData) => {
+    // useRegister's onError shows the toast; success swaps the form for the next-steps card.
     await registerMutation.mutateAsync({
       company: {
         name: data.companyName,
@@ -58,7 +61,7 @@ export default function RegisterPage() {
         email: data.email,
         password: data.password,
       },
-    });
+    }).catch(() => undefined);
   };
 
   return (
@@ -66,7 +69,7 @@ export default function RegisterPage() {
       {/* Header */}
       <header className="border-b">
         <div className="container mx-auto px-4 py-4">
-          <Link href="/" className="inline-flex items-center gap-2 text-sm font-medium text-gray-600 hover:text-gray-900">
+          <Link href="/" className="inline-flex min-h-12 items-center gap-2 text-sm font-medium text-gray-600 hover:text-gray-900">
             <ArrowLeft className="h-4 w-4" />
             Voltar para Início
           </Link>
@@ -75,6 +78,9 @@ export default function RegisterPage() {
 
       {/* Main Content */}
       <div className="flex flex-1 items-center justify-center bg-linear-to-br from-gray-50 to-gray-100 px-4 py-12">
+        {registerMutation.data ? (
+          <RegisteredCard data={registerMutation.data} />
+        ) : (
         <Card className="w-full max-w-xl shadow-lg">
           <CardHeader className="space-y-1">
             <CardTitle className="text-2xl font-bold text-center">Criar Conta</CardTitle>
@@ -224,7 +230,7 @@ export default function RegisterPage() {
 
                 <Button
                   type="submit"
-                  className="w-full"
+                  className="w-full min-h-12"
                   disabled={registerMutation.isPending}
                 >
                   {registerMutation.isPending ? (
@@ -237,9 +243,16 @@ export default function RegisterPage() {
                   )}
                 </Button>
 
+                <p className="text-center text-xs text-gray-500">
+                  Ao criar a conta, você concorda com os{' '}
+                  <Link href="/termos" className="inline-block py-4 -my-4 text-blue-600 underline">Termos de uso</Link>{' '}
+                  e a{' '}
+                  <Link href="/privacidade" className="inline-block py-4 -my-4 text-blue-600 underline">Política de privacidade</Link>.
+                </p>
+
                 <div className="text-center text-sm text-gray-600">
                   Já tem uma conta?{' '}
-                  <Link href="/login" className="font-medium text-blue-600 hover:underline">
+                  <Link href="/login" className="inline-block py-4 -my-4 font-medium text-blue-600 hover:underline">
                     Fazer login
                   </Link>
                 </div>
@@ -247,7 +260,46 @@ export default function RegisterPage() {
             </Form>
           </CardContent>
         </Card>
+        )}
       </div>
     </div>
+  );
+}
+
+function RegisteredCard({ data }: { data: RegisterResponse }) {
+  return (
+    <Card className="w-full max-w-xl shadow-lg" role="status">
+      <CardHeader className="items-center space-y-2 text-center">
+        <CheckCircle2 className="mx-auto h-12 w-12 text-green-600" aria-hidden="true" />
+        <CardTitle className="text-2xl font-bold">Recebemos seu cadastro</CardTitle>
+        <CardDescription>
+          {data.tenant.name ? <>A empresa <strong>{data.tenant.name}</strong> foi cadastrada.</> : 'Sua empresa foi cadastrada.'}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5 text-sm text-gray-700">
+        <ol className="list-decimal space-y-2 pl-5">
+          <li>A softV confere os dados e libera o acesso da sua empresa.</li>
+          <li>Quando estiver liberado, entre com o e-mail e a senha que você acabou de criar.</li>
+          {data.tenant.slug && (
+            <li>
+              Se o mesmo e-mail estiver em mais de uma empresa, use o identificador{' '}
+              <code className="rounded bg-gray-100 px-1.5 py-0.5 font-mono">{data.tenant.slug}</code> no login.
+            </li>
+          )}
+        </ol>
+        <p>Quer agilizar a liberação? Fale com a gente pelo WhatsApp.</p>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Button asChild className="min-h-12 flex-1">
+            <a href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer">
+              <MessageCircle className="mr-2 h-4 w-4" aria-hidden="true" />
+              Falar no WhatsApp
+            </a>
+          </Button>
+          <Button asChild variant="outline" className="min-h-12 flex-1">
+            <Link href="/login">Ir para o login</Link>
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

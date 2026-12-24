@@ -23,7 +23,7 @@ export class TenantService {
     });
 
     if (existingTenant) {
-      throw new ConflictException('Tenant name or slug already exists');
+      throw new ConflictException('Já existe uma empresa cadastrada com esse nome. Use outro nome ou fale com a softV.');
     }
 
     const tenant = this.tenantRepository.create(createTenantDto);

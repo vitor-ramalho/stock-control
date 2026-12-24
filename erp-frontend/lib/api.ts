@@ -99,4 +99,20 @@ api.interceptors.response.use(
   }
 );
 
+/** User-facing text for a failed request: network failure, Nest's string or string[] message, else fallback. */
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  if (!axios.isAxiosError(error)) return fallback;
+  if (!error.response) return 'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.';
+  const message = (error.response.data as { message?: unknown } | undefined)?.message;
+  if (Array.isArray(message)) return message.filter((m) => typeof m === 'string').join('; ') || fallback;
+  return typeof message === 'string' && message ? message : fallback;
+}
+
+/** API error code (e.g. TENANT_INACTIVE), when the body carries one. */
+export function apiErrorCode(error: unknown): string | undefined {
+  if (!axios.isAxiosError(error)) return undefined;
+  const code = (error.response?.data as { code?: unknown } | undefined)?.code;
+  return typeof code === 'string' ? code : undefined;
+}
+
 export default api;

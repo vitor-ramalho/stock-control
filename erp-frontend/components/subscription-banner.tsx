@@ -61,7 +61,7 @@ export function SubscriptionBanner() {
     <div
       role="status"
       data-state={data.state}
-      className={cn('flex items-center justify-between gap-4 border-b px-8 py-2 text-sm', TONE_CLASS[banner.tone])}
+      className={cn('flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-4 py-2 text-sm md:px-8', TONE_CLASS[banner.tone])}
     >
       <span className="font-medium">{banner.text}</span>
       <span className="flex items-center gap-3">

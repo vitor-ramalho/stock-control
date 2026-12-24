@@ -1,5 +1,5 @@
 # PRD: correções da auditoria de lançamento (softV Caixa)
-Status: draft · Stakeholder: dono da softV · Date: 2026-12-23
+Status: built + QA (2026-12-23), aguardando sign-off do dono · Stakeholder: dono da softV · Date: 2026-12-23
 Origem: `docs/auditoria-lancamento.md` (lista "Para aprovar", P1–P15), branch `audit/lancamento`.
 
 ## Problem / why
@@ -23,12 +23,12 @@ As correções triviais (OG, favicon, robots/sitemap, WhatsApp e `ErrorState`) j
   - **A. 404 própria.** Página em pt-BR, servida pelo Caddy do app.
   - **B. Pós-cadastro.** Tela "Recebemos seu cadastro" e mensagem de "cadastro em análise" no login.
   - **C. Erros em pt-BR.** API (validação e exceções do auth/cadastro) e front (array, erro de rede, `try/catch`).
-  - **D. Aviso de novo cadastro à softV.**
   - **E. App responsivo.** Sidebar recolhível abaixo de `md` e padding menor.
   - **F. Acessibilidade.** Alvos de toque ≥ 48px (landing e menu), `aria-label` nos botões do carrinho e campo de quantidade que seleciona o conteúdo ao focar.
   - **G. Higiene.** `noindex` nas rotas logadas, headers de segurança no bloco do app no Caddy, fim do erro de hidratação do layout do app e `SALES_WHATSAPP` do `.env` local com o número real.
   - **H. Texto e links.** Links de termos e privacidade em `/register` e `/login`. Texto do `/login` alinhado à landing ("softV Caixa", sem "Sistema ERP").
 - Out (non-goals):
+  - **D. Aviso de novo cadastro à softV:** adiado (decisão Q1 = c).
   - Texto legal novo (controlador, PIX/NFS-e na política): pendência do dono.
   - Analytics: pendência do dono (ferramenta).
   - Arte 1200×630 para `og:image`: pendência do dono.
@@ -51,7 +51,7 @@ As correções triviais (OG, favicon, robots/sitemap, WhatsApp e `ErrorState`) j
 7. Dado que a API está fora do ar, quando o usuário envia login ou cadastro, então vê "Não foi possível conectar ao servidor. Tente novamente." e o console não registra `Uncaught (in promise)`.
 
 **D. Aviso à softV**
-8. Dado um cadastro novo, quando é criado, então a softV é avisada pelo canal escolhido (ver Q1) com empresa, contato e slug. Se o envio do aviso falhar, o cadastro não falha: o erro é só registrado em log.
+8. (Adiado: Q1 = c.)
 
 **E. App no celular**
 9. Dado o app aberto em 390px, então a sidebar fica escondida e um botão "Abrir menu" (≥ 48px) abre a navegação por cima do conteúdo, que fecha ao escolher um item. O conteúdo usa a largura toda, sem scroll horizontal (`scrollWidth` = 390) nos cards do painel, do caixa e do PDV.
@@ -76,14 +76,10 @@ As correções triviais (OG, favicon, robots/sitemap, WhatsApp e `ErrorState`) j
 20. `tsc` do front e do back, testes do back e `next build` passam. A jornada completa (cadastro → liberação → login → caixa → produto → venda) é refeita local, em desktop e em 390px, sem regressão.
 
 ## Success signal
-Re-auditoria com os itens 1, 2, 7 e 8 do checklist passando a ✅ ou ⚠️ só por pendência do dono. Todo cadastro novo gera aviso para a softV.
+Re-auditoria com os itens 1, 2, 7 e 8 do checklist passando a ✅ ou ⚠️ só por pendência do dono. 
 
-## Open questions
-- **Q1 (bloqueia D): canal do aviso de novo cadastro.** O projeto não tem envio de e-mail nem API de WhatsApp. Opções:
-  - (a) E-mail via SMTP: dependência nova (`nodemailer`) + credenciais SMTP do dono (Gmail com senha de app, por exemplo).
-  - (b) Sem canal externo: um badge "N cadastros aguardando" no backoffice, mais um webhook opcional por env.
-  - (c) Adiar o D.
-  - Recomendo (a) se houver credenciais SMTP. Senão, (b).
-- **Q2:** o produto é gratuito? Default: tirar "gratuita" e manter "teste grátis" só onde já aparece no app.
-- **Q3:** aceite dos termos por checkbox obrigatório ou por texto "ao criar a conta você concorda"? Default: texto, sem checkbox.
-- **Q4 (gate de design):** as telas novas (404, "Recebemos seu cadastro" e menu mobile do app) seguem o contrato de UI do projeto: matriz de estados aprovada antes do build. Ok fazer o contrato no próprio repositório (HTML estático) para você aprovar?
+## Decisions (gate, 2026-12-23)
+- Q1 = c: o aviso de novo cadastro fica adiado e fora deste escopo.
+- Q2: o produto **não é gratuito**. Tirar "gratuita" de `/login`.
+- Q3: aprovado o aceite por texto, sem checkbox.
+- Q4: aprovado. Não precisa de mock HTML: construir direto nos componentes do projeto.

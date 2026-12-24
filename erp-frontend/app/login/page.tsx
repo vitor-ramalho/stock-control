@@ -35,10 +35,14 @@ export default function LoginPage() {
   });
 
   const onSubmit = async (data: LoginFormData) => {
-    await loginMutation.mutateAsync({
-      ...data,
-      tenantSlug: data.tenantSlug?.trim().toLowerCase() || undefined,
-    });
+    try {
+      await loginMutation.mutateAsync({
+        ...data,
+        tenantSlug: data.tenantSlug?.trim().toLowerCase() || undefined,
+      });
+    } catch {
+      return; // useLogin's onError already shows the toast
+    }
     router.push('/dashboard');
   };
 
@@ -47,7 +51,7 @@ export default function LoginPage() {
       {/* Header */}
       <header className="border-b bg-white">
         <div className="container mx-auto px-4 py-4">
-          <Link href="/" className="inline-flex items-center gap-2 text-sm font-medium text-gray-600 hover:text-gray-900">
+          <Link href="/" className="inline-flex min-h-12 items-center gap-2 text-sm font-medium text-gray-600 hover:text-gray-900">
             <ArrowLeft className="h-4 w-4" />
             Voltar para Início
           </Link>
@@ -58,7 +62,7 @@ export default function LoginPage() {
       <div className="flex flex-1 items-center justify-center bg-linear-to-br from-gray-50 to-gray-100 px-4 py-12">
         <Card className="w-full max-w-md shadow-lg">
           <CardHeader className="space-y-1">
-            <CardTitle className="text-2xl font-bold text-center">Sistema ERP</CardTitle>
+            <CardTitle className="text-2xl font-bold text-center">softV Caixa</CardTitle>
             <CardDescription className="text-center">
               Entre com suas credenciais para acessar o painel
             </CardDescription>
@@ -121,7 +125,7 @@ export default function LoginPage() {
               />
               <Button
                 type="submit"
-                className="w-full"
+                className="w-full min-h-12"
                 disabled={loginMutation.isPending}
               >
                 {loginMutation.isPending ? (
@@ -136,10 +140,15 @@ export default function LoginPage() {
 
               <div className="text-center text-sm text-gray-600">
                 Não tem uma conta?{' '}
-                <Link href="/register" className="font-medium text-blue-600 hover:underline">
-                  Criar conta gratuita
+                <Link href="/register" className="inline-block py-4 -my-4 font-medium text-blue-600 hover:underline">
+                  Criar conta
                 </Link>
               </div>
+              <p className="text-center text-xs text-gray-500">
+                <Link href="/termos" className="inline-block py-4 -my-4 hover:underline">Termos de uso</Link>
+                {' · '}
+                <Link href="/privacidade" className="inline-block py-4 -my-4 hover:underline">Política de privacidade</Link>
+              </p>
             </form>
           </Form>
         </CardContent>

@@ -96,7 +96,8 @@ export function ProductFormFields({ form }: { form: UseFormReturn<ProductFormVal
           <FormItem>
             <FormLabel>{weighed ? `Estoque (${suffix})` : 'Quantidade'}</FormLabel>
             <FormControl>
-              <Input type="text" inputMode={weighed ? 'decimal' : 'numeric'} {...field} />
+              {/* select on focus: typing replaces the default "0" instead of appending to it */}
+              <Input type="text" inputMode={weighed ? 'decimal' : 'numeric'} onFocus={(e) => e.currentTarget.select()} {...field} />
             </FormControl>
             <FormMessage />
           </FormItem>

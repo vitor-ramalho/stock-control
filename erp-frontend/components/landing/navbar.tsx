@@ -12,8 +12,10 @@ const links = [
 ];
 
 const linkClass = 'text-sm font-medium text-slate-700 hover:text-blue-900';
+// Mobile menu rows: full-width, 48px tall touch targets.
+const mobileLinkClass = 'flex min-h-12 items-center text-base font-medium text-slate-700 hover:text-blue-900';
 const ctaClass =
-  'inline-flex min-h-11 items-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700';
+  'inline-flex min-h-12 items-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700';
 
 export function LandingNavbar() {
   const [open, setOpen] = useState(false);
@@ -33,7 +35,7 @@ export function LandingNavbar() {
 
         <button
           type="button"
-          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-700 md:hidden"
+          className="inline-flex h-12 w-12 items-center justify-center rounded-lg text-slate-700 md:hidden"
           aria-label={open ? 'Fechar menu' : 'Abrir menu'}
           aria-expanded={open}
           aria-controls="landing-mobile-menu"
@@ -45,11 +47,11 @@ export function LandingNavbar() {
 
       {open && (
         <div id="landing-mobile-menu" className="border-t border-slate-200 md:hidden">
-          <div className="mx-auto flex max-w-[1120px] flex-col gap-4 px-6 py-4">
+          <div className="mx-auto flex max-w-[1120px] flex-col gap-1 px-6 py-3">
             {links.map((l) => (
-              <a key={l.href} href={l.href} className={linkClass} onClick={() => setOpen(false)}>{l.label}</a>
+              <a key={l.href} href={l.href} className={mobileLinkClass} onClick={() => setOpen(false)}>{l.label}</a>
             ))}
-            <Link href="/login" className={linkClass}>Entrar</Link>
+            <Link href="/login" className={mobileLinkClass}>Entrar</Link>
             <Link href="/register" className={`${ctaClass} justify-center`}>Criar conta</Link>
           </div>
         </div>

@@ -1,9 +1,9 @@
 import { useAuthStore } from '@/lib/store';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '@/lib/api';
+import api, { apiErrorCode, apiErrorMessage } from '@/lib/api';
+import { WHATSAPP_URL } from '@/lib/contact';
 import { AuthResponse, LoginCredentials, RegisterResponse, User } from '@/types';
 import { toast } from 'sonner';
-import { useRouter } from 'next/navigation';
 
 export function useAuth() {
   const { user, token, setAuth, logout, isAuthenticated, hasRole } = useAuthStore();
@@ -33,8 +33,16 @@ export function useLogin() {
       toast.success('Login realizado com sucesso!');
     },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha no login');
+      const message = apiErrorMessage(error, 'Não foi possível entrar. Tente novamente.');
+      if (apiErrorCode(error) === 'TENANT_INACTIVE') {
+        toast.info(message, {
+          id: 'tenant-inactive',
+          duration: 15000,
+          action: { label: 'Falar no WhatsApp', onClick: () => window.open(WHATSAPP_URL, '_blank', 'noopener') },
+        });
+        return;
+      }
+      toast.error(message);
     },
   });
 }
@@ -52,22 +60,15 @@ export interface RegisterData {
   };
 }
 
+// No tokens on success: the account stays pending until a superadmin activates it (the page shows next steps).
 export function useRegister() {
-  const router = useRouter();
-
   return useMutation<RegisterResponse, Error, RegisterData>({
     mutationFn: async (data) => {
       const response = await api.post('/auth/register', data);
       return response.data;
     },
-    onSuccess: () => {
-      // No tokens: the account stays pending until a superadmin activates it.
-      toast.success('Conta criada! Aguarde a ativação pela nossa equipe para entrar.');
-      router.push('/login');
-    },
     onError: (error) => {
-      const err = error as { response?: { data?: { message?: string } } };
-      toast.error(err.response?.data?.message || 'Falha ao criar conta');
+      toast.error(apiErrorMessage(error, 'Não foi possível criar a conta. Tente novamente.'));
     },
   });
 }

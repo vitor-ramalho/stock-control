@@ -96,6 +96,7 @@ export function CartItemComponent({
             className="h-8 w-8"
             onClick={onDecrement}
             disabled={item.quantity <= 1}
+            aria-label={`Diminuir quantidade de ${item.name}`}
           >
             <Minus className="h-3 w-3" />
           </Button>
@@ -106,6 +107,7 @@ export function CartItemComponent({
             max={item.stock}
             value={item.quantity}
             onChange={handleQuantityChange}
+            aria-label={`Quantidade de ${item.name}`}
             className="w-14 h-8 text-center px-1"
           />
         
@@ -115,6 +117,7 @@ export function CartItemComponent({
             className="h-8 w-8"
             onClick={onIncrement}
             disabled={!canIncrement}
+            aria-label={`Aumentar quantidade de ${item.name}`}
           >
             <Plus className="h-3 w-3" />
           </Button>
@@ -131,6 +134,7 @@ export function CartItemComponent({
           variant="ghost"
           className="h-6 w-6 text-destructive hover:text-destructive"
           onClick={onRemove}
+          aria-label={`Remover ${item.name} do carrinho`}
         >
           <Trash2 className="h-3 w-3" />
         </Button>

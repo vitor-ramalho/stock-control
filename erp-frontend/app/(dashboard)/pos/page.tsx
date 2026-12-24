@@ -9,6 +9,7 @@ import { useCurrentCashRegister } from '@/hooks/use-cash-register';
 import { CheckoutResponse, useScaleLabelConfig } from '@/hooks/use-pos';
 import { usePOSWeightDialog } from '@/store/pos-weight-dialog';
 import { WeightDialogHost } from '@/components/pos/weight-dialog-host';
+import { apiErrorMessage } from '@/lib/api';
 import { formatCurrency } from '@/lib/currency';
 import { formatQuantity } from '@/lib/stock';
 import { ProductSearchBar } from '@/components/pos/product-search-bar';
@@ -86,7 +87,7 @@ function POSPage() {
         const err = error as { response?: { status?: number; data?: { message?: string } } };
         // Unknown PLU: may still be an in-house prefix-2 barcode, so fall through to the normal search.
         if (err.response?.status !== 404) {
-          toast.error(err.response?.data?.message ?? 'Não foi possível ler a etiqueta');
+          toast.error(apiErrorMessage(error, 'Não foi possível ler a etiqueta'));
           resetSearch();
           return;
         }
@@ -94,7 +95,7 @@ function POSPage() {
           resetSearch();
           return;
         }
-        toast.error(err.response?.data?.message ?? 'Produto não encontrado');
+        toast.error(apiErrorMessage(error, 'Produto não encontrado'));
         resetSearch();
         return;
       }

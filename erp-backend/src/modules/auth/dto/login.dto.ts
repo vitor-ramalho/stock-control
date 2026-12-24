@@ -7,19 +7,19 @@ import {
 } from 'class-validator';
 
 export class LoginDto {
-  @IsEmail()
-  @IsNotEmpty()
+  @IsEmail({}, { message: 'E-mail inválido' })
+  @IsNotEmpty({ message: 'Informe o e-mail' })
   email!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @IsString({ message: 'Senha inválida' })
+  @IsNotEmpty({ message: 'Informe a senha' })
   password!: string;
 
   @IsOptional()
   @IsString()
   @Matches(/^[a-z0-9-]+$/, {
     message:
-      'tenantSlug must contain only lowercase letters, numbers, and hyphens',
+      'O identificador da empresa deve ter só letras minúsculas, números e hífens',
   })
   tenantSlug?: string;
 }

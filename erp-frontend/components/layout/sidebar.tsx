@@ -56,7 +56,7 @@ const navigation: NavItem[] = [
   { name: 'Relatórios', href: '/reports', icon: FileText, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessReports },
 ];
 
-export function Sidebar() {
+export function Sidebar({ className, onNavigate }: { className?: string; onNavigate?: () => void } = {}) {
   const pathname = usePathname();
   const { user } = useAuth();
   const permissions = usePermissions();
@@ -64,7 +64,7 @@ export function Sidebar() {
   const { isEnabled } = useModules();
 
   return (
-    <aside className="w-64 bg-gray-900 text-white flex flex-col h-full">
+    <aside className={cn('w-64 bg-gray-900 text-white flex flex-col h-full', className)}>
       <div className="p-6">
         <h1 className="text-2xl font-bold">softV Caixa</h1>
         <p className="text-sm text-gray-400">Painel Administrativo</p>
@@ -78,6 +78,7 @@ export function Sidebar() {
             <Link
               key={item.name}
               href={item.href}
+              onClick={onNavigate}
               className={cn(
                 'flex items-center gap-3 px-4 py-3 rounded-lg transition-colors text-sm',
                 isActive 
@@ -97,6 +98,7 @@ export function Sidebar() {
             <Separator className="bg-gray-700 my-2" />
             <Link
               href="/backoffice"
+              onClick={onNavigate}
               className={cn(
                 'flex items-center gap-3 px-4 py-3 rounded-lg transition-colors text-sm',
                 pathname === '/backoffice'

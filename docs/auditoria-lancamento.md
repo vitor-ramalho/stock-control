@@ -69,6 +69,26 @@ Branch `audit/lancamento` (a partir de `origin/master`, que é o que está no ar
 
 Validação na 2ª rodada: `tsc --noEmit` sem erros, `next build` OK, e "Tentar novamente" aparece no PDV local e no bundle de `out/`. **Nada disso está em produção**: precisa de deploy (merge na `master`).
 
+## Correções aplicadas (spec `docs/specs/lancamento-correcoes/`)
+
+PRD aprovado em 23/12/2026. As decisões e o resultado por critério estão em `PRD.md`, `TECHPLAN.md` e `QA.md`.
+
+- **Resolvidos na branch:**
+  - P2: 404 própria + Caddy.
+  - P3: tela "Recebemos seu cadastro".
+  - P4: erros em pt-BR na API e no front, erro de rede, `try/catch` e "cadastro em análise" com WhatsApp.
+  - P5 (parcial): links de termos e privacidade em `/register` e `/login`.
+  - P6: app no celular com menu.
+  - P7: `/login` sem "Sistema ERP" e sem "gratuita".
+  - P9: alvos de toque ≥ 48px.
+  - P11: `noindex` no app.
+  - P12: headers no Caddy.
+  - P13: hidratação.
+  - P14: a11y do carrinho e campo de quantidade.
+  - P15: `.env` local.
+- **Fora (decisão do dono):** P1, o aviso de novo cadastro, foi adiado. P5 texto legal, P8 analytics e P10 arte seguem pendentes.
+- **Continua valendo:** P0, deploy, que exige aprovação explícita.
+
 ## Para aprovar (por prioridade de impacto na jornada)
 
 | Prio | Item | Correção proposta | Esforço |

@@ -55,7 +55,7 @@ export default function Home() {
           </div>
           <p className="mt-5 text-[15px] text-slate-600">
             Já conversou com a gente?{' '}
-            <Link href="/register" className="text-blue-700 underline hover:text-blue-900">Crie sua conta</Link>{' '}
+            <Link href="/register" className="inline-block py-4 -my-4 text-blue-700 underline hover:text-blue-900">Crie sua conta</Link>{' '}
             e nós liberamos o acesso.
           </p>
         </div>

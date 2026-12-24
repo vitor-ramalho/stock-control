@@ -104,9 +104,12 @@ export class AuthService {
     if (user.role !== UserRole.SUPERADMIN) {
       const tenant = await this.tenantService.findOne(user.tenantId);
       if (!tenant.isActive) {
-        throw new UnauthorizedException(
-          'Empresa inativa. Entre em contato com o suporte.',
-        );
+        // code lets the client offer the sales WhatsApp; the copy also fits a later deactivation.
+        throw new UnauthorizedException({
+          message:
+            'O acesso da sua empresa ainda não foi liberado. Se você acabou de se cadastrar, estamos conferindo seus dados.',
+          code: 'TENANT_INACTIVE',
+        });
       }
     }
 
