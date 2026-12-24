@@ -11,6 +11,7 @@ async function bootstrap() {
   // Behind the VPS reverse proxy: makes req.ip the client IP so per-IP limits work.
   // Assumes exactly ONE reverse-proxy hop; with more (CDN + nginx) raise it or req.ip is a proxy IP.
   app.set('trust proxy', 1);
+  app.disable('x-powered-by'); // don't advertise the framework
 
   // Enable CORS
   app.enableCors({
