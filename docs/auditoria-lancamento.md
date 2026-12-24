@@ -129,3 +129,23 @@ PRD aprovado em 23/12/2026. As decisões e o resultado por critério estão em `
 - Comportamento do Caddy com as correções (404 e headers): só leitura do `Caddyfile`, sem Caddy local.
 - Contraste medido com ferramenta (só inspeção visual).
 - O formulário "chegar no destino": não há formulário de contato. O cadastro grava no banco e não notifica ninguém (P1).
+
+## Testes em produção (2026-12-24)
+
+Chrome do Mac (Browser 1), sessão já logada na demo de Caixa (plano legado: PDV, Caixa, Estoque). Sem senha digitada, sem fiscal, sem pagamento.
+
+| Verificação | Resultado |
+|---|---|
+| Headers do app (HSTS, nosniff, Referrer-Policy, XFO SAMEORIGIN) e do softv.cloud (CSP frame-ancestors, XFO DENY, Permissions-Policy) | ✅ |
+| 404 própria, robots, sitemap, ícone, WhatsApp 5531973104849 | ✅ |
+| Todas as telas do app (painel, produtos, categorias, estoque, caixa, vendas, PDV, clientes, meu plano, usuários, relatórios) | ✅ sem erro no console |
+| Módulos fora do plano (fiscal, serviços, financeiro, cobrança, recorrência, integrações) | ✅ tela de upgrade; API responde 403 MODULE_DISABLED |
+| /backoffice com usuário comum | ✅ volta ao painel; API 403 |
+| Venda no PDV a 500px (menor largura que o Chrome aceita): dinheiro, troco R$ 2,10 | ✅ (venda "TESTE QA" ficou; não há cancelamento de venda) |
+| IDOR: tenant vem só do JWT; id de outra empresa/inexistente → 404 | ✅ |
+| CORS de origem estranha, rota sem token | ✅ sem ACAO; 401 |
+| XSS no nome do produto (produtos, PDV, estoque) | ✅ escapado; produto apagado |
+| Id malformado na URL (`/products/abc`) | ❌ 500 → corrigido em `6b5cedf` (400 "Identificador inválido"), **não publicado** |
+
+Não testado: aba NFS-e com dados reais (a demo de Caixa não tem o módulo; a correção `7df15ac` de outra sessão já está no ar), backoffice/superadmin e demos de outros planos (precisam de login do dono), mobile em 390px exato.
+Achados baixos: corpo extra no POST da API responde "property X should not exist" em inglês; PDV no mobile esconde o carrinho abaixo da grade de produtos; não existe cancelamento/estorno de venda.
