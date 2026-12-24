@@ -8,7 +8,6 @@ import {
   Put,
   Query,
   BadRequestException,
-  UnprocessableEntityException,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -164,23 +163,7 @@ export class BackofficeController {
   @Get('tenants/:id/nfse-readiness')
   async nfseReadiness(@Param('id') id: string) {
     await this.backofficeService.ensureTenantExists(id);
-    try {
-      return await this.nfse.readiness(id);
-    } catch (e) {
-      if (!(e instanceof UnprocessableEntityException)) throw e;
-      return {
-        ready: false,
-        checks: [
-          {
-            key: 'establishment',
-            label: 'Estabelecimento fiscal',
-            ok: false,
-            blocking: true,
-            detail: e.message,
-          },
-        ],
-      };
-    }
+    return this.nfse.readinessOrMissingEstablishment(id);
   }
 
   @Get('tenants/:id/audit')

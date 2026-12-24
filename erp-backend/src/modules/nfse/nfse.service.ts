@@ -222,6 +222,35 @@ export class NfseService {
 
   // ---------- readiness ----------
 
+  /** Backoffice view: a tenant without an establishment gets a not-ready readiness of the same shape, not a 422. */
+  async readinessOrMissingEstablishment(tenantId: string) {
+    try {
+      return await this.readiness(tenantId);
+    } catch (e) {
+      if (!(e instanceof UnprocessableEntityException)) throw e;
+      return {
+        establishmentId: null,
+        environment: FiscalEnvironment.HOMOLOGATION,
+        transmissionMode: resolveNfseMode(),
+        municipality: {
+          ibgeCode: null,
+          status: 'nao_verificado' as const,
+          name: null,
+        },
+        ready: false,
+        checks: [
+          {
+            key: 'establishment',
+            label: 'Estabelecimento fiscal',
+            ok: false,
+            blocking: true,
+            detail: e.message,
+          },
+        ] satisfies ReadinessCheck[],
+      };
+    }
+  }
+
   async readiness(tenantId: string, establishmentId?: string) {
     const est = await this.resolveEstablishment(tenantId, establishmentId);
     const config = await this.configs.findOne({

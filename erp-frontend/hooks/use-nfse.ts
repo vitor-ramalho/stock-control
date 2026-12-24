@@ -29,7 +29,8 @@ export interface NfseView {
 }
 
 export interface NfseReadiness {
-  establishmentId: string;
+  /** null when the tenant has no fiscal establishment yet (backoffice view). */
+  establishmentId: string | null;
   environment: 'HOMOLOGATION' | 'PRODUCTION';
   transmissionMode: 'STUB' | 'NACIONAL';
   municipality: { ibgeCode: string | null; status: 'aderente_emissor_nacional' | 'nao_verificado'; name: string | null };

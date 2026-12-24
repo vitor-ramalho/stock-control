@@ -157,8 +157,10 @@ describe('Entitlements E2E', () => {
       .get(`/backoffice/tenants/${ids.tenantB}/nfse-readiness`)
       .set(bearer(tokens.superadmin))
       .expect(200);
+    // Same shape as a real readiness: the backoffice card reads municipality.status.
     expect(r.body).toMatchObject({
       ready: false,
+      municipality: { status: 'nao_verificado' },
       checks: [{ key: 'establishment', ok: false }],
     });
     await http()
