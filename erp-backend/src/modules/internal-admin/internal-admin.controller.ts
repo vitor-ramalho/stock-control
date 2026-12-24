@@ -1,0 +1,237 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  UseFilters,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { BackofficeService } from '../backoffice/backoffice.service';
+import { CreateTenantUserDto } from '../backoffice/dto/create-tenant-user.dto';
+import { SetModuleDto } from '../backoffice/dto/set-module.dto';
+import { UpdateTenantUserDto } from '../backoffice/dto/update-tenant-user.dto';
+import { SOFTV_ADMIN_ACTOR_ID } from '../entitlements/admin-actor-context';
+import { BackofficeAuditService } from '../entitlements/backoffice-audit.service';
+import { SetSubscriptionDto } from '../entitlements/dto/subscription.dto';
+import { CreatePlanDto, UpdatePlanDto } from '../entitlements/dto/plan.dto';
+import { EntitlementsService } from '../entitlements/entitlements.service';
+import { isModuleKey } from '../entitlements/module-keys';
+import { PlansService } from '../entitlements/plans.service';
+import { SubscriptionService } from '../entitlements/subscription.service';
+import { FiscalDocumentsService } from '../fiscal-documents/fiscal-documents.service';
+import { IntegrationKeysService } from '../integrations/integration-keys.service';
+import { NfseService } from '../nfse/nfse.service';
+import { AdminActorInterceptor } from './admin-actor.interceptor';
+import {
+  ApproveTenantDto,
+  ListTenantsQuery,
+  SuspendTenantDto,
+  UserStatusDto,
+} from './dto/internal-admin.dto';
+import { InternalAdminErrorFilter } from './internal-admin-error.filter';
+import { InternalAdminService } from './internal-admin.service';
+import { InternalTokenGuard } from './internal-token.guard';
+
+const Id = () => Param('id', ParseUUIDPipe);
+const actor = SOFTV_ADMIN_ACTOR_ID; // the person is stamped by AdminActorInterceptor (audit actorEmail)
+
+/**
+ * softv-admin → Caixa (CONTRACT.md, backoffice-unificado). Reached only over the Docker `edge` network
+ * (Caddy answers 404 for /internal/* on public domains). No JwtAuthGuard: there is no global auth guard,
+ * and the global SubscriptionAccessInterceptor is a no-op without req.user. Same bodies/answers as /backoffice.
+ */
+@Controller('internal/admin/v1')
+@UseGuards(InternalTokenGuard)
+@UseInterceptors(AdminActorInterceptor)
+@UseFilters(InternalAdminErrorFilter)
+export class InternalAdminController {
+  constructor(
+    private readonly admin: InternalAdminService,
+    private readonly backoffice: BackofficeService,
+    private readonly subscriptions: SubscriptionService,
+    private readonly entitlements: EntitlementsService,
+    private readonly plans: PlansService,
+    private readonly integrationKeys: IntegrationKeysService,
+    private readonly nfse: NfseService,
+    private readonly audit: BackofficeAuditService,
+    private readonly fiscal: FiscalDocumentsService,
+  ) {}
+
+  @Get('health')
+  health() {
+    return {
+      ok: true,
+      product: 'caixa',
+      version: process.env.APP_VERSION || 'dev',
+    };
+  }
+
+  @Get('stats')
+  stats() {
+    return this.admin.stats();
+  }
+
+  @Get('tenants')
+  list(@Query() query: ListTenantsQuery) {
+    return this.admin.list(query);
+  }
+
+  @Get('tenants/:id')
+  detail(@Id() id: string) {
+    return this.admin.detail(id);
+  }
+
+  @Post('tenants/:id/approve')
+  @HttpCode(200)
+  approve(@Id() id: string, @Body() dto: ApproveTenantDto) {
+    return this.admin.transition(id, 'approve', { approve: dto });
+  }
+
+  @Post('tenants/:id/suspend')
+  @HttpCode(200)
+  suspend(@Id() id: string, @Body() dto: SuspendTenantDto) {
+    return this.admin.transition(id, 'suspend', { reason: dto.reason });
+  }
+
+  @Post('tenants/:id/reactivate')
+  @HttpCode(200)
+  reactivate(@Id() id: string) {
+    return this.admin.transition(id, 'reactivate');
+  }
+
+  @Get('tenants/:id/subscription')
+  async getSubscription(@Id() id: string) {
+    await this.admin.ensureTenant(id);
+    return this.subscriptions.get(id);
+  }
+
+  @Put('tenants/:id/subscription')
+  async setSubscription(@Id() id: string, @Body() dto: SetSubscriptionDto) {
+    await this.admin.ensureTenant(id);
+    return this.subscriptions.set(actor, id, dto);
+  }
+
+  @Get('tenants/:id/modules')
+  async modules(@Id() id: string) {
+    await this.admin.ensureTenant(id);
+    return this.entitlements.listWithOverrides(id);
+  }
+
+  @Put('tenants/:id/modules/:module')
+  async setModule(
+    @Id() id: string,
+    @Param('module') module: string,
+    @Body() dto: SetModuleDto,
+  ) {
+    if (!isModuleKey(module)) {
+      throw new BadRequestException({
+        code: 'UNKNOWN_MODULE',
+        message: `Módulo desconhecido: ${module}`,
+      });
+    }
+    await this.admin.ensureTenant(id);
+    return this.entitlements.set(actor, id, module, dto.enabled);
+  }
+
+  @Get('tenants/:id/users')
+  async users(@Id() id: string) {
+    await this.admin.ensureTenant(id);
+    return this.backoffice.findTenantUsers(id);
+  }
+
+  @Post('tenants/:id/users')
+  async createUser(@Id() id: string, @Body() dto: CreateTenantUserDto) {
+    await this.admin.ensureTenant(id);
+    return this.backoffice.createTenantUser(id, dto, actor);
+  }
+
+  @Patch('tenants/:id/users/:userId')
+  async updateUser(
+    @Id() id: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: UpdateTenantUserDto,
+  ) {
+    await this.admin.ensureTenant(id);
+    return this.backoffice.updateTenantUser(id, userId, dto, actor);
+  }
+
+  @Patch('tenants/:id/users/:userId/status')
+  async updateUserStatus(
+    @Id() id: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: UserStatusDto,
+  ) {
+    await this.admin.ensureTenant(id);
+    return this.backoffice.updateTenantUserStatus(
+      id,
+      userId,
+      dto.isActive,
+      actor,
+    );
+  }
+
+  /** IntegrationKeysService.list selects public columns only: prefix, never the key or its hash. */
+  @Get('tenants/:id/integration-keys')
+  async integrationKeysList(@Id() id: string) {
+    await this.admin.ensureTenant(id);
+    return this.integrationKeys.list(id);
+  }
+
+  @Get('tenants/:id/nfse-readiness')
+  async nfseReadiness(@Id() id: string) {
+    await this.admin.ensureTenant(id);
+    return this.nfse.readinessOrMissingEstablishment(id);
+  }
+
+  @Get('tenants/:id/audit')
+  async tenantAudit(
+    @Id() id: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    await this.admin.ensureTenant(id);
+    return this.audit.list(id, Number(page) || 1, Number(pageSize) || 20);
+  }
+
+  @Get('tenants/:id/fiscal/documents')
+  async fiscalDocuments(@Id() id: string, @Query('limit') limit?: string) {
+    await this.admin.ensureTenant(id);
+    return this.fiscal.listDocuments(id, limit ? Number(limit) : 20);
+  }
+
+  @Get('tenants/:id/fiscal/queue/pending')
+  async fiscalQueue(@Id() id: string) {
+    await this.admin.ensureTenant(id);
+    return this.fiscal.listPendingQueue(id);
+  }
+
+  @Get('plans')
+  listPlans() {
+    return this.plans.list();
+  }
+
+  @Post('plans')
+  createPlan(@Body() dto: CreatePlanDto) {
+    return this.plans.create(actor, dto);
+  }
+
+  @Patch('plans/:id')
+  updatePlan(@Id() id: string, @Body() dto: UpdatePlanDto) {
+    return this.plans.update(actor, id, dto);
+  }
+
+  @Delete('plans/:id')
+  @HttpCode(204)
+  removePlan(@Id() id: string) {
+    return this.plans.remove(actor, id);
+  }
+}

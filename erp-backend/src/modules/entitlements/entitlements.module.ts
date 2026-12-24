@@ -36,6 +36,7 @@ import { ModuleGuard } from './module.guard';
   ],
   exports: [
     EntitlementsService,
+    PlansService,
     SubscriptionService,
     BackofficeAuditService,
     ModuleGuard,

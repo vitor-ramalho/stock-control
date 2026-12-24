@@ -244,6 +244,7 @@ export class BackofficeService {
     id: string,
     dto: UpdateTenantStatusDto,
     actorUserId: string,
+    reason?: string,
   ) {
     const { isActive } = dto;
     const tenant = await this.tenantRepository.findOne({
@@ -265,7 +266,10 @@ export class BackofficeService {
     }
     tenant.isActive = isActive;
     await this.tenantRepository.save(tenant);
-    await this.audit.record(actorUserId, id, 'tenant.status', { isActive });
+    await this.audit.record(actorUserId, id, 'tenant.status', {
+      isActive,
+      ...(reason ? { reason } : {}),
+    });
 
     return {
       id: tenant.id,

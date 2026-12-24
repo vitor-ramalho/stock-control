@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, Repository } from 'typeorm';
 import { User } from '../users/entities/user.entity';
+import { adminActorContext } from './admin-actor-context';
 import { BackofficeAuditLog } from './entities/backoffice-audit-log.entity';
 
 @Injectable()
@@ -22,7 +23,10 @@ export class BackofficeAuditService {
     const repo = manager
       ? manager.getRepository(BackofficeAuditLog)
       : this.repo;
-    return repo.save(repo.create({ actorUserId, tenantId, action, payload }));
+    const actorEmail = adminActorContext.getStore() ?? null;
+    return repo.save(
+      repo.create({ actorUserId, actorEmail, tenantId, action, payload }),
+    );
   }
 
   async list(tenantId: string, page = 1, pageSize = 20) {
@@ -44,7 +48,7 @@ export class BackofficeAuditService {
     return {
       items: items.map((i) => ({
         ...i,
-        actorName: names.get(i.actorUserId) ?? null,
+        actorName: names.get(i.actorUserId) ?? i.actorEmail ?? null,
       })),
       total,
       page: current,

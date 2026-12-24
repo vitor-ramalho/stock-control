@@ -15,6 +15,10 @@ export class BackofficeAuditLog {
   @Column({ type: 'uuid' })
   actorUserId: string;
 
+  /** softV admin e-mail when the action came through softv-admin (actorUserId is then SOFTV_ADMIN_ACTOR_ID). */
+  @Column({ type: 'varchar', length: 254, nullable: true })
+  actorEmail: string | null;
+
   @Column({ type: 'uuid', nullable: true })
   tenantId: string | null;
 

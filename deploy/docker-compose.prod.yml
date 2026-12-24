@@ -34,8 +34,17 @@ services:
       SECURE_FILES_ROOT: /data/secure-files
       # public softV sales contact for the in-app upgrade/contact buttons (not a secret)
       SALES_WHATSAPP: ${SALES_WHATSAPP:-5531973104849}
+      # softv-admin internal API (/internal/admin/v1). Unset/empty = those routes answer 503 (fail closed).
+      ADMIN_INTERNAL_TOKEN: ${ADMIN_INTERNAL_TOKEN:-}
+      APP_VERSION: ${IMAGE_TAG:-latest}
     volumes:
       - securefiles:/data/secure-files
+    networks:
+      default:
+      # Caddy and softv-admin reach the API as caixa-api (the bare name "api" is ambiguous on edge).
+      edge:
+        aliases:
+          - caixa-api
 
   caddy:
     image: caddy:2-alpine
@@ -49,6 +58,7 @@ services:
       SCHEDULER_DOMAIN: ${SCHEDULER_DOMAIN:-scheduler.localhost}
       SCHEDULER_API_DOMAIN: ${SCHEDULER_API_DOMAIN:-api.scheduler.localhost}
       SITE_DOMAIN: ${SITE_DOMAIN:-site.localhost}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-admin.localhost}
     ports:
       - "80:80"
       - "443:443"

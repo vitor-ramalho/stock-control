@@ -20,8 +20,16 @@
 	}
 }
 
+# softv-admin's internal API (/internal/admin/v1) is only for the "edge" network: never public.
+(block_internal) {
+	@internal path /internal /internal/* /api/internal /api/internal/*
+	respond @internal 404
+}
+
 {$API_DOMAIN} {
-	reverse_proxy api:3000
+	import block_internal
+	# edge alias, not the service name: the scheduler's service is also called "api" on "edge"
+	reverse_proxy caixa-api:3000
 }
 
 # Scheduler (repo scheduler, docker-compose.prod.yml) shares this Caddy: its containers join the
@@ -32,7 +40,21 @@
 }
 
 {$SCHEDULER_API_DOMAIN} {
+	import block_internal
 	reverse_proxy scheduler-api-prod:3000
+}
+
+# softV unified backoffice (repo softv-admin; its container joins "edge" as softv-admin).
+{$ADMIN_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		Content-Security-Policy "frame-ancestors 'none'"
+	}
+	reverse_proxy softv-admin:3000
 }
 
 # softV landing page: static files rsync'd to /opt/softv-site on the host (source: softv-instagram/site).

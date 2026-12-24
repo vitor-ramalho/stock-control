@@ -24,6 +24,7 @@ import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { RecurrenceModule } from './modules/recurrence/recurrence.module';
 import { FinanceModule } from './modules/finance/finance.module';
 import { CobrancaModule } from './modules/cobranca/cobranca.module';
+import { InternalAdminModule } from './modules/internal-admin/internal-admin.module';
 
 import { validateEnv } from './config/env.validation';
 
@@ -78,6 +79,7 @@ const envFilePath = [
     RecurrenceModule,
     FinanceModule,
     CobrancaModule,
+    InternalAdminModule,
   ],
   controllers: [AppController],
   providers: [

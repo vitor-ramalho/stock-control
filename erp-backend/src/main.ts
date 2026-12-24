@@ -32,8 +32,8 @@ async function bootstrap() {
 
   app.useGlobalFilters(new InvalidInputFilter(app.get(HttpAdapterHost).httpAdapter));
 
-  // Global prefix
-  app.setGlobalPrefix('api');
+  // Global prefix. The softv-admin internal API keeps its contract path (no /api); Caddy blocks it publicly.
+  app.setGlobalPrefix('api', { exclude: ['internal/admin/v1/{*path}'] });
 
   const port = process.env.PORT || 3000;
   await app.listen(port);
