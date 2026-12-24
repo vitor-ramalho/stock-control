@@ -41,6 +41,10 @@
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
+		# Anti-framing only: a script/style CSP would need an inventory of the static site's inline code.
+		Content-Security-Policy "frame-ancestors 'none'"
+		X-Frame-Options DENY
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 		?Cache-Control "public, max-age=600"
 	}
 	# asset names are not hashed, so a week (not immutable)
