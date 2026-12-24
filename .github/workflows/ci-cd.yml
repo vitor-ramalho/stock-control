@@ -94,6 +94,7 @@ jobs:
           set -euo pipefail
           main() {
             cd /opt/stock-control
+            caddy_before=$(sha1sum deploy/Caddyfile)
             git pull -q --ff-only origin master
             dc() { docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env "$@"; }
             dc pull -q api
@@ -101,6 +102,8 @@ jobs:
             dc run --rm --no-deps -T api node dist/commands/planos-preflight.js
             dc run --rm --no-deps -T api node_modules/.bin/typeorm migration:run -d dist/config/typeorm.config.js
             dc up -d --no-build
+            # git pull replaces the Caddyfile (new inode), and a single-file bind mount keeps the old one: recreate Caddy to load it
+            if [ "$caddy_before" != "$(sha1sum deploy/Caddyfile)" ]; then dc up -d --no-build --no-deps --force-recreate caddy; fi
             docker image prune -af --filter until=168h >/dev/null
           }
           main </dev/null
