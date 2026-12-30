@@ -266,7 +266,11 @@ export class CashRegisterService {
         // Totals by category
         const salesTotal = entries
           .filter((e) => e.category === 'sales')
-          .reduce((sum, e) => sum + Number(e.value), 0);
+          .reduce(
+            (sum, e) =>
+              sum + (e.type === EntryType.OUT ? -1 : 1) * Number(e.value),
+            0,
+          );
 
         const expensesTotal = entries
           .filter((e) => e.category === 'expense')

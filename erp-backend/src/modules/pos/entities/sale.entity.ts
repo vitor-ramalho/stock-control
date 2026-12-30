@@ -88,6 +88,15 @@ export class Sale {
   })
   status: SaleStatus;
 
+  @Column({ type: 'timestamptz', nullable: true })
+  cancelledAt: Date | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  cancelledBy: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  cancelReason: string | null;
+
   @OneToMany(() => SaleItem, (saleItem) => saleItem.sale, { cascade: true })
   items: SaleItem[];
 

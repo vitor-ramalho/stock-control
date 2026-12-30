@@ -4,7 +4,9 @@ import { formatCurrency } from '@/lib/currency';
 import { formatDateTime, paymentMethodLabel, saleRef, saleStatusLabel } from '@/lib/labels';
 import { openDanfe } from '@/lib/open-danfe';
 import { useMemo, useState } from 'react';
-import { useSaleById } from '@/hooks/use-sales';
+import { useCancelSale, useSaleById } from '@/hooks/use-sales';
+import { usePermissions } from '@/hooks/use-permissions';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useEstablishments } from '@/hooks/use-fiscal-config';
 import {
   useFiscalDocumentAttempts,
@@ -49,6 +51,9 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
   const [voidJustification, setVoidJustification] = useState('Inutilização por fluxo rejeitado');
   const [authorizedXmlPreview, setAuthorizedXmlPreview] = useState<string | null>(null);
   const { data: sale, isLoading } = useSaleById(saleId);
+  const { canManageProducts: canCancelSale } = usePermissions();
+  const cancelSale = useCancelSale();
+  const [confirmCancelSale, setConfirmCancelSale] = useState(false);
   const { data: establishments } = useEstablishments();
   const { data: fiscalDocument } = useFiscalDocumentBySale(saleId);
   const { data: fiscalAttempts } = useFiscalDocumentAttempts(fiscalDocument?.id || null);
@@ -434,6 +439,30 @@ export function SaleDetailsDialog({ saleId, open, onOpenChange }: SaleDetailsDia
                 <h4 className="font-semibold text-sm">Observações</h4>
                 <p className="text-sm text-muted-foreground">{sale.notes}</p>
               </div>
+            </>
+          )}
+
+          {canCancelSale && sale.status === 'closed' && (
+            <>
+              <Separator />
+              <Button
+                variant="destructive"
+                className="w-full"
+                disabled={cancelSale.isPending}
+                onClick={() => setConfirmCancelSale(true)}
+              >
+                Cancelar venda
+              </Button>
+              <ConfirmDialog
+                open={confirmCancelSale}
+                onOpenChange={setConfirmCancelSale}
+                title="Cancelar esta venda?"
+                description="O estoque volta e o valor sai do caixa aberto. Se houver NFC-e, cancele a nota primeiro."
+                confirmText="Cancelar venda"
+                cancelText="Voltar"
+                variant="destructive"
+                onConfirm={() => cancelSale.mutate({ id: sale.id })}
+              />
             </>
           )}
         </div>

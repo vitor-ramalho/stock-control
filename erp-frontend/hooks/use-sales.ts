@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiErrorMessage } from '@/lib/api';
 import api from '@/lib/api';
 import { Sale } from '@/types';
@@ -51,6 +51,21 @@ export function useSaleById(id: string | null) {
     },
     enabled: !!id,
     staleTime: 60000, // 1 minute
+  });
+}
+
+/** POST /sales/:id/cancel (admin/manager): returns the stock and books the reversal in the open register. */
+export function useCancelSale() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason?: string }) =>
+      (await api.post<Sale>(`/sales/${id}/cancel`, { reason })).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['sales'] });
+      qc.invalidateQueries({ queryKey: ['cash-register'] });
+      toast.success('Venda cancelada');
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Falha ao cancelar a venda')),
   });
 }
 
