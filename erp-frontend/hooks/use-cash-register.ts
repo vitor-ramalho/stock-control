@@ -5,7 +5,7 @@ import { ClosedCashRegister, CurrentCashRegister, FinancialEntry, OpenCashRegist
 import { toast } from 'sonner';
 
 // Get current active cash register session
-export function useCurrentCashRegister() {
+export function useCurrentCashRegister(enabled = true) {
   return useQuery<CurrentCashRegister | null>({
     queryKey: ['cash-register', 'current'],
     queryFn: async () => {
@@ -21,6 +21,7 @@ export function useCurrentCashRegister() {
         throw error;
       }
     },
+    enabled,
     refetchInterval: 30000, // Poll every 30 seconds for real-time updates
     retry: false,
   });

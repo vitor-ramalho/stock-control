@@ -2,6 +2,8 @@
 
 import { formatCurrency } from "@/lib/currency";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import api from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageLoading } from "@/components/ui/loading-spinner";
@@ -21,20 +23,28 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useRestrictedProps } from "@/hooks/use-plan";
 
 export default function DashboardPage() {
-  const { isEnabled } = useModules();
+  const { isEnabled, isLoading: modulesLoading } = useModules();
+  const router = useRouter();
+  // Fidelidade-only tenant: go to the counter, and fire none of the sales/cash requests (they 403).
+  const toLoyalty = isEnabled("fidelidade") && !isEnabled("pdv");
+  const ready = !modulesLoading && !toLoyalty;
+  useEffect(() => {
+    if (toLoyalty) router.replace("/fidelidade");
+  }, [toLoyalty, router]);
   const restrictedProps = useRestrictedProps();
   const todayStr = format(new Date(), "yyyy-MM-dd");
   const { canManageProducts: isManager } = usePermissions();
   const showFinance = isEnabled("financeiro") && isManager;
   const { data: finance } = useFinanceSummary(showFinance);
   // Same backend summary as the Caixa page, so both show the same drawer cash.
-  const { data: cashRegister } = useCurrentCashRegister();
+  const { data: cashRegister } = useCurrentCashRegister(ready);
   const {
     data: stats,
     isLoading,
     error,
   } = useQuery({
     queryKey: ["dashboard"],
+    enabled: ready,
     queryFn: async () => {
       const today = new Date().toISOString().split("T")[0];
 
@@ -84,7 +94,7 @@ export default function DashboardPage() {
     },
   });
 
-  if (isLoading) return <PageLoading />;
+  if (!ready || isLoading) return <PageLoading />;
   if (error) return <ErrorState message="Falha ao carregar o painel" />;
 
   return (
