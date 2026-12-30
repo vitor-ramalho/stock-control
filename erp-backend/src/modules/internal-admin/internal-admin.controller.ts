@@ -55,7 +55,19 @@ import { InternalAdminErrorFilter } from './internal-admin-error.filter';
 import { InternalAdminService } from './internal-admin.service';
 import { InternalTokenGuard } from './internal-token.guard';
 
-const Id = () => Param('id', ParseUUIDPipe);
+// CONTRACT v1.1: a malformed tenant id is a tenant that does not exist (404 TENANT_NOT_FOUND, not 400).
+const Id = () =>
+  Param(
+    'id',
+    new ParseUUIDPipe({
+      exceptionFactory: () =>
+        new NotFoundException({
+          code: 'TENANT_NOT_FOUND',
+          message: 'Empresa não encontrada',
+        }),
+    }),
+  );
+const PlanId = () => Param('id', ParseUUIDPipe); // plans: unchanged (400 on a malformed id)
 // v1.2: a malformed document id is just a document that does not exist.
 const DocumentId = () =>
   Param(
@@ -373,13 +385,13 @@ export class InternalAdminController {
   }
 
   @Patch('plans/:id')
-  updatePlan(@Id() id: string, @Body() dto: UpdatePlanDto) {
+  updatePlan(@PlanId() id: string, @Body() dto: UpdatePlanDto) {
     return this.plans.update(actor, id, dto);
   }
 
   @Delete('plans/:id')
   @HttpCode(204)
-  removePlan(@Id() id: string) {
+  removePlan(@PlanId() id: string) {
     return this.plans.remove(actor, id);
   }
 }
