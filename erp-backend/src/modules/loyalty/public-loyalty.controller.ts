@@ -52,7 +52,18 @@ function guard(req: Request, res: Response, limiter: (k: string) => boolean) {
 const cardCookie = (slug: string) => `lfc_${slug}`;
 // v1.3 anti-photo: one card per device cookie per cooldown.
 const DEVICE_COOKIE = 'lf_dev';
-const COOKIE_MAX_AGE = 400 * 24 * 3600_000; // Chrome's cap
+const COOKIE_MAX_AGE = 365 * 24 * 3600_000; // 1 year (Ômega)
+const MOUNT = '/public/loyalty';
+
+/**
+ * Cookies scoped to the public loyalty routes only: `/api/public/loyalty` behind main.ts's prefix. Taken
+ * from the request so it follows the global prefix; assumes no proxy path rewrite (Caddy has none).
+ */
+function cookiePath(req: Request): string {
+  const url = req.originalUrl.split('?')[0];
+  const i = url.indexOf(MOUNT);
+  return i >= 0 ? url.slice(0, i) + MOUNT : MOUNT;
+}
 
 function readCookie(req: Request, name: string): string | null {
   for (const part of (req.headers.cookie ?? '').split(';')) {
@@ -68,12 +79,13 @@ function readCookie(req: Request, name: string): string | null {
   return null;
 }
 
-function setCookie(res: Response, name: string, value: string) {
+function setCookie(req: Request, res: Response, name: string, value: string) {
   res.cookie(name, value, {
     httpOnly: true,
+    // Lax: the front (app domain) and the API (api domain) are same-site; the fetch sends credentials.
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
-    path: '/',
+    path: cookiePath(req),
     maxAge: COOKIE_MAX_AGE,
   });
 }
@@ -176,7 +188,7 @@ export class PublicLoyaltyController {
     const { card, created } = await this.loyalty.enroll(slug, dto);
     const own = readCookie(req, cardCookie(slug));
     if (created || (own && safeEqualHex(own, card.authToken))) {
-      setCookie(res, cardCookie(slug), card.authToken);
+      setCookie(req, res, cardCookie(slug), card.authToken);
       return { token: card.authToken, created };
     }
     // Ômega: a phone that already has a card, from a browser without its cookie → minimal view only.
@@ -235,7 +247,7 @@ export class PublicLoyaltyController {
     let device = readCookie(req, DEVICE_COOKIE);
     if (!device || device.length < 22) {
       device = randomBytes(16).toString('base64url');
-      setCookie(res, DEVICE_COOKIE, device);
+      setCookie(req, res, DEVICE_COOKIE, device);
     }
 
     let d = await this.cookieCard(req, slug, tenant.id);
@@ -253,7 +265,7 @@ export class PublicLoyaltyController {
           phone: dto.phone,
           consent: true,
         });
-        setCookie(res, cardCookie(slug), card.authToken);
+        setCookie(req, res, cardCookie(slug), card.authToken);
         d = await this.loyalty.passData({ cardId: card.id });
         full = true;
       }
@@ -402,7 +414,7 @@ export class PublicLoyaltyController {
     }
     const tenant = await this.loyalty.tenantBySlug(slug);
     const out = await this.loyalty.deleteCard(tenant.id, { authToken: token });
-    res.clearCookie(cardCookie(slug), { path: '/' });
+    res.clearCookie(cardCookie(slug), { path: cookiePath(req) });
     return out;
   }
 }

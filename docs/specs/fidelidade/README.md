@@ -17,7 +17,7 @@ Documentos: [PRD](./PRD.md) (delta v1.3 no fim) · [Tech plan](./TECHPLAN.md) ·
 2. o QR impresso;
 3. o cliente escaneia, faz a adesão e pontua;
 4. a 2ª leitura é bloqueada pelo cooldown;
-5. uma leitura "longe" é bloqueada (geolocalização mockada no Playwright);
+5. uma leitura "longe" é bloqueada (geolocalização mockada no Playwright); sem permissão de localização, a página explica como permitir (iPhone e Android) e tem "Tentar de novo";
 6. o resgate pelo cliente, com o comprovante.
 
 ![](./gifs/06-v13-qr-impresso.gif)
@@ -43,7 +43,7 @@ Para reproduzir:
 2. Suba a API (`PORT`) e o front com `NEXT_PUBLIC_API_URL=<API>/api`.
 3. Rode o gravador `gifs/record.mjs` (precisa de `playwright-core`, `gifenc` e `pngjs` numa pasta à parte):
    ```bash
-   BACKEND_ENV=erp-backend/.env node record.mjs <saída>
+   BACKEND_ENV=<arquivo com ADMIN_INTERNAL_TOKEN> node record.mjs <saída>
    ```
    - Grave o 06 sozinho, logo depois de um seed.
    - Espere 1 min entre as gravações, por causa do rate limit de 10 escritas/min.
@@ -111,7 +111,7 @@ Todas são opcionais. As chaves vêm só por env ou por arquivo fora do reposit�
 | `LOYALTY_GOOGLE_ORIGINS` | Origens do JWT "Salvar", separadas por vírgula. Padrão: `FRONTEND_URL` |
 | `LOYALTY_APPLE_*` | Próxima fase (ver abaixo); desligado por padrão |
 
-Os cookies são `SameSite=Lax` e `Secure` em produção. A API e o front precisam ser **same-site** (por exemplo `caixa.softv…` e `api.softv…`) e o front faz `fetch` com `credentials: 'include'`; o CORS já usa `credentials: true` com `FRONTEND_URL`.
+Os cookies `lfc_<slug>` (cartão) e `lf_dev` (dispositivo) são httpOnly, valem **1 ano**, têm `Path=/api/public/loyalty` (só as rotas públicas do Fidelidade os recebem) e são `SameSite=Lax`, `Secure` em produção. O path sai da URL da requisição, então segue o prefixo `/api`; isso supõe um proxy sem reescrita de path, como o Caddy de hoje. A API e o front precisam ser **same-site** (por exemplo `caixa.softv…` e `api.softv…`) e o front faz `fetch` com `credentials: 'include'`; o CORS já usa `credentials: true` com `FRONTEND_URL`.
 
 ## Google Wallet
 

@@ -12,13 +12,16 @@ import { GoogleWalletButton, HttpError, LIMIT_MESSAGE, MinimalCardView, Notice, 
 
 type Position = { lat: number; lng: number };
 
+/** The browser gave no position (denied, unavailable, timeout or no geolocation API). */
+class LocationError extends Error {}
+
 /** Browser position only at scan time (CONTRACT v1.3: nothing tracked or stored). */
 function locate(): Promise<Position> {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error('unsupported'));
+    if (!navigator.geolocation) return reject(new LocationError('unsupported'));
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      reject,
+      (e) => reject(new LocationError(e.message)),
       { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },
     );
   });
@@ -28,11 +31,20 @@ const fmt = (iso: string) =>
   new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 /** Copy for each refusal (UI-CONTRACT §scan). */
-function refusal(e: unknown): { title: string; detail?: string; icon: 'clock' | 'map' | 'x'; retry?: boolean } {
-  if (e instanceof Error && !(e instanceof HttpError)) {
-    return { icon: 'map', title: 'Precisamos da sua localização', detail: 'Ela só confirma que você está na loja e não é guardada. Ative a localização do navegador e tente de novo.', retry: true };
-  }
-  const err = e instanceof HttpError ? e : new HttpError(0);
+type Refusal = { title: string; detail?: string; icon: 'clock' | 'map' | 'x'; retry?: boolean; locationHelp?: boolean };
+
+const NEED_LOCATION: Refusal = {
+  icon: 'map',
+  title: 'Precisamos da sua localização',
+  detail: 'Ela só confirma que você está na loja e não é guardada.',
+  retry: true,
+  locationHelp: true,
+};
+
+function refusal(e: unknown): Refusal {
+  // Browser said no (permission denied, unavailable, timeout): same help as the API's LOCATION_REQUIRED.
+  if (e instanceof LocationError) return NEED_LOCATION;
+  const err = e instanceof HttpError ? e : new HttpError(0); // network error → generic retry
   switch (err.body.code) {
     case 'COOLDOWN':
       return { icon: 'clock', title: 'Você já pontuou agora há pouco', detail: err.body.nextAt ? `Próximo ponto a partir de ${fmt(err.body.nextAt)}.` : undefined };
@@ -41,7 +53,7 @@ function refusal(e: unknown): { title: string; detail?: string; icon: 'clock' | 
     case 'TOO_FAR':
       return { icon: 'map', title: 'Você parece longe da loja', detail: 'Os pontos valem na loja. Pontue quando estiver lá.', retry: true };
     case 'LOCATION_REQUIRED':
-      return { icon: 'map', title: 'Precisamos da sua localização', detail: 'Ative a localização do navegador e tente de novo.', retry: true };
+      return NEED_LOCATION;
     case 'QR_INVALID':
       return { icon: 'x', title: 'Este QR não vale mais', detail: 'Peça o QR atual no balcão.' };
     case 'MODULE_DISABLED':
@@ -125,6 +137,7 @@ export function ScanFlow({ slug, qrKey, tenantName, program }: { slug: string; q
         ) : (
           <Notice title={f.title} />
         )}
+        {f.locationHelp && <LocationHelp />}
         {f.retry && (
           <Button className="h-12 w-full" disabled={busy} onClick={() => void run(step === 'start' ? {} : { phone, name: name.trim() || undefined, consent: consent || undefined })}>
             Tentar de novo
@@ -197,6 +210,30 @@ export function ScanFlow({ slug, qrKey, tenantName, program }: { slug: string; q
         </Button>
       </form>
     </div>
+  );
+}
+
+/** How to allow location, per platform (pt-BR); then "Tentar de novo". */
+function LocationHelp() {
+  return (
+    <section className="space-y-3 rounded-lg border p-4 text-sm" aria-labelledby="location-help">
+      <h2 id="location-help" className="font-semibold">Como permitir a localização</h2>
+      <div>
+        <p className="font-medium">iPhone (Safari)</p>
+        <ol className="ml-5 list-decimal space-y-1">
+          <li>Toque em <b>aA</b> na barra de endereço → <b>Ajustes do Site</b> → <b>Localização</b> → <b>Permitir</b>.</li>
+          <li>Se não aparecer: <b>Ajustes</b> do iPhone → <b>Privacidade e Segurança</b> → <b>Serviços de Localização</b> (ligado) → <b>Sites do Safari</b> → <b>Ao Usar o App</b>.</li>
+        </ol>
+      </div>
+      <div>
+        <p className="font-medium">Android (Chrome)</p>
+        <ol className="ml-5 list-decimal space-y-1">
+          <li>Toque no ícone à esquerda do endereço → <b>Permissões</b> → <b>Localização</b> → <b>Permitir</b>.</li>
+          <li>Confira se a <b>Localização</b> do celular está ligada (puxe a barra de notificações).</li>
+        </ol>
+      </div>
+      <p className="text-muted-foreground">Depois, toque em <b>Tentar de novo</b>.</p>
+    </section>
   );
 }
 

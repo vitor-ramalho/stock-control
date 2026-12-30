@@ -115,6 +115,14 @@ const flows = {
     await fp.getByText('Você parece longe da loja').waitFor(); await r.snap(3000);
     await far.close();
 
+    // 5b) location permission denied: pt-BR help + "Tentar de novo".
+    const denied = await browser.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, locale: 'pt-BR' });
+    await hideDevOverlay(denied);
+    const dp = await denied.newPage(); r.page = dp;
+    await dp.goto(scanUrl);
+    await dp.getByText('Como permitir a localização').waitFor({ timeout: 20000 }); await r.snap(3500);
+    await denied.close();
+
     // 6) self-redeem with the receipt, from Bruno's phone (his card cookie; 10/10 points).
     const ana = await browser.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, locale: 'pt-BR' });
     await hideDevOverlay(ana);

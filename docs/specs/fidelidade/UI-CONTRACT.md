@@ -146,7 +146,7 @@ A leitura começa sozinha ao abrir a página: escanear é o gesto inteiro. Quand
 | Cooldown | 409 `COOLDOWN` | relógio, "Você já pontuou agora há pouco", "Próximo ponto a partir de dd/mm, hh:mm" |
 | Limite por dispositivo | 409 `DEVICE_LIMIT` | relógio, "Este celular já pontuou outro cartão agora há pouco" |
 | Longe | 403 `TOO_FAR` | pino riscado, "Você parece longe da loja", "Tentar de novo" |
-| Sem localização | permissão negada ou erro do navegador, ou 403 `LOCATION_REQUIRED` | pino riscado, "Precisamos da sua localização" (com a explicação de que não é guardada), "Tentar de novo" |
+| Sem localização | permissão negada ou erro do navegador, ou 403 `LOCATION_REQUIRED` | pino riscado, "Precisamos da sua localização" ("só confirma que você está na loja e não é guardada"); bloco "Como permitir a localização" com os passos de iPhone (Safari) e Android (Chrome); "Tentar de novo" |
 | QR antigo | 404 `QR_INVALID` | "Este QR não vale mais. Peça o QR atual no balcão." |
 | Programa fora | 403 `MODULE_DISABLED`/`TENANT_INACTIVE` | "Programa indisponível no momento." |
 | Limite/rede | 429 ou outro erro | mensagem + "Tentar de novo" |

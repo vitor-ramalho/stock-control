@@ -1,20 +1,22 @@
 import { Test } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import * as request from 'supertest';
+import { CookieAccessInfo, CookieJar } from 'cookiejar';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/http-app';
 import { enableInternalAdmin, IA, iaAuth } from './internal-admin-auth';
 
 // CONTRACT v1.3: printed fixed QR + customer card; the shop runs no UI. Needs a migrated Postgres.
 jest.setTimeout(30_000);
 
 describe('Fidelidade v1.3 E2E (QR impresso, antifoto, resgate pelo cliente)', () => {
-  let app: INestApplication;
+  let app: NestExpressApplication;
   let ds: DataSource;
   const suffix = Date.now().toString(36);
   const slug = `fid-qr-${suffix}`;
-  const pub = `/public/loyalty/${slug}`;
+  const pub = `/api/public/loyalty/${slug}`;
   let tenantId: string;
   let qrKey: string;
   const SHOP = { lat: -19.9245, lng: -43.9352 };
@@ -56,15 +58,9 @@ describe('Fidelidade v1.3 E2E (QR impresso, antifoto, resgate pelo cliente)', ()
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
-    app = moduleRef.createNestApplication();
-    app.getHttpAdapter().getInstance().set('trust proxy', true);
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-      }),
-    );
+    // The real HTTP setup (prefix /api, CORS with credentials, trust proxy): cookies are path-scoped.
+    app = moduleRef.createNestApplication<NestExpressApplication>();
+    configureApp(app);
     await app.init();
     ds = app.get(DataSource);
     const [t] = await ds.query(
@@ -247,6 +243,16 @@ describe('Fidelidade v1.3 E2E (QR impresso, antifoto, resgate pelo cliente)', ()
       expect(String(c.headers['set-cookie'])).toContain(
         `lfc_${slug}=${c.body.token}`,
       );
+      // Ômega: httpOnly, 1 year, scoped to /api/public/loyalty.
+      for (const cookie of [
+        ...(a.headers['set-cookie'] as unknown as string[]),
+        ...(c.headers['set-cookie'] as unknown as string[]),
+      ]) {
+        expect(cookie).toMatch(/; Max-Age=31536000;/);
+        expect(cookie).toMatch(/; Path=\/api\/public\/loyalty;/);
+        expect(cookie).toMatch(/; HttpOnly/);
+        expect(cookie).toMatch(/; SameSite=Lax/);
+      }
       const [mv] = await ds.query(
         `SELECT origin, kind, points, "sourceRef", "deviceHash" FROM loyalty_movements WHERE "tenantId" = $1`,
         [tenantId],
@@ -354,6 +360,57 @@ describe('Fidelidade v1.3 E2E (QR impresso, antifoto, resgate pelo cliente)', ()
       );
       expect(rs.map((r) => r.status).sort()).toEqual([200, 409]);
       expect(rs.find((r) => r.status === 409)?.body.code).toBe('DEVICE_LIMIT');
+    });
+  });
+
+  describe('cookie delivery across origins (front ≠ API origin)', () => {
+    const FRONT = process.env.FRONTEND_URL || 'http://localhost:3001';
+
+    it('CORS: preflight and response allow credentials for the front origin only', async () => {
+      const pre = await http()
+        .options(`${pub}/scan`)
+        .set('Origin', FRONT)
+        .set('Access-Control-Request-Method', 'POST')
+        .set('Access-Control-Request-Headers', 'content-type')
+        .expect(204);
+      expect(pre.headers['access-control-allow-origin']).toBe(FRONT);
+      expect(pre.headers['access-control-allow-credentials']).toBe('true');
+      const get = await http()
+        .get(pub)
+        .set('Origin', FRONT)
+        .set('X-Forwarded-For', ip())
+        .expect(200);
+      expect(get.headers['access-control-allow-origin']).toBe(FRONT);
+      expect(get.headers['access-control-allow-credentials']).toBe('true');
+      const evil = await http()
+        .get(pub)
+        .set('Origin', 'https://evil.example')
+        .set('X-Forwarded-For', ip());
+      expect(evil.headers['access-control-allow-origin']).not.toBe(
+        'https://evil.example',
+      );
+    });
+
+    it('the card cookie comes back on later calls (hasCard, /me) and is not sent outside its path', async () => {
+      const b = browser();
+      await b
+        .post(`${pub}/enroll`)
+        .set('Origin', FRONT)
+        .set('X-Forwarded-For', ip())
+        .send({ name: 'Iris', phone: '31999990101', consent: true })
+        .expect(200);
+      const prog = await b.get(pub).set('X-Forwarded-For', ip()).expect(200);
+      expect(prog.body.hasCard).toBe(true);
+      await b.get(`${pub}/me`).set('X-Forwarded-For', ip()).expect(200);
+      // The jar (browser) offers it under /api/public/loyalty only, never to the rest of the API.
+      const jar = (b as unknown as { jar: CookieJar }).jar;
+      const names = (p: string) =>
+        jar
+          .getCookies(new CookieAccessInfo('127.0.0.1', p, false, false)) // script=false: httpOnly included
+          .map((c) => c.name);
+      expect(names(`${pub}/me`)).toContain(`lfc_${slug}`);
+      expect(names('/api/auth/login')).not.toContain(`lfc_${slug}`);
+      expect(names('/api/auth/login')).not.toContain('lf_dev');
     });
   });
 
