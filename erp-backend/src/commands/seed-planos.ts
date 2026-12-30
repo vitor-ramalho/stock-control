@@ -12,6 +12,7 @@ import { addDays } from '../modules/finance/finance-schedule';
 import { localDay } from '../modules/recurrence/recurrence-schedule';
 import { ServiceOrderItemType } from '../modules/service-orders/entities/service-order-item.entity';
 import { ServiceOrdersService } from '../modules/service-orders/service-orders.service';
+import { wipeTenant as wipe } from './wipe-tenant';
 
 const PASSWORD = 'Demo@123';
 
@@ -72,30 +73,6 @@ const TENANTS: DemoTenant[] = [
     users: [],
   },
 ];
-
-async function wipe(ds: DataSource, tenantId: string) {
-  const tables: { table_name: string }[] = await ds.query(
-    `SELECT DISTINCT table_name FROM information_schema.columns
-     WHERE column_name = 'tenantId' AND table_schema = 'public' AND table_name <> 'tenants'`,
-  );
-  let pending = tables.map((t) => t.table_name);
-  // FKs between tenant tables: retry the failures until the dependencies are gone
-  for (let pass = 0; pass < 8 && pending.length; pass++) {
-    const next: string[] = [];
-    for (const table of pending) {
-      try {
-        await ds.query(`DELETE FROM "${table}" WHERE "tenantId" = $1`, [
-          tenantId,
-        ]);
-      } catch {
-        next.push(table);
-      }
-    }
-    pending = next;
-  }
-  if (pending.length) throw new Error(`could not wipe: ${pending.join(', ')}`);
-  await ds.query(`DELETE FROM tenants WHERE id = $1`, [tenantId]);
-}
 
 async function main() {
   if (process.env.NODE_ENV === 'production') {

@@ -234,12 +234,22 @@ describe('Internal admin API E2E', () => {
       });
     });
 
-    it('404 TENANT_NOT_FOUND / 400 malformed id', async () => {
+    it('404 TENANT_NOT_FOUND, also for a malformed (non-UUID) id (CONTRACT v1.1)', async () => {
       const res = await get(
         '/tenants/00000000-0000-4000-8000-000000000001',
       ).expect(404);
       expect(res.body.error.code).toBe('TENANT_NOT_FOUND');
-      await get('/tenants/not-a-uuid').expect(400);
+      for (const req of [
+        () => get('/tenants/not-a-uuid'),
+        () => get('/tenants/123/modules'),
+        () => get('/tenants/not-a-uuid/loyalty/program'),
+        () => get('/tenants/not-a-uuid/loyalty/program/qr.pdf'),
+        () => post('/tenants/not-a-uuid/loyalty/program/rotate-qr'),
+        () => put('/tenants/not-a-uuid/loyalty/program', {}),
+      ]) {
+        const r = await req().expect(404);
+        expect(r.body.error.code).toBe('TENANT_NOT_FOUND');
+      }
       expect(
         (
           await get(

@@ -1,4 +1,16 @@
-import { Controller, Get, Param, UseGuards, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+  Query,
+} from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { CancelSaleDto } from './dto/cancel-sale.dto';
 import { PosService } from './pos.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -22,10 +34,10 @@ export class SalesController {
   /**
    * GET /sales
    * Get all sales for tenant with pagination
-    * ADMIN, MANAGER, and CASHIER can view sales
+   * ADMIN, MANAGER, and CASHIER can view sales
    */
   @Get()
-    @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.CASHIER)
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.CASHIER)
   findAll(
     @TenantId() tenantId: string,
     @Query('page') page?: number,
@@ -69,5 +81,25 @@ export class SalesController {
   @Get(':id')
   findOne(@Param('id') saleId: string, @TenantId() tenantId: string) {
     return this.posService.findOne(saleId, tenantId);
+  }
+
+  /**
+   * POST /sales/:id/cancel — ADMIN and MANAGER only (409 if the register is closed or an NFC-e is live).
+   */
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
+  cancel(
+    @Param('id', ParseUUIDPipe) saleId: string,
+    @TenantId() tenantId: string,
+    @CurrentUser() user: { userId: string },
+    @Body() dto: CancelSaleDto,
+  ) {
+    return this.posService.cancelSale(
+      saleId,
+      tenantId,
+      user.userId,
+      dto.reason,
+    );
   }
 }

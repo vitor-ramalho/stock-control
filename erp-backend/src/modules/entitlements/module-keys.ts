@@ -11,6 +11,7 @@ export enum ModuleKey {
   INTEGRACAO_AGENDADOR = 'integracao_agendador',
   FINANCEIRO = 'financeiro',
   COBRANCA = 'cobranca',
+  FIDELIDADE = 'fidelidade',
 }
 
 export const MODULE_KEYS: ModuleKey[] = Object.values(ModuleKey);

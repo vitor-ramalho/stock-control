@@ -62,3 +62,28 @@ describe('ModuleGuard', () => {
     );
   });
 });
+
+@RequiresModule([ModuleKey.INTEGRACAO_AGENDADOR, ModuleKey.FIDELIDADE])
+class AnyOf {
+  handler() {}
+}
+
+describe('ModuleGuard any-of', () => {
+  const isEnabled = jest.fn();
+  const guard = new ModuleGuard(new Reflector(), {
+    isEnabled,
+  } as unknown as EntitlementsService);
+
+  it('passes when one of the listed modules is enabled, 403 when none is', async () => {
+    isEnabled.mockImplementation((_t: string, m: ModuleKey) =>
+      Promise.resolve(m === ModuleKey.FIDELIDADE),
+    );
+    await expect(
+      guard.canActivate(ctx(AnyOf as typeof Gated, { tenantId: 't' })),
+    ).resolves.toBe(true);
+    isEnabled.mockResolvedValue(false);
+    await expect(
+      guard.canActivate(ctx(AnyOf as typeof Gated, { tenantId: 't' })),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});

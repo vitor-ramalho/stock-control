@@ -13,6 +13,7 @@ import { FinancialEntryModule } from '../financial-entry/financial-entry.module'
 import { FiscalDocumentsModule } from '../fiscal-documents/fiscal-documents.module';
 import { Tenant } from '../tenant/entities/tenant.entity';
 import { Establishment } from '../fiscal-config/entities/establishment.entity';
+import { LoyaltyModule } from '../loyalty/loyalty.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { Establishment } from '../fiscal-config/entities/establishment.entity';
     StockModule, // Import to use StockService
     FinancialEntryModule, // Import to use FinancialEntryService
     FiscalDocumentsModule,
+    LoyaltyModule, // sale closed → credit, cancelled → reverse (after commit, never blocking)
   ],
   controllers: [PosController, SalesController],
   providers: [PosService],

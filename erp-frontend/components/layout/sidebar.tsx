@@ -22,6 +22,7 @@ import {
   Landmark,
   CreditCard,
   BellRing,
+  Stamp,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -44,12 +45,13 @@ const navigation: NavItem[] = [
   { name: 'Vendas', href: '/sales', icon: ShoppingCart, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessSales, module: 'pdv' },
   { name: 'PDV', href: '/pos', icon: Monitor, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessPOS, module: 'pdv' },
   { name: 'Clientes', href: '/customers', icon: Users, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessCustomers },
+  { name: 'Fidelidade', href: '/fidelidade', icon: Stamp, visible: () => true, module: 'fidelidade' },
   { name: 'Fiscal', href: '/fiscal', icon: Building, visible: (p: ReturnType<typeof usePermissions>) => p.canManageFiscalConfig, module: ['nfce', 'nfse'] },
   { name: 'Serviços', href: '/servicos', icon: Wrench, visible: (p: Perms) => p.canAccessSales, module: 'servicos' },
   { name: 'Recorrência', href: '/recorrencia', icon: Repeat, visible: (p: Perms) => p.canManageProducts, module: 'recorrencia' },
   { name: 'Financeiro', href: '/financeiro', icon: Landmark, visible: (p: Perms) => p.canManageProducts, module: 'financeiro' },
   { name: 'Cobranças', href: '/cobrancas', icon: BellRing, visible: (p: Perms) => p.canManageProducts, module: 'cobranca' },
-  { name: 'Integrações', href: '/integracoes', icon: Plug, visible: (p: Perms) => p.canManageUsers, module: 'integracao_agendador' },
+  { name: 'Integrações', href: '/integracoes', icon: Plug, visible: (p: Perms) => p.canManageUsers, module: ['integracao_agendador', 'fidelidade'] },
   { name: 'Meu plano', href: '/meu-plano', icon: CreditCard, visible: (p: Perms) => p.canManageUsers },
   { name: 'Usuários', href: '/users', icon: UserPlus, visible: (p: ReturnType<typeof usePermissions>) => p.canManageUsers },
   { name: 'Relatórios', href: '/reports', icon: FileText, visible: (p: ReturnType<typeof usePermissions>) => p.canAccessReports },
@@ -61,6 +63,8 @@ export function Sidebar({ className, onNavigate }: { className?: string; onNavig
   const permissions = usePermissions();
   const logout = useLogout();
   const { isEnabled } = useModules();
+  // Painel and Relatórios are built on sales: a Fidelidade tenant without PDV has nothing to see there.
+  const noSales = isEnabled('fidelidade') && !isEnabled('pdv');
 
   return (
     <aside className={cn('w-64 bg-gray-900 text-white flex flex-col h-full', className)}>
@@ -70,7 +74,7 @@ export function Sidebar({ className, onNavigate }: { className?: string; onNavig
       </div>
       
       <nav className="flex-1 space-y-1 px-3">
-        {navigation.filter((item) => item.visible(permissions) && (!item.module || [item.module].flat().some(isEnabled))).map((item) => {
+        {navigation.filter((item) => !(noSales && (item.href === '/dashboard' || item.href === '/reports')) && item.visible(permissions) && (!item.module || [item.module].flat().some(isEnabled))).map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href;
           return (

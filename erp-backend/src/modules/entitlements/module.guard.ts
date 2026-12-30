@@ -18,17 +18,24 @@ export class ModuleGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const module = this.reflector.getAllAndOverride<ModuleKey | undefined>(
-      REQUIRES_MODULE_KEY,
-      [context.getHandler(), context.getClass()],
-    );
+    const module = this.reflector.getAllAndOverride<
+      ModuleKey | ModuleKey[] | undefined
+    >(REQUIRES_MODULE_KEY, [context.getHandler(), context.getClass()]);
     if (!module) return true;
+    const anyOf = [module].flat();
 
     const { user } = context
       .switchToHttp()
       .getRequest<{ user?: { tenantId?: string } }>();
     const tenantId = user?.tenantId;
-    if (!tenantId || !(await this.entitlements.isEnabled(tenantId, module))) {
+    const enabled =
+      !!tenantId &&
+      (
+        await Promise.all(
+          anyOf.map((m) => this.entitlements.isEnabled(tenantId, m)),
+        )
+      ).some(Boolean);
+    if (!enabled) {
       throw new ForbiddenException({
         code: 'MODULE_DISABLED',
         module,

@@ -100,4 +100,4 @@ function IntegracoesPage() {
   );
 }
 
-export default withAuth(withModule(IntegracoesPage, 'integracao_agendador'));
+export default withAuth(withModule(IntegracoesPage, ['integracao_agendador', 'fidelidade']));

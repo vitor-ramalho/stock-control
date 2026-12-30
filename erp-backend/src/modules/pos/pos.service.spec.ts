@@ -12,6 +12,7 @@ import { FinancialEntryService } from '../financial-entry/financial-entry.servic
 import { Tenant } from '../tenant/entities/tenant.entity';
 import { Establishment } from '../fiscal-config/entities/establishment.entity';
 import { FiscalDocumentsService } from '../fiscal-documents/fiscal-documents.service';
+import { LoyaltyHooksService } from '../loyalty/loyalty-hooks.service';
 
 describe('PosService', () => {
   let service: PosService;
@@ -69,6 +70,10 @@ describe('PosService', () => {
           useValue: {
             findOne: jest.fn(),
           },
+        },
+        {
+          provide: LoyaltyHooksService,
+          useValue: { onSaleClosed: jest.fn(), onSaleCancelled: jest.fn() },
         },
         {
           provide: FiscalDocumentsService,

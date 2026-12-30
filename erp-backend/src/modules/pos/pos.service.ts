@@ -1,7 +1,9 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -61,6 +63,7 @@ import {
   FiscalEnvironment,
 } from '../fiscal-config/enums/fiscal.enums';
 import { FiscalDocumentsService } from '../fiscal-documents/fiscal-documents.service';
+import { LoyaltyHooksService } from '../loyalty/loyalty-hooks.service';
 
 /** Sale responses carry only the customer's id and name (no document/contact data). */
 const CUSTOMER_SUMMARY: FindOptionsSelect<Sale> = {
@@ -69,6 +72,8 @@ const CUSTOMER_SUMMARY: FindOptionsSelect<Sale> = {
 
 @Injectable()
 export class PosService {
+  private readonly logger = new Logger(PosService.name);
+
   constructor(
     @InjectRepository(Sale)
     private saleRepository: Repository<Sale>,
@@ -86,6 +91,7 @@ export class PosService {
     private financialEntryService: FinancialEntryService,
     private readonly fiscalDocumentsService: FiscalDocumentsService,
     private dataSource: DataSource,
+    private readonly loyalty: LoyaltyHooksService,
   ) {}
 
   /**
@@ -254,6 +260,12 @@ export class PosService {
     );
 
     await this.triggerAutoFiscalEmission(closedSale.id, tenantId, sale.userId);
+    await this.loyalty.onSaleClosed(
+      tenantId,
+      closedSale.id,
+      Number(sale.total),
+      sale.customerId,
+    );
 
     return closedSale;
   }
@@ -364,7 +376,7 @@ export class PosService {
       total: requestedTotal,
     } = checkoutDto;
 
-    return this.dataSource.transaction(async (manager) => {
+    const result = await this.dataSource.transaction(async (manager) => {
       const cashRegister = await manager.findOne(CashRegister, {
         where: {
           userId,
@@ -557,6 +569,113 @@ export class PosService {
 
       return checkoutResult;
     });
+    await this.loyalty.onSaleClosed(
+      tenantId,
+      result.saleId,
+      result.total,
+      result.customerId,
+    );
+    return result;
+  }
+
+  /**
+   * Minimal cancellation of a closed sale (admin/manager), only while its cash register is still open
+   * and with no live NFC-e (cancelling the NFC-e itself stays in Fiscal). Returns the stock (IN
+   * 'pos-cancel') and books a reversal OUT in the same register; records who/when/why.
+   */
+  async cancelSale(
+    saleId: string,
+    tenantId: string,
+    userId: string,
+    reason?: string,
+  ): Promise<Sale> {
+    const cancelled = await this.dataSource.transaction(async (manager) => {
+      const sale = await manager
+        .createQueryBuilder(Sale, 's')
+        .setLock('pessimistic_write')
+        .where('s.id = :saleId AND s.tenantId = :tenantId', {
+          saleId,
+          tenantId,
+        })
+        .getOne();
+      if (!sale) throw new NotFoundException('Venda não encontrada');
+      if (sale.status !== SaleStatus.CLOSED) {
+        throw new ConflictException({
+          code: 'SALE_NOT_CLOSED',
+          message: 'Só uma venda concluída pode ser cancelada',
+        });
+      }
+      const register = await manager.findOne(CashRegister, {
+        where: { id: sale.cashRegisterId, tenantId },
+      });
+      if (register?.status !== CashRegisterStatus.OPEN) {
+        throw new ConflictException({
+          code: 'CASH_REGISTER_CLOSED',
+          message: 'O caixa desta venda já foi fechado',
+        });
+      }
+      const [fiscal] = await manager.query<unknown[]>(
+        `SELECT 1 FROM fiscal_documents WHERE "tenantId" = $1 AND "saleId" = $2
+           AND state NOT IN ('REJECTED','CANCELED','VOIDED') LIMIT 1`,
+        [tenantId, saleId],
+      );
+      if (fiscal) {
+        throw new ConflictException({
+          code: 'FISCAL_DOCUMENT_ACTIVE',
+          message:
+            'Esta venda tem NFC-e autorizada ou em andamento: cancele a nota primeiro',
+        });
+      }
+
+      const items = await manager.find(SaleItem, {
+        where: { saleId, tenantId },
+      });
+      for (const item of items) {
+        await manager
+          .createQueryBuilder()
+          .update(Product)
+          .set({ quantity: () => 'quantity + :qty' })
+          .where('id = :id AND "tenantId" = :tenantId', {
+            id: item.productId,
+            tenantId,
+          })
+          .setParameter('qty', item.quantity)
+          .execute();
+        await manager.save(
+          manager.create(StockMovement, {
+            tenantId,
+            productId: item.productId,
+            type: MovementType.IN,
+            quantity: item.quantity,
+            origin: 'pos-cancel',
+            reason: `Cancelamento da venda #${saleRef(saleId)}`,
+          }),
+        );
+      }
+
+      // Same category and payment method as the sale entry: computeCashSummary nets them out.
+      await manager.save(
+        manager.create(FinancialEntry, {
+          tenantId,
+          cashRegisterId: sale.cashRegisterId,
+          saleId,
+          type: EntryType.OUT,
+          value: Number(sale.total),
+          description: `Estorno venda #${saleRef(saleId)}`,
+          category: 'sales',
+          paymentMethod: sale.paymentMethod,
+        }),
+      );
+
+      sale.status = SaleStatus.CANCELLED;
+      sale.cancelledAt = new Date();
+      sale.cancelledBy = userId;
+      sale.cancelReason = reason ?? null;
+      return manager.save(sale);
+    });
+    this.logger.log(`sale ${saleRef(saleId)} cancelled by user ${userId}`);
+    await this.loyalty.onSaleCancelled(tenantId, saleId, userId);
+    return cancelled;
   }
 
   /**

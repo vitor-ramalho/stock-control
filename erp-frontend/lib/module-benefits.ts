@@ -12,6 +12,7 @@ export const MODULE_BENEFITS: Record<ModuleKey, string[]> = {
   integracao_agendador: ['Ordens de serviço criadas pelo agendamento', 'Sem digitar o mesmo atendimento duas vezes', 'Ideal para salões e clínicas'],
   financeiro: ['Contas a pagar e a receber (caderneta/fiado)', 'Fluxo de caixa e resultado do mês', 'Categorias e vencimentos sob controle'],
   cobranca: ['Cobrança por PIX com QR Code e copia e cola', 'Lembretes de vencimento e de atraso', 'Visão clara de quem está inadimplente'],
+  fidelidade: ['Cartão de pontos na carteira do celular, sem app', 'Crédito no balcão com um toque', 'Lembrete quando o cliente passa perto da loja'],
 };
 
 /** UI hint only (mirror of the backend MODULE_DEPENDENCIES); the API stays the authority (400 PLAN_DEPENDENCY_MISSING). */

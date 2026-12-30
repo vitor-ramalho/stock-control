@@ -91,6 +91,7 @@ export const MODULE_KEYS = [
   'integracao_agendador',
   'financeiro',
   'cobranca',
+  'fidelidade',
 ] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
@@ -105,6 +106,7 @@ export const MODULE_INFO: Record<ModuleKey, { label: string; description: string
   integracao_agendador: { label: 'Integração Agendador', description: 'Recebe ordens de serviço do sistema de agendamento.' },
   financeiro: { label: 'Financeiro', description: 'Contas a pagar e receber, fluxo de caixa e DRE.' },
   cobranca: { label: 'Cobrança', description: 'Cobrança por PIX, link de pagamento, lembretes e inadimplência.' },
+  fidelidade: { label: 'Cartão Fidelidade', description: 'Cartão de pontos na Apple/Google Wallet, com crédito no balcão.' },
 };
 
 export function moduleLabel(key: string): string {

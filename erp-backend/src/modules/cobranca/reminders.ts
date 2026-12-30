@@ -1,3 +1,4 @@
+import { normalizePhone } from '../../common/phone';
 import { localDay } from '../recurrence/recurrence-schedule';
 
 export type ReminderKind = 'antes' | 'hoje' | 'atraso';
@@ -57,13 +58,8 @@ export function renderTemplate(
   );
 }
 
-/** Digits with country code 55, or null when it cannot be a BR phone. */
-export function normalizePhone(raw: string | null | undefined): string | null {
-  const d = (raw ?? '').replace(/\D/g, '');
-  if (d.length === 10 || d.length === 11) return `55${d}`;
-  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) return d;
-  return null;
-}
+
+export { normalizePhone };
 
 export function buildWaUrl(phone: string | null, text: string): string | null {
   const p = normalizePhone(phone);
