@@ -178,10 +178,4 @@ customers.
   - `ensureClass` e `npm run smoke:google-wallet` servem para o smoke em Demo Mode.
 
 ## Ponto de retomada (30/12/2026, v1.3)
-- **Feito:** etapas 1–8 + emenda v1.3 em `feat/fidelidade`, GIFs `gifs/01..06` e README.
-- **Smoke Google em Demo Mode:** LoyaltyClass criada; link Save entregue ao Ômega por arquivo.
-- **Caixa dev de pé:** API em `:3110`, front em `:3111`, banco `erp_fidelidade_dev`.
-- **Aguardando o Ômega:**
-  - ok do delta do PRD v1.3;
-  - pendências de contrato (`origin` qr/web no summary; QR sem logo);
-  - ok do UI-CONTRACT §4–5 (estados da leitura e do resgate).
+Ver `STATUS.md`.
