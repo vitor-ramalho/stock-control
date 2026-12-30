@@ -44,9 +44,9 @@ marketing, resgate no PDV (o resgate é só pelo painel nesta v1), cobrança aut
 de imagem de logo (a logo é uma URL https, veja a Q5).
 
 ## Regras de negócio
-- **R1, regra de pontos:** `per_visit` dá 1 ponto por evento; `per_amount` dá `floor(valor / X)` pontos,
-  e um evento de valor abaixo de X dá 0 (registrado como `ignored: BELOW_THRESHOLD`, sem movimento).
-  Sem valor na regra `per_amount`, o evento é ignorado.
+- **R1, regra de pontos:** `per_visit` dá 1 ponto por evento; `per_amount` dá `floor(valor / X)` pontos.
+  Um evento abaixo de X (ou sem valor) vira um crédito de 0 pontos: fica no histórico e o estorno
+  correspondente devolve `reversed`, sem precisar de um `reason` novo no contrato.
 - **R2, meta e prêmio:** `goal` (padrão 10) e `rewardDescription`. O resgate só acontece com
   `points >= goal`. O modo de resgate é `reset` (zera o saldo) ou `subtract` (desconta a meta), à escolha
   do programa.
