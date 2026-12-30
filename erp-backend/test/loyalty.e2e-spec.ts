@@ -1024,6 +1024,102 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
     });
   });
 
+  describe('internal admin API (etapa 8, CONTRACT §3)', () => {
+    it('overview: module on or cards issued; internal tenants hidden; no personal data', async () => {
+      ids.internal = await mkTenant(`fid-int-${suffix}`, ['fidelidade']);
+      await ds.query(
+        `INSERT INTO users ("tenantId", email, name, role, "isActive", password) VALUES ($1,$2,'S','superadmin',true,'x')`,
+        [ids.internal, `sa-${suffix}@t.test`],
+      );
+      const r = await http()
+        .get(`${IA}/loyalty/overview`)
+        .set(iaAuth)
+        .expect(200);
+      const mine = r.body.items.filter((i: { tenantId: string }) =>
+        Object.values(ids).includes(i.tenantId),
+      );
+      const byId = new Map(
+        mine.map((i: { tenantId: string }) => [i.tenantId, i]),
+      );
+      expect(byId.has(ids.internal)).toBe(false);
+      expect(byId.get(ids.p)).toMatchObject({
+        enabled: true,
+        programName: null,
+        cardsIssued: 0,
+      }); // plan fidelidade
+      expect(byId.get(ids.a)).toMatchObject({
+        tenantName: slugs.a,
+        enabled: true,
+        programName: 'Clube do Pão',
+        rewardsRedeemed: 1,
+      });
+      expect(Object.keys(byId.get(ids.a) as object).sort()).toEqual([
+        'cardsActive30d',
+        'cardsIssued',
+        'enabled',
+        'lastActivityAt',
+        'programName',
+        'rewardsRedeemed',
+        'tenantId',
+        'tenantName',
+      ]);
+      expect(JSON.stringify(r.body)).not.toMatch(/\+55|Maria|Carla|Joana/);
+    });
+
+    it('module off but cards issued: still listed with enabled=false', async () => {
+      await http()
+        .put(`${IA}/tenants/${ids.a}/modules/fidelidade`)
+        .set(iaAuth)
+        .send({ enabled: false })
+        .expect(200);
+      const r = await http()
+        .get(`${IA}/loyalty/overview`)
+        .set(iaAuth)
+        .expect(200);
+      expect(
+        r.body.items.find((i: { tenantId: string }) => i.tenantId === ids.a),
+      ).toMatchObject({ enabled: false });
+      await http()
+        .put(`${IA}/tenants/${ids.a}/modules/fidelidade`)
+        .set(iaAuth)
+        .send({ enabled: true })
+        .expect(200);
+    });
+
+    it('summary: item fields + last 10 events (kind, origin, points, at) only; 404 internal/unknown', async () => {
+      const r = await http()
+        .get(`${IA}/tenants/${ids.c}/loyalty/summary`)
+        .set(iaAuth)
+        .expect(200);
+      expect(r.body).toMatchObject({
+        tenantId: ids.c,
+        enabled: true,
+        cardsIssued: 1,
+      });
+      expect(r.body.lastEvents.length).toBeGreaterThan(0);
+      expect(r.body.lastEvents.length).toBeLessThanOrEqual(10);
+      for (const e of r.body.lastEvents)
+        expect(Object.keys(e).sort()).toEqual([
+          'at',
+          'kind',
+          'origin',
+          'points',
+        ]);
+      expect(
+        r.body.lastEvents.map((e: { origin: string }) => e.origin),
+      ).toContain('caixa');
+      await http()
+        .get(`${IA}/tenants/${ids.internal}/loyalty/summary`)
+        .set(iaAuth)
+        .expect(404);
+      await http()
+        .get(`${IA}/tenants/${randomUUID()}/loyalty/summary`)
+        .set(iaAuth)
+        .expect(404);
+      await http().get(`${IA}/loyalty/overview`).expect(401);
+    });
+  });
+
   it('every movement queues one pending Wallet update per card', async () => {
     await credit(tok.b, ids.cardB).expect(200);
     await credit(tok.b, ids.cardB).expect(200);

@@ -155,6 +155,16 @@ export class InternalAdminController {
     return this.entitlements.set(actor, id, module, dto.enabled);
   }
 
+  @Get('loyalty/overview')
+  loyaltyOverview() {
+    return this.admin.loyaltyOverview();
+  }
+
+  @Get('tenants/:id/loyalty/summary')
+  loyaltySummary(@Id() id: string) {
+    return this.admin.loyaltySummary(id);
+  }
+
   @Get('tenants/:id/users')
   async users(@Id() id: string) {
     await this.admin.ensureTenant(id);

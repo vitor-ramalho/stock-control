@@ -12,6 +12,9 @@ import {
   subscriptionAccess,
   SubStatus,
 } from '../entitlements/subscription-access';
+import { EntitlementsService } from '../entitlements/entitlements.service';
+import { ModuleKey } from '../entitlements/module-keys';
+import { loyaltyStats } from '../loyalty/loyalty.service';
 import { localDay } from '../recurrence/recurrence-schedule';
 import { UserRole } from '../users/entities/user.entity';
 import { ApproveTenantDto, ListTenantsQuery } from './dto/internal-admin.dto';
@@ -76,6 +79,7 @@ export class InternalAdminService {
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
     private readonly backoffice: BackofficeService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   async stats() {
@@ -197,6 +201,76 @@ export class InternalAdminService {
       );
     }
     return this.summary(id);
+  }
+
+  /**
+   * CONTRACT §3 (v1.3): tenants with `fidelidade` on or with cards issued; internal tenants hidden by
+   * the shared FROM. No personal data. shortcut: one cached entitlements read per candidate tenant;
+   * fine for hundreds, move "enabled" into SQL if the list grows past that.
+   */
+  async loyaltyOverview() {
+    const candidates = await this.ds.query<
+      { id: string; name: string; programName: string | null }[]
+    >(
+      `SELECT t.id, t.name, lp.name AS "programName" ${FROM}
+       LEFT JOIN loyalty_programs lp ON lp."tenantId" = t.id
+       WHERE EXISTS (SELECT 1 FROM tenant_modules m WHERE m."tenantId" = t.id AND m.module = '${ModuleKey.FIDELIDADE}' AND m.enabled)
+          OR '${ModuleKey.FIDELIDADE}' = ANY(p.modules)
+          OR EXISTS (SELECT 1 FROM loyalty_cards c WHERE c."tenantId" = t.id)
+       ORDER BY t.name`,
+    );
+    const stats = await loyaltyStats(
+      this.ds,
+      candidates.map((c) => c.id),
+    );
+    const items = await Promise.all(
+      candidates.map(async (c) => this.loyaltyItem(c, stats.get(c.id))),
+    );
+    return { items: items.filter((i) => i.enabled || i.cardsIssued > 0) };
+  }
+
+  async loyaltySummary(id: string) {
+    const row = await this.row(id);
+    const [program] = await this.ds.query<{ name: string }[]>(
+      `SELECT name FROM loyalty_programs WHERE "tenantId" = $1`,
+      [id],
+    );
+    const stats = await loyaltyStats(this.ds, [id]);
+    const lastEvents = await this.ds.query<
+      { kind: string; origin: string; points: number; at: Date }[]
+    >(
+      `SELECT kind, origin, points, "createdAt" AS at FROM loyalty_movements
+       WHERE "tenantId" = $1 ORDER BY "createdAt" DESC LIMIT 10`,
+      [id],
+    );
+    return {
+      ...(await this.loyaltyItem(
+        { id, name: row.name, programName: program?.name ?? null },
+        stats.get(id),
+      )),
+      lastEvents,
+    };
+  }
+
+  private async loyaltyItem(
+    t: { id: string; name: string; programName: string | null },
+    s?: {
+      cardsIssued: number;
+      cardsActive30d: number;
+      rewardsRedeemed: number;
+      lastActivityAt: Date | null;
+    },
+  ) {
+    return {
+      tenantId: t.id,
+      tenantName: t.name,
+      enabled: await this.entitlements.isEnabled(t.id, ModuleKey.FIDELIDADE),
+      programName: t.programName,
+      cardsIssued: s?.cardsIssued ?? 0,
+      cardsActive30d: s?.cardsActive30d ?? 0,
+      rewardsRedeemed: s?.rewardsRedeemed ?? 0,
+      lastActivityAt: s?.lastActivityAt ?? null,
+    };
   }
 
   async ensureTenant(id: string) {
