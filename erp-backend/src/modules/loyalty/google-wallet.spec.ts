@@ -5,6 +5,7 @@ import { createVerify, generateKeyPairSync } from 'crypto';
 import {
   GoogleWalletService,
   googleConfigFromEnv,
+  loyaltyObject,
   SAVE_URL,
   WalletHttpError,
 } from './google-wallet.service';
@@ -163,7 +164,7 @@ describe('GoogleWalletService', () => {
       classId: cls.id,
       state: 'ACTIVE',
       accountName: 'Maria',
-      loyaltyPoints: { balance: { int: 8 } },
+      loyaltyPoints: { balance: { string: '8/10' } },
       barcode: {
         type: 'QR_CODE',
         value: '22222222-2222-4222-8222-222222222222',
@@ -223,7 +224,83 @@ describe('GoogleWalletService', () => {
     expect(obj).toMatchObject({
       state: 'INACTIVE',
       accountName: 'Cartão excluído',
-      loyaltyPoints: { balance: { int: 0 } },
+      loyaltyPoints: { balance: { string: '0/10' } },
+    });
+  });
+
+  describe('stamp card (per_visit, goal <= 12)', () => {
+    const API = 'https://api.softv.test/api';
+    const of = (program: Partial<LoyaltyProgram>, points = 3) => {
+      const d = data({ points });
+      return { ...d, program: { ...d.program, ...program } as LoyaltyProgram };
+    };
+    const object = (d: PassData, apiUrl: string | undefined = API) =>
+      loyaltyObject(
+        googleConfigFromEnv({ ...ENV, LOYALTY_PUBLIC_API_URL: apiUrl })!,
+        d,
+      );
+
+    it('shows visits and the hero image for the current count', () => {
+      expect(object(of({ goal: 7 }))).toMatchObject({
+        loyaltyPoints: { label: 'Visitas', balance: { string: '3/7' } },
+        heroImage: {
+          sourceUri: { uri: `${API}/public/loyalty/stamps/7/3.png?c=aa3300` },
+          contentDescription: {
+            defaultValue: { language: 'pt-BR', value: '3 de 7 visitas' },
+          },
+        },
+      });
+    });
+
+    it('omits the hero image without an https API base', () => {
+      for (const url of ['', 'http://localhost:3000/api']) {
+        expect(object(of({ goal: 7 }), url).loyaltyPoints.label).toBe(
+          'Visitas',
+        );
+        expect(object(of({ goal: 7 }), url)).toHaveProperty(
+          'heroImage',
+          undefined,
+        );
+      }
+    });
+
+    it('per_amount and goal 13 stay in points mode', () => {
+      for (const program of [
+        { ruleType: 'per_amount' as const, goal: 7 },
+        { goal: 13 },
+      ]) {
+        const o = object(of(program));
+        expect(o.loyaltyPoints).toEqual({
+          label: 'Pontos',
+          balance: { int: 3 },
+        });
+        expect(o).not.toHaveProperty('heroImage');
+      }
+    });
+
+    it('sync PATCH sends the new image and nulls what the other mode left', async () => {
+      process.env.LOYALTY_PUBLIC_API_URL = API;
+      const bodies: Record<string, unknown>[] = [];
+      jest.spyOn(global, 'fetch').mockImplementation((url, init) => {
+        if (String(url).includes('loyaltyObject'))
+          bodies.push(JSON.parse(init!.body as string));
+        return Promise.resolve(
+          new Response('{"access_token":"at","expires_in":3600}'),
+        );
+      });
+      const svc = new GoogleWalletService();
+      await svc.sync(of({ goal: 7 }, 4));
+      await svc.sync(of({ goal: 13 }, 4));
+      expect(bodies[0]).toMatchObject({
+        loyaltyPoints: { balance: { string: '4/7', int: null } },
+        heroImage: {
+          sourceUri: { uri: `${API}/public/loyalty/stamps/7/4.png?c=aa3300` },
+        },
+      });
+      expect(bodies[1]).toMatchObject({
+        loyaltyPoints: { balance: { int: 4, string: null } },
+        heroImage: null,
+      });
     });
   });
 });

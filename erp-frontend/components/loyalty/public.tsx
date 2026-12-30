@@ -1,9 +1,9 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { Loader2, XCircle } from 'lucide-react';
+import { Check, Gift, Loader2, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { textOn } from '@/lib/loyalty';
+import { isStampCard, stampFilled, textOn } from '@/lib/loyalty';
 import type { MinimalCard, PublicProgram } from '@/types/loyalty';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
@@ -91,6 +91,33 @@ export function ProgramHeader({ program, children }: { program: PublicProgram; c
   );
 }
 
+/** Cartela de checks over the program color band; `color` is that band (grey while paused). */
+export function StampGrid({ program, points, color }: { program: PublicProgram; points: number; color: string }) {
+  const { goal, rewardDescription } = program;
+  const filled = stampFilled(points, goal);
+  const fg = textOn(color);
+  const cols = goal <= 6 ? goal : Math.ceil(goal / 2);
+  return (
+    <div className="mt-2 space-y-2">
+      <div role="img" aria-label={`${filled} de ${goal} visitas`} className="flex flex-wrap justify-center gap-2" style={{ maxWidth: `${cols * 3.5}rem`, marginInline: 'auto' }}>
+        {Array.from({ length: goal }, (_, i) => (
+          <span key={i} className="flex h-12 w-12 items-center justify-center rounded-xl border-2" style={{ borderColor: fg, backgroundColor: i < filled ? fg : undefined }}>
+            {i < filled ? (
+              <Check className="h-8 w-8" strokeWidth={4} style={{ color }} aria-hidden="true" />
+            ) : (
+              i === goal - 1 && <Gift className="h-7 w-7" aria-hidden="true" />
+            )}
+          </span>
+        ))}
+      </div>
+      <p className="text-lg font-semibold break-words">
+        {filled < goal ? `Faltam ${goal - filled} para ganhar: ` : 'Prêmio liberado: '}
+        {rewardDescription}
+      </p>
+    </div>
+  );
+}
+
 const noop = () => () => {};
 
 /**
@@ -119,7 +146,11 @@ export function MinimalCardView({ program, card, wallet }: { program: PublicProg
     <div className="space-y-4">
       <ProgramHeader program={program}>
         <p className="mt-2 text-lg">Cartão de {card.initial}</p>
-        <p className="mt-1 text-xl font-semibold">{card.progressText}</p>
+        {isStampCard(program) ? (
+          <StampGrid program={program} points={card.points} color={program.color} />
+        ) : (
+          <p className="mt-1 text-xl font-semibold">{card.progressText}</p>
+        )}
       </ProgramHeader>
       <GoogleWalletButton href={wallet} />
       <p className="text-center text-sm text-muted-foreground">

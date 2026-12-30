@@ -1,5 +1,6 @@
 import {
   Body,
+  BadRequestException,
   Controller,
   Delete,
   ForbiddenException,
@@ -9,6 +10,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   Res,
 } from '@nestjs/common';
@@ -30,6 +32,7 @@ import {
   publicProgram,
 } from './loyalty-view';
 import { LoyaltyService } from './loyalty.service';
+import { stampPng } from './stamp-image';
 
 const appleUrl = (slug: string, token: string) =>
   `${(process.env.LOYALTY_PUBLIC_API_URL ?? '').replace(/\/$/, '')}/public/loyalty/${encodeURIComponent(slug)}/cards/${encodeURIComponent(token)}/pass.pkpass`;
@@ -37,6 +40,8 @@ const appleUrl = (slug: string, token: string) =>
 const viewLimited = createRateLimiter(60);
 // Ômega: enrollment is rate limited per IP (phone → existing card, so this also slows enumeration).
 const writeLimited = createRateLimiter(10);
+// Generous: Google fetches every card's image from few IPs; this only bounds rendering abuse.
+const imageLimited = createRateLimiter(600);
 
 function guard(req: Request, res: Response, limiter: (k: string) => boolean) {
   res.set({
@@ -153,6 +158,34 @@ export class PublicLoyaltyController {
     });
     if (!d) throw new NotFoundException('Cartão não encontrado');
     return { tenant, d };
+  }
+
+  /** Stamp grid for the Google Wallet hero image: no tenant or customer data, params only. */
+  @Get('stamps/:goal/:filled.png')
+  stamps(
+    @Param('goal') goal: string,
+    @Param('filled') filled: string,
+    @Query('c') color: unknown,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    if (imageLimited(`ip:${req.ip}`))
+      throw new HttpException('Too many requests', 429);
+    if (
+      !/^([1-9]|1[0-2])$/.test(goal) ||
+      !/^(\d|1[0-2])$/.test(filled) ||
+      Number(filled) > Number(goal) ||
+      typeof color !== 'string' ||
+      !/^[0-9a-fA-F]{6}$/.test(color)
+    ) {
+      throw new BadRequestException('Parâmetros inválidos');
+    }
+    res
+      .set({
+        'Content-Type': 'image/png',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      })
+      .send(stampPng(Number(goal), Number(filled), color));
   }
 
   @Get(':slug')

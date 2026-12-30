@@ -414,6 +414,25 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
   describe('public enrollment and web card (etapa 3)', () => {
     const pub = `/public/loyalty`;
 
+    it('stamp image: public PNG, cacheable; bad params 400', async () => {
+      const ok = await http().get(`${pub}/stamps/7/3.png?c=aa3300`).expect(200);
+      expect(ok.headers['content-type']).toBe('image/png');
+      expect(ok.headers['cache-control']).toBe(
+        'public, max-age=31536000, immutable',
+      );
+      expect(ok.body.subarray(1, 4).toString()).toBe('PNG');
+      for (const bad of [
+        '13/1.png?c=aa3300',
+        '0/0.png?c=aa3300',
+        '7/8.png?c=aa3300',
+        '7/x.png?c=aa3300',
+        '7/3.png?c=red',
+        '7/3.png',
+      ]) {
+        await http().get(`${pub}/stamps/${bad}`).expect(400);
+      }
+    });
+
     it('program view: unknown slug 404; configured → available; module off → unavailable', async () => {
       await http().get(`${pub}/nao-existe-${suffix}`).expect(404);
       const ok = await http().get(`${pub}/${slugs.a}`).expect(200);

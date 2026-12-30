@@ -40,6 +40,11 @@ export function progressText(points: number, goal: number): string {
   return left > 0 ? `${points}/${goal} — faltam ${left} pro prêmio` : `${points}/${goal} — prêmio liberado!`;
 }
 
+/** Stamp card ("cartela"), same rule as the server: one box per visit while they fit. */
+export const isStampCard = (p: { ruleType: RuleType; goal: number }) => p.ruleType === 'per_visit' && p.goal <= 12;
+
+export const stampFilled = (points: number, goal: number) => Math.min(points, goal);
+
 export const pointsLabel = (n: number) => `${n} ${Math.abs(n) === 1 ? 'ponto' : 'pontos'}`;
 export const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 

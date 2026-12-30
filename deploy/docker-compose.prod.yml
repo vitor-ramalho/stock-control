@@ -41,6 +41,8 @@ services:
       # URLs fall back to FRONTEND_URL. Key file: put the JSON in /opt/softv-secrets on the VPS and set
       # LOYALTY_GOOGLE_SA_KEY_FILE=/run/softv-secrets/<file>.json; a missing file only logs a warning.
       LOYALTY_PUBLIC_WEB_URL: ${LOYALTY_PUBLIC_WEB_URL:-}
+      # Public API base, used by Google to fetch the stamp-card image. Default follows API_DOMAIN.
+      LOYALTY_PUBLIC_API_URL: ${LOYALTY_PUBLIC_API_URL:-https://${API_DOMAIN:-}/api}
       LOYALTY_GOOGLE_ISSUER_ID: ${LOYALTY_GOOGLE_ISSUER_ID:-}
       LOYALTY_GOOGLE_SA_KEY_FILE: ${LOYALTY_GOOGLE_SA_KEY_FILE:-}
       LOYALTY_GOOGLE_DEFAULT_LOGO_URL: ${LOYALTY_GOOGLE_DEFAULT_LOGO_URL:-}

@@ -6,9 +6,9 @@ import { CheckCircle2, Clock, MapPinOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { phoneInputMask, textOn } from '@/lib/loyalty';
+import { isStampCard, phoneInputMask, textOn } from '@/lib/loyalty';
 import type { PublicProgram, ScanResponse } from '@/types/loyalty';
-import { GoogleWalletButton, HttpError, LIMIT_MESSAGE, MinimalCardView, Notice, ProgramHeader, publicFetch, Spinner } from './public';
+import { GoogleWalletButton, HttpError, LIMIT_MESSAGE, MinimalCardView, Notice, ProgramHeader, publicFetch, Spinner, StampGrid } from './public';
 
 type Position = { lat: number; lng: number };
 
@@ -112,7 +112,11 @@ export function ScanFlow({ slug, qrKey, tenantName, program }: { slug: string; q
       <Credited program={program}>
         <ProgramHeader program={program}>
           <p className="mt-2 text-lg">{card?.firstName}</p>
-          <p className="mt-1 text-xl font-semibold">{card?.progressText}</p>
+          {card && isStampCard(program) ? (
+            <StampGrid program={program} points={card.points} color={program.color} />
+          ) : (
+            <p className="mt-1 text-xl font-semibold">{card?.progressText}</p>
+          )}
         </ProgramHeader>
         <GoogleWalletButton href={r.wallet.google} />
         <Button asChild variant="outline" className="h-12 w-full">

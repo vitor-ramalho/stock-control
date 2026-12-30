@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { creditPreview, maskPhone, phoneInputMask, progressText, textOn } from './loyalty.ts';
+import { creditPreview, isStampCard, maskPhone, phoneInputMask, progressText, stampFilled, textOn } from './loyalty.ts';
 
 test('phone masks', () => {
   assert.equal(maskPhone('+5531999990001'), '(31) 9••••-0001');
@@ -22,4 +22,12 @@ test('text contrast over the program color', () => {
   assert.equal(textOn('#ffffff'), '#000000');
   assert.equal(textOn('#111827'), '#ffffff');
   assert.equal(textOn('#facc15'), '#000000');
+});
+
+test('stamp card: per_visit up to 12, filled capped at the goal', () => {
+  assert.equal(isStampCard({ ruleType: 'per_visit', goal: 12 }), true);
+  assert.equal(isStampCard({ ruleType: 'per_visit', goal: 13 }), false);
+  assert.equal(isStampCard({ ruleType: 'per_amount', goal: 7 }), false);
+  assert.equal(stampFilled(3, 7), 3);
+  assert.equal(stampFilled(11, 7), 7);
 });

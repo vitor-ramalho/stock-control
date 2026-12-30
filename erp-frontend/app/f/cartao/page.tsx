@@ -6,10 +6,10 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import { toast } from 'sonner';
 import { Gift } from 'lucide-react';
-import { GoogleWalletButton, HttpError, LoadFailed, Notice, publicFetch, PublicShell, Spinner } from '@/components/loyalty/public';
+import { GoogleWalletButton, HttpError, LoadFailed, Notice, publicFetch, PublicShell, Spinner, StampGrid } from '@/components/loyalty/public';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { textOn } from '@/lib/loyalty';
+import { isStampCard, textOn } from '@/lib/loyalty';
 import type { PublicCardResponse, SelfRedeemResponse } from '@/types/loyalty';
 
 function SerialQr({ serial }: { serial: string }) {
@@ -85,18 +85,24 @@ function CardView({
           <h1 className="text-2xl font-bold break-words">{program.name}</h1>
           <p>{card.firstName}</p>
         </div>
-        <p className="text-lg font-semibold">{card.progressText}</p>
-        <div
-          role="progressbar"
-          aria-label="Progresso até o prêmio"
-          aria-valuemin={0}
-          aria-valuemax={card.goal}
-          aria-valuenow={Math.min(card.points, card.goal)}
-          className="h-3 overflow-hidden rounded-full border"
-          style={{ borderColor: fg }}
-        >
-          <div className="h-full" style={{ width: `${Math.min(100, (card.points / card.goal) * 100)}%`, backgroundColor: fg }} />
-        </div>
+        {isStampCard(program) ? (
+          <StampGrid program={program} points={card.points} color={color} />
+        ) : (
+          <>
+            <p className="text-lg font-semibold">{card.progressText}</p>
+            <div
+              role="progressbar"
+              aria-label="Progresso até o prêmio"
+              aria-valuemin={0}
+              aria-valuemax={card.goal}
+              aria-valuenow={Math.min(card.points, card.goal)}
+              className="h-3 overflow-hidden rounded-full border"
+              style={{ borderColor: fg }}
+            >
+              <div className="h-full" style={{ width: `${Math.min(100, (card.points / card.goal) * 100)}%`, backgroundColor: fg }} />
+            </div>
+          </>
+        )}
         <SerialQr serial={card.serial} />
       </section>
       {canManage && available && card.points >= card.goal && (
