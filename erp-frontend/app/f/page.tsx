@@ -4,12 +4,13 @@ import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { HttpError, LIMIT_MESSAGE, LoadFailed, Notice, publicFetch, PublicShell, Spinner } from '@/components/loyalty/public';
+import { HttpError, LIMIT_MESSAGE, LoadFailed, MinimalCardView, Notice, ProgramHeader, publicFetch, PublicShell, Spinner } from '@/components/loyalty/public';
+import { ScanFlow } from '@/components/loyalty/scan-flow';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { phoneInputMask, textOn } from '@/lib/loyalty';
-import type { PublicProgram, PublicProgramResponse } from '@/types/loyalty';
+import { phoneInputMask } from '@/lib/loyalty';
+import type { EnrollResponse, PublicProgram, PublicProgramResponse } from '@/types/loyalty';
 
 const UNAVAILABLE = 'Programa indisponível no momento.';
 
@@ -20,12 +21,14 @@ function EnrollForm({ slug, tenantName, program }: { slug: string; tenantName: s
   const [consent, setConsent] = useState(false);
   const enroll = useMutation({
     mutationFn: () =>
-      publicFetch<{ token: string }>(`${encodeURIComponent(slug)}/enroll`, {
+      publicFetch<EnrollResponse>(`${encodeURIComponent(slug)}/enroll`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name.trim(), phone, consent }),
       }),
-    onSuccess: ({ token }) => router.push(`/f/cartao?e=${encodeURIComponent(slug)}&t=${encodeURIComponent(token)}`),
+    onSuccess: (r) => {
+      if ('token' in r) router.push(`/f/cartao?e=${encodeURIComponent(slug)}&t=${encodeURIComponent(r.token)}`);
+    },
     onError: (e) => {
       const status = e instanceof HttpError ? e.status : 0;
       // GAP: network / 5xx on submit is not in the contract.
@@ -34,18 +37,14 @@ function EnrollForm({ slug, tenantName, program }: { slug: string; tenantName: s
   });
   const status = enroll.error instanceof HttpError ? enroll.error.status : 0;
   if (status === 403) return <Notice title={UNAVAILABLE} />;
+  // This phone already has a card, created in another browser: initial and points only.
+  if (enroll.data && 'minimal' in enroll.data) {
+    return <MinimalCardView program={program} card={enroll.data.minimal} wallet={enroll.data.wallet.google} />;
+  }
 
   return (
     <div className="space-y-6">
-      <header className="rounded-lg p-6 text-center" style={{ backgroundColor: program.color, color: textOn(program.color) }}>
-        {program.logoUrl && (
-          // eslint-disable-next-line @next/next/no-img-element -- tenant-hosted URL, static export
-          <img src={program.logoUrl} alt="" referrerPolicy="no-referrer" className="mx-auto mb-3 h-20 w-20 rounded-full bg-white object-contain" />
-        )}
-        <h1 className="text-2xl font-bold break-words">{program.name}</h1>
-        <p className="mt-2">A cada {program.goal} pontos, ganhe {program.rewardDescription}</p>
-        <p className="mt-1 text-sm">{program.ruleText}</p>
-      </header>
+      <ProgramHeader program={program} />
       <form
         className="space-y-4"
         onSubmit={(e) => {
@@ -89,7 +88,9 @@ function EnrollForm({ slug, tenantName, program }: { slug: string; tenantName: s
 }
 
 function Enrollment() {
-  const slug = useSearchParams().get('e');
+  const params = useSearchParams();
+  const slug = params.get('e');
+  const qrKey = params.get('q'); // v1.3 printed QR
   const q = useQuery({
     queryKey: ['loyalty-public', slug],
     queryFn: () => publicFetch<PublicProgramResponse>(encodeURIComponent(slug as string)),
@@ -103,6 +104,7 @@ function Enrollment() {
     if (status === 403) return <Notice title={UNAVAILABLE} />;
     if (q.data) {
       if (!q.data.available) return <Notice title={UNAVAILABLE} />;
+      if (qrKey) return <ScanFlow slug={slug} qrKey={qrKey} tenantName={q.data.tenantName} program={q.data.program} />;
       return <EnrollForm slug={slug} tenantName={q.data.tenantName} program={q.data.program} />;
     }
     if (q.isError) return <LoadFailed error={q.error} retry={() => q.refetch()} />;

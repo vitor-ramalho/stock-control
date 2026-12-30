@@ -1,7 +1,7 @@
 export type RuleType = 'per_visit' | 'per_amount';
 export type RedeemMode = 'reset' | 'subtract';
 export type MovementKind = 'credit' | 'reversal' | 'redeem' | 'adjust';
-export type MovementOrigin = 'manual' | 'caixa' | 'agendador';
+export type MovementOrigin = 'manual' | 'caixa' | 'agendador' | 'qr' | 'web';
 
 export interface ProgramInput {
   name: string;
@@ -72,10 +72,12 @@ export interface PublicProgram {
   ruleText: string;
   termsText: string | null;
   contactText: string | null;
+  /** v1.3: the scan asks for the browser position first. */
+  locationRequired: boolean;
 }
 
 export type PublicProgramResponse =
-  | { available: true; tenantName: string; program: PublicProgram }
+  | { available: true; tenantName: string; program: PublicProgram; hasCard: boolean }
   | { available: false; tenantName: string };
 
 export interface PublicCardResponse {
@@ -90,4 +92,37 @@ export interface PublicCardResponse {
     serial: string;
   };
   wallet: { google: string | null; apple: string | null };
+  /** Only the browser holding the card cookie may redeem or delete. */
+  canManage: boolean;
+}
+
+/** Re-enrollment or scan by phone from another browser: no name, no token. */
+export interface MinimalCard {
+  initial: string;
+  points: number;
+  goal: number;
+  progressText: string;
+}
+
+export type EnrollResponse =
+  | { token: string; created: boolean }
+  | { created: false; minimal: MinimalCard; wallet: { google: string | null } };
+
+export type ScanResponse =
+  | { status: 'need_phone' }
+  | { status: 'need_enroll' }
+  | {
+      status: 'credited';
+      added: number;
+      card?: PublicCardResponse['card'];
+      token?: string;
+      minimal?: MinimalCard;
+      wallet: { google: string | null };
+    };
+
+export interface SelfRedeemResponse {
+  status: 'redeemed' | 'duplicate';
+  reward: string;
+  points: number;
+  redeemedAt: string;
 }

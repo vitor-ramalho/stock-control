@@ -130,3 +130,36 @@ GET  /public/loyalty/:slug/cards/:t   → { available, program: {...igual}, card
                                           wallet: { google: string|null, apple: string|null } }
 DELETE /public/loyalty/:slug/cards/:t → { deleted: true }
 ```
+
+## 4. Leitura do QR impresso `/f?e=<slug>&q=<qrKey>` (v1.3)
+
+A leitura começa sozinha ao abrir a página: escanear é o gesto inteiro. Quando `program.locationRequired` está ligado, a página pede a posição do navegador só nesse momento.
+
+| Estado | Gatilho | Tela |
+|---|---|---|
+| Carregando | abrindo ou localizando | cabeçalho do programa, spinner e "Confirmando que você está na loja…" (quando houver localização) |
+| Pedir celular | `need_phone` (sem cookie) | campo "Seu celular" + "Pontuar" |
+| Adesão | `need_enroll` | celular (só leitura), Nome, consentimento LGPD, "Criar cartão e pontuar" |
+| Celular inválido | 400 | o formulário continua, com "Informe um celular válido com DDD" |
+| Pontuou (cookie) | `credited` + `card` | faixa animada "+1 ponto!", nome e progresso, botão Google (Android) ou a dica "tela inicial", e "Ver meu cartão" |
+| Pontuou (sem cookie) | `credited` + `minimal` | "+1 ponto!", "Cartão de M.", progresso, Google ou dica, e "Para ver o cartão completo e resgatar, use o celular onde você criou o cartão" |
+| Cooldown | 409 `COOLDOWN` | relógio, "Você já pontuou agora há pouco", "Próximo ponto a partir de dd/mm, hh:mm" |
+| Limite por dispositivo | 409 `DEVICE_LIMIT` | relógio, "Este celular já pontuou outro cartão agora há pouco" |
+| Longe | 403 `TOO_FAR` | pino riscado, "Você parece longe da loja", "Tentar de novo" |
+| Sem localização | permissão negada ou erro do navegador, ou 403 `LOCATION_REQUIRED` | pino riscado, "Precisamos da sua localização" (com a explicação de que não é guardada), "Tentar de novo" |
+| QR antigo | 404 `QR_INVALID` | "Este QR não vale mais. Peça o QR atual no balcão." |
+| Programa fora | 403 `MODULE_DISABLED`/`TENANT_INACTIVE` | "Programa indisponível no momento." |
+| Limite/rede | 429 ou outro erro | mensagem + "Tentar de novo" |
+
+## 5. Cartão web e adesão (mudanças da v1.3)
+
+- **`/f/cartao?e=<slug>` sem `t`:** abre o cartão do cookie (`GET :slug/me`). É também o destino do link do passe Google; sem cookie, mostra "Cartão não encontrado".
+- **Resgatar agora:**
+  - aparece só com `canManage` e com o programa disponível, quando os pontos já atingiram a meta;
+  - antes pede confirmação ("Faça isso na frente do atendente…");
+  - depois mostra o comprovante em tela cheia na cor do programa: presente pulando, "RESGATADO" pulsando, o prêmio, "hh:mm, dd/mm/aaaa", "agora: hh:mm:ss" correndo e "Mostre esta tela ao atendente".
+- **Excluir meus dados:** só com `canManage`. Sem ele, o texto é "Para excluir seus dados, peça no estabelecimento."
+- **Adesão de um celular que já tem cartão, num navegador sem o cookie:** mostra a versão mínima (§4 "Pontuou (sem cookie)", sem o "+1").
+- **Wallet:**
+  - só o botão Google, e só no Android, enquanto a Apple está adiada;
+  - nos outros casos aparece a dica "adicione esta página à tela inicial".

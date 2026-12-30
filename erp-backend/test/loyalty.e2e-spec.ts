@@ -32,6 +32,7 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
   const tok: Record<string, string> = {};
   const tokens: Record<string, string> = {};
   const http = () => request(app.getHttpServer());
+  let anaBrowser: ReturnType<typeof request.agent>;
   const as = (t: string) => ({ Authorization: `Bearer ${t}` });
 
   const PROGRAM = {
@@ -443,7 +444,7 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
         .expect(200);
     });
 
-    it('enroll: consent and a valid mobile are required; same phone returns the same token', async () => {
+    it('enroll: consent and a valid mobile are required; same phone from another browser gets the minimal view only', async () => {
       await http()
         .post(`${pub}/${slugs.a}/enroll`)
         .send({ name: 'Ana', phone: '31988887777', consent: false })
@@ -452,16 +453,39 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
         .post(`${pub}/${slugs.a}/enroll`)
         .send({ name: 'Ana', phone: '3133334444', consent: true })
         .expect(400);
-      const r1 = await http()
+      anaBrowser = request.agent(app.getHttpServer());
+      const r1 = await anaBrowser
         .post(`${pub}/${slugs.a}/enroll`)
         .send({ name: 'Ana Lima', phone: '31988887777', consent: true })
         .expect(200);
-      const r2 = await http()
+      expect(r1.body.created).toBe(true);
+      const cookie = String(r1.headers['set-cookie']);
+      expect(cookie).toContain(`lfc_${slugs.a}=${r1.body.token}`);
+      expect(cookie).toMatch(/HttpOnly/i);
+      expect(cookie).toMatch(/SameSite=Lax/i);
+      // The enrolling browser (cookie) gets its token back.
+      const own = await anaBrowser
         .post(`${pub}/${slugs.a}/enroll`)
         .send({ name: 'Ana', phone: '(31) 98888-7777', consent: true })
         .expect(200);
-      expect(r1.body.created).toBe(true);
-      expect(r2.body).toEqual({ token: r1.body.token, created: false });
+      expect(own.body).toEqual({ token: r1.body.token, created: false });
+      // Ômega: anyone else typing Ana's phone sees initial + points, never the token, and gets no cookie.
+      const r2 = await http()
+        .post(`${pub}/${slugs.a}/enroll`)
+        .send({ name: 'Outra', phone: '(31) 98888-7777', consent: true })
+        .expect(200);
+      expect(r2.body).toEqual({
+        created: false,
+        minimal: {
+          initial: 'A.',
+          points: 0,
+          goal: 3,
+          progressText: '0/3 — faltam 3 pro prêmio',
+        },
+        wallet: { google: null },
+      });
+      expect(r2.headers['set-cookie']).toBeUndefined();
+      expect(JSON.stringify(r2.body)).not.toContain(r1.body.token);
       tokens.ana = r1.body.token;
     });
 
@@ -479,16 +503,34 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
           progressText: '0/3 — faltam 3 pro prêmio',
         },
         wallet: { google: null, apple: null },
+        canManage: false, // the link alone, without the card cookie
       });
       expect(JSON.stringify(r.body)).not.toContain('98888');
+      const mine = await anaBrowser
+        .get(`${pub}/${slugs.a}/cards/${tokens.ana}`)
+        .expect(200);
+      expect(mine.body.canManage).toBe(true);
+      const me = await anaBrowser.get(`${pub}/${slugs.a}/me`).expect(200);
+      expect(me.body).toMatchObject({
+        canManage: true,
+        card: { firstName: 'Ana' },
+      });
+      await http().get(`${pub}/${slugs.a}/me`).expect(404);
       await http().get(`${pub}/${slugs.b}/cards/${tokens.ana}`).expect(404);
       await http()
         .get(`${pub}/${slugs.a}/cards/${'x'.repeat(43)}`)
         .expect(404);
     });
 
-    it('LGPD delete from the web card: link dies; re-enrolling makes a new card', async () => {
-      await http().delete(`${pub}/${slugs.a}/cards/${tokens.ana}`).expect(200);
+    it('LGPD delete from the web card: only with the card cookie; link dies; re-enrolling makes a new card', async () => {
+      // Ômega: re-enrollment without the cookie must not allow deleting someone else's card.
+      const refused = await http()
+        .delete(`${pub}/${slugs.a}/cards/${tokens.ana}`)
+        .expect(403);
+      expect(refused.body.code).toBe('COOKIE_REQUIRED');
+      await anaBrowser
+        .delete(`${pub}/${slugs.a}/cards/${tokens.ana}`)
+        .expect(200);
       await http().get(`${pub}/${slugs.a}/cards/${tokens.ana}`).expect(404);
       const again = await http()
         .post(`${pub}/${slugs.a}/enroll`)

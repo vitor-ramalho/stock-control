@@ -1,6 +1,12 @@
 import type { MovementOrigin, RuleType } from '../types/loyalty';
 
-export const ORIGIN_LABEL: Record<MovementOrigin, string> = { manual: 'Manual', caixa: 'Caixa', agendador: 'Agendador' };
+export const ORIGIN_LABEL: Record<MovementOrigin, string> = {
+  manual: 'Manual',
+  caixa: 'Caixa',
+  agendador: 'Agendador',
+  qr: 'QR',
+  web: 'Cliente',
+};
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

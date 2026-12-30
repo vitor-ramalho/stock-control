@@ -25,6 +25,11 @@ export class LoyaltyProgram {
   @Column({ type: 'varchar', nullable: true }) relevantText: string | null;
   @Column({ type: 'varchar', nullable: true }) contactText: string | null;
   @Column({ type: 'varchar', nullable: true }) termsText: string | null;
+  /** v1.3: secret of the printed QR; never leaves the API (only inside the QR image). */
+  @Column({ type: 'varchar', select: false }) qrKey: string;
+  @Column({ type: 'timestamptz' }) qrRotatedAt: Date;
+  @Column('int') cooldownHours: number;
+  @Column('boolean') locationCheck: boolean;
   @CreateDateColumn() createdAt: Date;
   @UpdateDateColumn() updatedAt: Date;
 }

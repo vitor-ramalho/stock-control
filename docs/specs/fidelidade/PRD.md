@@ -151,3 +151,51 @@ O tenant só-Fidelidade opera o balcão inteiro pelo celular. Os GIFs mostram os
 - Q4, Q5 (URL https validada no DTO), Q6, Q7 aprovados.
 - LGPD: a exclusão anonimiza nome e telefone; uma nova adesão com o mesmo celular cria um cartão novo.
 - `/f/<slug>`: rate limit por IP na adesão; token do cartão web com ≥128 bits, não enumerável (256 bits aleatórios).
+
+## Delta v1.3 (30/12/2026, CONTRACT emenda v1.3, aguardando ok do Ômega)
+
+A 1ª versão comercial passa a ser um **QR impresso e fixo + o cartão do cliente**. O estabelecimento não opera tela nenhuma. O painel e o crédito manual ficam no código, mas não são requisito da v1. A Apple fica adiada: nesta versão a Wallet é só Google, e o iPhone usa o cartão web.
+
+**Regras novas**
+- **R11. QR fixo:**
+  - um por programa, em `/f?e=<slug>&q=<qrKey>` (o front é export estático);
+  - a `qrKey` tem 256 bits e nunca sai da API, só dentro da imagem;
+  - a softV gira a chave pelo backoffice, e o QR antigo dá `QR_INVALID`.
+- **R12. Identidade por cookie:** é o cookie httpOnly `lfc_<slug>`, gravado na adesão. Sem cookie, a página pede o celular:
+  - celular com cartão: credita e mostra a versão mínima (inicial e pontos), sem token e sem cookie;
+  - celular sem cartão: nome + consentimento fazem a adesão, creditam o 1º ponto e gravam o cookie.
+- **R13. Leitura vale sempre 1 ponto:** com `sourceRef` = `qr:<uuid>` e origem `qr`.
+- **R14. Antifoto:**
+  - **cooldown** por cartão: `cooldownHours`, padrão 12, só nos créditos `qr` → 409 `COOLDOWN` com `nextAt`;
+  - **localização:** quando o programa tem lat/lng e `locationCheck` (ligado por padrão), a leitura só vale dentro de `raio + 200 m`. Sem posição → 403 `LOCATION_REQUIRED`; longe → 403 `TOO_FAR`. A posição não é guardada;
+  - **1 cartão por dispositivo por cooldown:** cookie `lf_dev`, guardado como hash na movimentação → 409 `DEVICE_LIMIT`;
+  - **rate limit por IP:** 10 escritas/min;
+  - o cooldown e o limite por dispositivo são checados sob lock (cartão + advisory do dispositivo), então leituras simultâneas não passam juntas.
+- **R15. Resgate pelo cliente:**
+  - "Resgatar agora" no cartão web, só com o cookie;
+  - origem `web`, idempotente por `requestId`;
+  - mostra um comprovante grande e animado ("RESGATADO — prêmio — hh:mm, data"), com um relógio correndo.
+- **R16. Exclusão LGPD pelo cliente:** só com o cookie (`DELETE /me` ou `/cards/:token` com o cookie igual). Sem ele: "peça a exclusão no estabelecimento".
+- **R17. A re-adesão de um celular que já tem cartão, num navegador sem o cookie,** devolve só a versão mínima. Ela não revela o token, não grava cookie e não permite excluir.
+- **R18. API interna** (formato do Davi):
+  - `GET/PUT /internal/admin/v1/tenants/:id/loyalty/program` → `{program|null, slug}`, sem `qrKey`;
+  - `POST …/rotate-qr` → `{rotatedAt}`;
+  - `…/qr.png` (só o QR, 1200 px) e `…/qr.pdf` (cartaz A5) como attachment;
+  - erros: 404 `TENANT_NOT_FOUND`/`PROGRAM_NOT_CONFIGURED`, 400 `VALIDATION_ERROR`.
+- **R19. Google:** `merchantLocations` na classe e no objeto, que dispara as Nearby notifications. O link do passe aponta para `/f/cartao?e=<slug>`, sem token.
+
+**Critérios de aceite novos** (cobertos em `test/loyalty-qr.e2e-spec.ts`, 19 testes):
+- scan sem cookie → `need_phone` → `need_enroll` → crédito com cookie;
+- 2ª leitura → `COOLDOWN`;
+- mesmo dispositivo e 2º cartão → `DEVICE_LIMIT`;
+- 6 leituras simultâneas → exatamente 1 crédito;
+- 1 dispositivo e 2 cartões simultâneos → 1 crédito + `DEVICE_LIMIT`;
+- longe → `TOO_FAR`; sem posição → `LOCATION_REQUIRED`;
+- resgate sem cookie → 403; abaixo da meta → 409; repetido → `duplicate`;
+- rotate invalida o QR antigo;
+- API interna no formato do contrato.
+Em `test/loyalty.e2e-spec.ts`: re-adesão sem cookie não expõe token e não exclui.
+
+**Pendências de contrato** (pedidas ao Ômega):
+- (a) `lastEvents.origin` passa a incluir `qr` e `web`;
+- (b) o `qr.png` sai sem texto e sem logo, e o `qr.pdf` sai sem logo na v1.

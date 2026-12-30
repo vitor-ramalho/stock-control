@@ -1,4 +1,5 @@
 import {
+  distanceM,
   pointsFor,
   progressText,
   redeemCost,
@@ -37,5 +38,14 @@ describe('loyalty rules', () => {
   it('progress copy', () => {
     expect(progressText(8, 10)).toBe('8/10 — faltam 2 pro prêmio');
     expect(progressText(10, 10)).toBe('10/10 — prêmio liberado!');
+  });
+
+  it('distanceM: ~111 m per 0.001° of latitude, 0 for the same point', () => {
+    const shop = { lat: -19.9245, lng: -43.9352 };
+    expect(distanceM(shop, shop)).toBe(0);
+    expect(distanceM(shop, { lat: -19.9255, lng: -43.9352 })).toBeCloseTo(
+      111,
+      0,
+    );
   });
 });

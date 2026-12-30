@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpException,
@@ -11,15 +12,20 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import type { Request, Response } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
 import { createRateLimiter } from '../../common/rate-limit';
-import { EnrollDto } from './dto/loyalty.dto';
+import { EnrollDto, ScanDto, SelfRedeemDto } from './dto/loyalty.dto';
+import { safeEqualHex } from '../integrations/signature';
+import { LoyaltyLedgerService } from './loyalty-ledger.service';
+import { distanceM, LOCATION_SLACK_M } from './loyalty-rules';
 import { ApplePassService } from './apple-pass.service';
 import { GoogleWalletService } from './google-wallet.service';
 import {
   firstName,
   maskPhone,
+  PassData,
   passProgress,
   publicProgram,
 } from './loyalty-view';
@@ -42,6 +48,46 @@ function guard(req: Request, res: Response, limiter: (k: string) => boolean) {
     throw new HttpException('Too many requests', 429);
 }
 
+// v1.3 identity: the card cookie, written only by the browser that enrolled (or scanned and enrolled).
+const cardCookie = (slug: string) => `lfc_${slug}`;
+// v1.3 anti-photo: one card per device cookie per cooldown.
+const DEVICE_COOKIE = 'lf_dev';
+const COOKIE_MAX_AGE = 400 * 24 * 3600_000; // Chrome's cap
+
+function readCookie(req: Request, name: string): string | null {
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) {
+      try {
+        return decodeURIComponent(part.slice(i + 1).trim()) || null;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+function setCookie(res: Response, name: string, value: string) {
+  res.cookie(name, value, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: COOKIE_MAX_AGE,
+  });
+}
+
+/** Re-enrollment or scan by phone from a browser without the card cookie: no token, no name. */
+function minimalCard(d: PassData) {
+  return {
+    initial: `${firstName(d.card.customerName).charAt(0).toUpperCase()}.`,
+    points: d.card.points,
+    goal: d.program.goal,
+    progressText: passProgress(d),
+  };
+}
+
 /** No login: enrollment page and web card (`/f?e=<slug>`, `/f/cartao?e=&t=`). */
 @Controller('public/loyalty')
 @Public()
@@ -50,7 +96,42 @@ export class PublicLoyaltyController {
     private readonly loyalty: LoyaltyService,
     private readonly google: GoogleWalletService,
     private readonly apple: ApplePassService,
+    private readonly ledger: LoyaltyLedgerService,
   ) {}
+
+  /** The card of this browser's cookie for the slug, if still active. */
+  private async cookieCard(req: Request, slug: string, tenantId: string) {
+    const token = readCookie(req, cardCookie(slug));
+    if (!token) return null;
+    return this.loyalty.passData({ tenantId, authToken: token });
+  }
+
+  private async cardView(slug: string, d: PassData, canManage: boolean) {
+    const available = await this.loyalty.available(d.program.tenantId);
+    return {
+      available,
+      tenantName: d.tenantName,
+      program: publicProgram(d.program),
+      card: {
+        firstName: firstName(d.card.customerName),
+        phoneMasked: maskPhone(d.card.phoneE164),
+        points: d.card.points,
+        goal: d.program.goal,
+        progressText: passProgress(d),
+        serial: d.card.serial,
+      },
+      /** Ômega: redeem and LGPD exclusion only from the browser holding the card cookie. */
+      canManage,
+      // Decision 4: while paused no new pass is handed out; the existing one stays in the Wallet.
+      wallet: {
+        google: available ? this.google.saveUrl(d) : null,
+        apple:
+          available && this.apple.config
+            ? appleUrl(slug, d.card.authToken)
+            : null,
+      },
+    };
+  }
 
   private async cardData(slug: string, token: string) {
     const tenant = await this.loyalty.tenantBySlug(slug);
@@ -78,6 +159,8 @@ export class PublicLoyaltyController {
       available: true,
       tenantName: tenant.name,
       program: publicProgram(program),
+      /** This browser already holds a card here (a scan credits it straight away). */
+      hasCard: !!(await this.cookieCard(req, slug, tenant.id)),
     };
   }
 
@@ -91,7 +174,170 @@ export class PublicLoyaltyController {
   ) {
     guard(req, res, writeLimited);
     const { card, created } = await this.loyalty.enroll(slug, dto);
-    return { token: card.authToken, created };
+    const own = readCookie(req, cardCookie(slug));
+    if (created || (own && safeEqualHex(own, card.authToken))) {
+      setCookie(res, cardCookie(slug), card.authToken);
+      return { token: card.authToken, created };
+    }
+    // Ômega: a phone that already has a card, from a browser without its cookie → minimal view only.
+    const d = await this.loyalty.passData({ cardId: card.id });
+    if (!d) throw new NotFoundException('Cartão não encontrado');
+    return {
+      created: false,
+      minimal: minimalCard(d),
+      wallet: { google: this.google.saveUrl(d) },
+    };
+  }
+
+  /**
+   * v1.3 printed QR. Identity: card cookie → credit; else phone: card → credit (minimal view, no cookie);
+   * no card → name + consent enrolls (cookie) and credits the first point. Location and the device
+   * cookie are checked before any write; cooldown and device limit inside the ledger, under locks.
+   */
+  @Post(':slug/scan')
+  @HttpCode(200)
+  async scan(
+    @Param('slug') slug: string,
+    @Body() dto: ScanDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    guard(req, res, writeLimited);
+    const tenant = await this.loyalty.tenantBySlug(slug);
+    const program = await this.loyalty.programWithQrKey(tenant.id);
+    if (!program || !safeEqualHex(program.qrKey, dto.qrKey)) {
+      throw new NotFoundException({
+        code: 'QR_INVALID',
+        message: 'QR inválido ou substituído. Peça o QR atual no balcão.',
+      });
+    }
+    await this.ledger.assertAccess(tenant.id);
+    if (program.locationCheck && program.lat != null && program.lng != null) {
+      if (dto.lat == null || dto.lng == null) {
+        throw new ForbiddenException({
+          code: 'LOCATION_REQUIRED',
+          message:
+            'Permita a localização para pontuar: ela confirma que você está na loja.',
+        });
+      }
+      const far = distanceM(
+        { lat: program.lat, lng: program.lng },
+        { lat: dto.lat, lng: dto.lng },
+      );
+      if (far > program.radiusM + LOCATION_SLACK_M) {
+        throw new ForbiddenException({
+          code: 'TOO_FAR',
+          message: 'Você parece longe da loja. Pontue quando estiver lá.',
+        });
+      }
+    }
+
+    let device = readCookie(req, DEVICE_COOKIE);
+    if (!device || device.length < 22) {
+      device = randomBytes(16).toString('base64url');
+      setCookie(res, DEVICE_COOKIE, device);
+    }
+
+    let d = await this.cookieCard(req, slug, tenant.id);
+    let full = !!d;
+    if (!d) {
+      if (!dto.phone) return { status: 'need_phone' as const };
+      const cardId = await this.loyalty.cardIdByPhone(tenant.id, dto.phone);
+      if (cardId) d = await this.loyalty.passData({ cardId });
+      else {
+        if (!dto.name || dto.consent !== true) {
+          return { status: 'need_enroll' as const };
+        }
+        const { card } = await this.loyalty.enroll(slug, {
+          name: dto.name,
+          phone: dto.phone,
+          consent: true,
+        });
+        setCookie(res, cardCookie(slug), card.authToken);
+        d = await this.loyalty.passData({ cardId: card.id });
+        full = true;
+      }
+      if (!d) throw new NotFoundException('Cartão não encontrado');
+    }
+
+    const r = await this.ledger.qrCredit({
+      tenantId: tenant.id,
+      cardId: d.card.id,
+      deviceHash: createHash('sha256').update(device).digest('hex'),
+      sourceRef: `qr:${randomUUID()}`,
+    });
+    const after = {
+      ...d,
+      card: { ...d.card, points: r.points ?? d.card.points },
+    };
+    return {
+      status: 'credited' as const,
+      added: 1,
+      ...(full
+        ? {
+            card: (await this.cardView(slug, after, true)).card,
+            token: d.card.authToken,
+          }
+        : { minimal: minimalCard(after) }),
+      wallet: { google: this.google.saveUrl(after) },
+    };
+  }
+
+  /** The card of this browser's cookie (web card opened from a Wallet pass or without the token). */
+  @Get(':slug/me')
+  async me(
+    @Param('slug') slug: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    guard(req, res, viewLimited);
+    const tenant = await this.loyalty.tenantBySlug(slug);
+    const d = await this.cookieCard(req, slug, tenant.id);
+    if (!d) throw new NotFoundException('Cartão não encontrado');
+    return this.cardView(slug, d, true);
+  }
+
+  /** LGPD exclusion by the customer: only the browser holding the card cookie. */
+  @Delete(':slug/me')
+  async removeMe(
+    @Param('slug') slug: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    guard(req, res, writeLimited);
+    return this.deleteOwn(slug, readCookie(req, cardCookie(slug)), req, res);
+  }
+
+  /** v1.3: the customer redeems in front of the attendant; only with the card cookie. */
+  @Post(':slug/me/redeem')
+  @HttpCode(200)
+  async selfRedeem(
+    @Param('slug') slug: string,
+    @Body() dto: SelfRedeemDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    guard(req, res, writeLimited);
+    const tenant = await this.loyalty.tenantBySlug(slug);
+    const d = await this.cookieCard(req, slug, tenant.id);
+    if (!d) {
+      throw new ForbiddenException({
+        code: 'COOKIE_REQUIRED',
+        message: 'Resgate só no celular onde o cartão foi criado.',
+      });
+    }
+    const r = await this.ledger.redeem({
+      tenantId: tenant.id,
+      cardId: d.card.id,
+      sourceRef: `web:redeem:${dto.requestId}`,
+      origin: 'web',
+    });
+    return {
+      status: r.status,
+      reward: d.program.rewardDescription,
+      points: r.points,
+      redeemedAt: new Date().toISOString(),
+    };
   }
 
   @Get(':slug/cards/:token')
@@ -102,31 +348,9 @@ export class PublicLoyaltyController {
     @Res({ passthrough: true }) res: Response,
   ) {
     guard(req, res, viewLimited);
-    const tenant = await this.loyalty.tenantBySlug(slug);
-    const d = await this.loyalty.passData({
-      tenantId: tenant.id,
-      authToken: token,
-    });
-    if (!d) throw new NotFoundException('Cartão não encontrado');
-    const available = await this.loyalty.available(tenant.id);
-    return {
-      available,
-      tenantName: tenant.name,
-      program: publicProgram(d.program),
-      card: {
-        firstName: firstName(d.card.customerName),
-        phoneMasked: maskPhone(d.card.phoneE164),
-        points: d.card.points,
-        goal: d.program.goal,
-        progressText: passProgress(d),
-        serial: d.card.serial,
-      },
-      // Decision 4: while paused no new pass is handed out; the existing one stays in the Wallet.
-      wallet: {
-        google: available ? this.google.saveUrl(d) : null,
-        apple: available && this.apple.config ? appleUrl(slug, token) : null,
-      },
-    };
+    const { d } = await this.cardData(slug, token);
+    const own = readCookie(req, cardCookie(slug));
+    return this.cardView(slug, d, !!own && safeEqualHex(own, token));
   }
 
   /** Signed .pkpass (Apple, behind LOYALTY_APPLE_ENABLED); 404 while Apple is off or the program paused. */
@@ -159,7 +383,26 @@ export class PublicLoyaltyController {
     @Res({ passthrough: true }) res: Response,
   ) {
     guard(req, res, writeLimited);
+    return this.deleteOwn(slug, token, req, res);
+  }
+
+  /** Ômega: deletion only by the browser whose card cookie matches (re-enrolling never allows it). */
+  private async deleteOwn(
+    slug: string,
+    token: string | null,
+    req: Request,
+    res: Response,
+  ) {
+    const own = readCookie(req, cardCookie(slug));
+    if (!own || !token || !safeEqualHex(own, token)) {
+      throw new ForbiddenException({
+        code: 'COOKIE_REQUIRED',
+        message: 'Peça a exclusão dos seus dados no estabelecimento.',
+      });
+    }
     const tenant = await this.loyalty.tenantBySlug(slug);
-    return this.loyalty.deleteCard(tenant.id, { authToken: token });
+    const out = await this.loyalty.deleteCard(tenant.id, { authToken: token });
+    res.clearCookie(cardCookie(slug), { path: '/' });
+    return out;
   }
 }

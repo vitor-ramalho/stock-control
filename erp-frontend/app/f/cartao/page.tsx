@@ -1,37 +1,16 @@
 'use client';
 
-import { Suspense, useState, useSyncExternalStore } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import { toast } from 'sonner';
-import { HttpError, LoadFailed, Notice, publicFetch, PublicShell, Spinner } from '@/components/loyalty/public';
+import { Gift } from 'lucide-react';
+import { GoogleWalletButton, HttpError, LoadFailed, Notice, publicFetch, PublicShell, Spinner } from '@/components/loyalty/public';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { textOn } from '@/lib/loyalty';
-import type { PublicCardResponse } from '@/types/loyalty';
-
-const noop = () => () => {};
-
-function WalletButtons({ wallet }: { wallet: PublicCardResponse['wallet'] }) {
-  const android = useSyncExternalStore(noop, () => /android/i.test(navigator.userAgent), () => false);
-  const links = [
-    { href: wallet.apple, label: 'Adicionar à Apple Wallet' },
-    { href: wallet.google, label: 'Adicionar ao Google Wallet' },
-  ];
-  if (android) links.reverse();
-  const available = links.filter((l): l is { href: string; label: string } => !!l.href);
-  if (!available.length) return <p className="text-center text-sm text-muted-foreground">Guarde este link: ele é o seu cartão.</p>;
-  return (
-    <div className="space-y-2">
-      {available.map((l) => (
-        <Button key={l.label} asChild className="h-12 w-full">
-          <a href={l.href}>{l.label}</a>
-        </Button>
-      ))}
-    </div>
-  );
-}
+import type { PublicCardResponse, SelfRedeemResponse } from '@/types/loyalty';
 
 function SerialQr({ serial }: { serial: string }) {
   const qr = useQuery({
@@ -49,8 +28,48 @@ function SerialQr({ serial }: { serial: string }) {
   );
 }
 
-function CardView({ data: { available, program, card, wallet }, onDelete, deleting }: { data: PublicCardResponse; onDelete: () => void; deleting: boolean }) {
+/**
+ * v1.3 self-redeem receipt, shown to the attendant: big, animated, with a running clock so a screenshot
+ * of an old receipt is easy to tell apart.
+ */
+function Receipt({ r, color }: { r: SelfRedeemResponse; color: string }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const at = new Date(r.redeemedAt);
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 p-6 text-center" style={{ backgroundColor: color, color: textOn(color) }} role="alert">
+      <Gift className="h-24 w-24 animate-bounce" aria-hidden="true" />
+      <p className="animate-pulse text-5xl font-black tracking-wide">RESGATADO</p>
+      <p className="text-3xl font-bold break-words">{r.reward}</p>
+      <p className="text-2xl font-semibold">
+        {at.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}, {at.toLocaleDateString('pt-BR')}
+      </p>
+      <p className="font-mono text-lg tabular-nums opacity-80" aria-label="Hora atual">
+        agora: {now.toLocaleTimeString('pt-BR')}
+      </p>
+      <p className="text-sm opacity-80">Mostre esta tela ao atendente.</p>
+    </div>
+  );
+}
+
+function CardView({
+  data: { available, program, card, wallet, canManage },
+  onDelete,
+  deleting,
+  onRedeem,
+  redeeming,
+}: {
+  data: PublicCardResponse;
+  onDelete: () => void;
+  deleting: boolean;
+  onRedeem: () => void;
+  redeeming: boolean;
+}) {
   const [confirming, setConfirming] = useState(false);
+  const [confirmRedeem, setConfirmRedeem] = useState(false);
   const color = available ? program.color : '#6b7280';
   const fg = textOn(color);
 
@@ -80,7 +99,13 @@ function CardView({ data: { available, program, card, wallet }, onDelete, deleti
         </div>
         <SerialQr serial={card.serial} />
       </section>
-      <WalletButtons wallet={wallet} />
+      {canManage && available && card.points >= card.goal && (
+        <Button className="h-14 w-full bg-green-600 text-lg text-white hover:bg-green-700" disabled={redeeming} onClick={() => setConfirmRedeem(true)}>
+          <Gift aria-hidden="true" />
+          Resgatar agora
+        </Button>
+      )}
+      <GoogleWalletButton href={wallet.google} />
       {(program.termsText || program.contactText) && (
         <section className="space-y-3 rounded-lg border p-4 text-sm">
           {program.termsText && (
@@ -98,10 +123,22 @@ function CardView({ data: { available, program, card, wallet }, onDelete, deleti
         </section>
       )}
       <div className="text-center">
-        <button type="button" disabled={deleting} className="min-h-11 text-xs text-muted-foreground underline underline-offset-4" onClick={() => setConfirming(true)}>
-          Excluir meus dados
-        </button>
+        {canManage ? (
+          <button type="button" disabled={deleting} className="min-h-11 text-xs text-muted-foreground underline underline-offset-4" onClick={() => setConfirming(true)}>
+            Excluir meus dados
+          </button>
+        ) : (
+          <p className="text-xs text-muted-foreground">Para excluir seus dados, peça no estabelecimento.</p>
+        )}
       </div>
+      <ConfirmDialog
+        open={confirmRedeem}
+        onOpenChange={setConfirmRedeem}
+        onConfirm={onRedeem}
+        title="Resgatar agora?"
+        description={`Faça isso na frente do atendente: ${program.rewardDescription}. Seus pontos serão usados.`}
+        confirmText="Resgatar"
+      />
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
@@ -119,15 +156,31 @@ function WebCard() {
   const params = useSearchParams();
   const slug = params.get('e');
   const token = params.get('t');
-  const path = slug && token ? `${encodeURIComponent(slug)}/cards/${encodeURIComponent(token)}` : null;
+  // Without the token (link from a Wallet pass or the scan page) the card comes from the httpOnly cookie.
+  const base = slug ? encodeURIComponent(slug) : null;
+  const path = base ? (token ? `${base}/cards/${encodeURIComponent(token)}` : `${base}/me`) : null;
   const q = useQuery({
     queryKey: ['loyalty-card-public', path],
     queryFn: () => publicFetch<PublicCardResponse>(path as string),
     enabled: !!path,
     retry: false,
   });
+  const redeem = useMutation({
+    mutationFn: (requestId: string) =>
+      publicFetch<SelfRedeemResponse>(`${base}/me/redeem`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId }),
+      }),
+    onSuccess: () => q.refetch(),
+    onError: (e) => {
+      const code = e instanceof HttpError ? e.body.code : undefined;
+      toast.error(code === 'GOAL_NOT_REACHED' ? 'Ainda faltam pontos para o prêmio.' : 'Não foi possível resgatar. Tente novamente.');
+    },
+  });
   const remove = useMutation({
-    mutationFn: () => publicFetch<{ deleted: true }>(path as string, { method: 'DELETE' }),
+    mutationFn: () =>
+      publicFetch<{ deleted: true }>(`${base}/me`, { method: 'DELETE' }),
     // GAP: failed deletion is not in the contract.
     onError: () => toast.error('Não foi possível excluir. Tente novamente.'),
   });
@@ -136,7 +189,17 @@ function WebCard() {
   const body = () => {
     if (remove.isSuccess) return <Notice title="Seus dados foram excluídos." />;
     if (!path || status === 404) return <Notice title="Cartão não encontrado" />;
-    if (q.data) return <CardView data={q.data} onDelete={() => remove.mutate()} deleting={remove.isPending} />;
+    if (redeem.data && q.data) return <Receipt r={redeem.data} color={q.data.program.color} />;
+    if (q.data)
+      return (
+        <CardView
+          data={q.data}
+          onDelete={() => remove.mutate()}
+          deleting={remove.isPending}
+          onRedeem={() => redeem.mutate(crypto.randomUUID())}
+          redeeming={redeem.isPending}
+        />
+      );
     if (q.isError) return <LoadFailed error={q.error} retry={() => q.refetch()} />;
     return <Spinner />;
   };

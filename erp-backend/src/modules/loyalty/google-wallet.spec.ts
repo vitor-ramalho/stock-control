@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { createVerify, generateKeyPairSync } from 'crypto';
 import {
   GoogleWalletService,
@@ -49,7 +52,7 @@ const data = (over: Partial<PassData['card']> = {}): PassData => ({
     updatedAt: new Date(),
     ...over,
   },
-  cardUrl: 'https://caixa.softv.test/f/cartao?e=padaria&t=tok',
+  cardUrl: 'https://caixa.softv.test/f/cartao?e=padaria',
 });
 
 function decode(jwt: string) {
@@ -79,6 +82,39 @@ describe('GoogleWalletService', () => {
     expect(new GoogleWalletService().saveUrl(data())).toBeNull();
   });
 
+  it('reads email + key from LOYALTY_GOOGLE_SA_KEY_FILE (JSON) at runtime; bad file → not configured', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gw-'));
+    const file = join(dir, 'sa.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        client_email: 'sa@x.iam.gserviceaccount.com',
+        private_key: 'PEM',
+      }),
+    );
+    const base = {
+      LOYALTY_GOOGLE_ISSUER_ID: '1',
+      LOYALTY_GOOGLE_DEFAULT_LOGO_URL: 'https://softv.test/l.png',
+    };
+    expect(
+      googleConfigFromEnv({ ...base, LOYALTY_GOOGLE_SA_KEY_FILE: file }),
+    ).toMatchObject({
+      serviceAccountEmail: 'sa@x.iam.gserviceaccount.com',
+      privateKeyPem: 'PEM',
+    });
+    const bad = join(dir, 'bad.json');
+    writeFileSync(bad, '{"type":"nope"}');
+    expect(
+      googleConfigFromEnv({ ...base, LOYALTY_GOOGLE_SA_KEY_FILE: bad }),
+    ).toBeNull();
+    expect(
+      googleConfigFromEnv({
+        ...base,
+        LOYALTY_GOOGLE_SA_KEY_FILE: join(dir, 'missing.json'),
+      }),
+    ).toBeNull();
+  });
+
   it('save link carries an RS256 JWT signed by the service account with class + object', () => {
     const url = new GoogleWalletService().saveUrl(data())!;
     expect(url.startsWith(SAVE_URL)).toBe(true);
@@ -99,8 +135,9 @@ describe('GoogleWalletService', () => {
       issuerName: 'Padaria Central',
       hexBackgroundColor: '#aa3300',
       programLogo: { sourceUri: { uri: 'https://softv.test/logo.png' } },
-      locations: [{ latitude: -19.9, longitude: -43.9 }],
+      merchantLocations: [{ latitude: -19.9, longitude: -43.9 }],
     });
+    expect(cls).not.toHaveProperty('locations'); // deprecated: never triggers Nearby notifications
     expect(obj).toMatchObject({
       id: `${ENV.LOYALTY_GOOGLE_ISSUER_ID}.card-22222222-2222-4222-8222-222222222222`,
       classId: cls.id,
@@ -110,6 +147,10 @@ describe('GoogleWalletService', () => {
       barcode: {
         type: 'QR_CODE',
         value: '22222222-2222-4222-8222-222222222222',
+      },
+      merchantLocations: [{ latitude: -19.9, longitude: -43.9 }],
+      linksModuleData: {
+        uris: [{ uri: 'https://caixa.softv.test/f/cartao?e=padaria' }],
       },
     });
     expect(JSON.stringify(payload)).not.toContain('99999'); // never the phone

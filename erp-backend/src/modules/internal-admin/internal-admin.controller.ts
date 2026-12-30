@@ -17,7 +17,10 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { Response } from 'express';
+import { validationMessages } from '../../common/validation-messages';
 import { BackofficeService } from '../backoffice/backoffice.service';
 import { CreateTenantUserDto } from '../backoffice/dto/create-tenant-user.dto';
 import { SetModuleDto } from '../backoffice/dto/set-module.dto';
@@ -33,6 +36,13 @@ import { SubscriptionService } from '../entitlements/subscription.service';
 import { RecoverStuckEmissionsDto } from '../fiscal-documents/dto/recover-stuck-emissions.dto';
 import { FiscalDocumentsService } from '../fiscal-documents/fiscal-documents.service';
 import { IntegrationKeysService } from '../integrations/integration-keys.service';
+import { InternalProgramDto } from '../loyalty/dto/loyalty.dto';
+import { LoyaltyProgram } from '../loyalty/entities/loyalty-program.entity';
+import { qrPdf, qrPng, qrScanUrl } from '../loyalty/loyalty-qr-print';
+import {
+  LoyaltyService,
+  programNotConfigured,
+} from '../loyalty/loyalty.service';
 import { NfseService } from '../nfse/nfse.service';
 import { AdminActorInterceptor } from './admin-actor.interceptor';
 import {
@@ -77,7 +87,30 @@ export class InternalAdminController {
     private readonly nfse: NfseService,
     private readonly audit: BackofficeAuditService,
     private readonly fiscal: FiscalDocumentsService,
+    private readonly loyalty: LoyaltyService,
   ) {}
+
+  /** CONTRACT backoffice v1.3: the program as the admin edits it; the qrKey never leaves. */
+  private async loyaltyProgram(id: string) {
+    await this.admin.ensureTenant(id);
+    const [program, slug] = await Promise.all([
+      this.loyalty.getProgram(id),
+      this.loyalty.tenantSlug(id),
+    ]);
+    return { program: program ? programView(program) : null, slug };
+  }
+
+  /** Printed-QR data, 404 PROGRAM_NOT_CONFIGURED before the first PUT. */
+  private async qrSource(id: string) {
+    await this.admin.ensureTenant(id);
+    const [program, tenant] = await Promise.all([
+      this.loyalty.programWithQrKey(id),
+      this.loyalty.tenantInfo(id),
+    ]);
+    if (!program || !tenant?.slug) throw programNotConfigured();
+    const { slug } = tenant;
+    return { program, slug, url: qrScanUrl(slug, program.qrKey), tenant };
+  }
 
   @Get('health')
   health() {
@@ -163,6 +196,53 @@ export class InternalAdminController {
   @Get('tenants/:id/loyalty/summary')
   loyaltySummary(@Id() id: string) {
     return this.admin.loyaltySummary(id);
+  }
+
+  @Get('tenants/:id/loyalty/program')
+  getLoyaltyProgram(@Id() id: string) {
+    return this.loyaltyProgram(id);
+  }
+
+  @Put('tenants/:id/loyalty/program')
+  async putLoyaltyProgram(@Id() id: string, @Body() body: object) {
+    await this.admin.ensureTenant(id);
+    const dto = await validateProgram(body);
+    await this.loyalty.upsertProgram(id, dto);
+    return this.loyaltyProgram(id);
+  }
+
+  @Post('tenants/:id/loyalty/program/rotate-qr')
+  @HttpCode(200)
+  async rotateQr(@Id() id: string) {
+    await this.admin.ensureTenant(id);
+    return this.loyalty.rotateQr(id);
+  }
+
+  @Get('tenants/:id/loyalty/program/qr.png')
+  async qrPng(@Id() id: string, @Res() res: Response) {
+    const { slug, url } = await this.qrSource(id);
+    res
+      .set('Content-Type', 'image/png')
+      .set('Content-Disposition', `attachment; filename="qr-${slug}.png"`)
+      .set('Cache-Control', 'no-store')
+      .send(await qrPng(url));
+  }
+
+  @Get('tenants/:id/loyalty/program/qr.pdf')
+  async qrPdf(@Id() id: string, @Res() res: Response) {
+    const { program, slug, url, tenant } = await this.qrSource(id);
+    res
+      .set('Content-Type', 'application/pdf')
+      .set('Content-Disposition', `attachment; filename="qr-${slug}.pdf"`)
+      .set('Cache-Control', 'no-store')
+      .send(
+        qrPdf({
+          url,
+          programName: program.name,
+          tenantName: tenant.name,
+          color: program.color,
+        }),
+      );
   }
 
   @Get('tenants/:id/users')
@@ -302,4 +382,42 @@ export class InternalAdminController {
   removePlan(@Id() id: string) {
     return this.plans.remove(actor, id);
   }
+}
+
+function programView(p: LoyaltyProgram) {
+  return {
+    name: p.name,
+    logoUrl: p.logoUrl,
+    color: p.color,
+    ruleType: p.ruleType,
+    amountPerPointCents: p.amountPerPointCents,
+    goal: p.goal,
+    rewardDescription: p.rewardDescription,
+    redeemMode: p.redeemMode,
+    lat: p.lat,
+    lng: p.lng,
+    radiusM: p.radiusM,
+    cooldownHours: p.cooldownHours,
+    locationCheck: p.locationCheck,
+    updatedAt: p.updatedAt,
+  };
+}
+
+/**
+ * CONTRACT backoffice v1.3 answers 400 VALIDATION_ERROR here (other routes keep BAD_REQUEST), so the
+ * body is typed `object` (the global pipe skips it) and validated with the same whitelist rules.
+ */
+async function validateProgram(body: object): Promise<InternalProgramDto> {
+  const dto = plainToInstance(InternalProgramDto, body);
+  const errors = await validate(dto, {
+    whitelist: true,
+    forbidNonWhitelisted: true,
+  });
+  if (errors.length) {
+    throw new BadRequestException({
+      code: 'VALIDATION_ERROR',
+      message: validationMessages(errors),
+    });
+  }
+  return dto;
 }

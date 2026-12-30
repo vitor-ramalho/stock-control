@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createSign } from 'crypto';
+import { readFileSync } from 'fs';
 import { firstName, PassData, passProgress, ruleText } from './loyalty-view';
 
 export interface GoogleWalletConfig {
@@ -15,13 +16,48 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const API = 'https://walletobjects.googleapis.com/walletobjects/v1';
 export const SAVE_URL = 'https://pay.google.com/gp/v/save/';
 
+const keyFiles = new Map<string, { email: string; key: string } | null>();
+const log = new Logger('GoogleWallet');
+
+/**
+ * Service-account JSON read at runtime only (kept outside any repo); its content is never logged.
+ * Cached per path: config is read on every request.
+ */
+function serviceAccountFile(path: string) {
+  if (!keyFiles.has(path)) {
+    try {
+      const j = JSON.parse(readFileSync(path, 'utf8')) as {
+        client_email?: unknown;
+        private_key?: unknown;
+      };
+      keyFiles.set(
+        path,
+        typeof j.client_email === 'string' && typeof j.private_key === 'string'
+          ? { email: j.client_email, key: j.private_key }
+          : null,
+      );
+    } catch {
+      keyFiles.set(path, null);
+    }
+    if (!keyFiles.get(path)) {
+      log.warn(
+        'LOYALTY_GOOGLE_SA_KEY_FILE unreadable or not a service-account key',
+      );
+    }
+  }
+  return keyFiles.get(path) ?? null;
+}
+
 /** null = Google Wallet not configured: enrollment falls back to the web card (CONTRACT decision 5). */
 export function googleConfigFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): GoogleWalletConfig | null {
   const issuerId = env.LOYALTY_GOOGLE_ISSUER_ID;
-  const serviceAccountEmail = env.LOYALTY_GOOGLE_SA_EMAIL;
-  const key = env.LOYALTY_GOOGLE_SA_PRIVATE_KEY;
+  const file = env.LOYALTY_GOOGLE_SA_KEY_FILE
+    ? serviceAccountFile(env.LOYALTY_GOOGLE_SA_KEY_FILE)
+    : null;
+  const serviceAccountEmail = file?.email ?? env.LOYALTY_GOOGLE_SA_EMAIL;
+  const key = file?.key ?? env.LOYALTY_GOOGLE_SA_PRIVATE_KEY;
   const defaultLogoUrl = env.LOYALTY_GOOGLE_DEFAULT_LOGO_URL;
   if (!issuerId || !serviceAccountEmail || !key || !defaultLogoUrl) return null;
   return {
@@ -53,8 +89,11 @@ export const classId = (c: GoogleWalletConfig, tenantId: string) =>
 export const objectId = (c: GoogleWalletConfig, serial: string) =>
   `${c.issuerId}.card-${serial}`;
 
-/** Q4: `locations` is filled and documented; Google may not raise a geo notification from it. */
-function locations(d: PassData) {
+/**
+ * Nearby Passes notifications (Google, since 14/10/2025): `merchantLocations` on class and object, up to
+ * 10 each; the deprecated `locations` never triggers. Google picks radius, dwell time and the text.
+ */
+function merchantLocations(d: PassData) {
   const { lat, lng } = d.program;
   return lat != null && lng != null
     ? [{ latitude: lat, longitude: lng }]
@@ -75,7 +114,7 @@ export function loyaltyClass(c: GoogleWalletConfig, d: PassData) {
     hexBackgroundColor: d.program.color,
     reviewStatus: 'UNDER_REVIEW',
     countryCode: 'BR',
-    locations: locations(d),
+    merchantLocations: merchantLocations(d),
   };
 }
 
@@ -103,7 +142,7 @@ export function loyaltyObject(c: GoogleWalletConfig, d: PassData) {
     linksModuleData: active
       ? { uris: [{ id: 'cartao', uri: d.cardUrl, description: 'Meu cartão' }] }
       : undefined,
-    locations: locations(d),
+    merchantLocations: merchantLocations(d),
   };
 }
 
@@ -146,6 +185,17 @@ export class GoogleWalletService {
     return SAVE_URL + jwt;
   }
 
+  /** Creates the tenant's LoyaltyClass up front (smoke / publishing request); updates it if it exists. */
+  async ensureClass(d: PassData): Promise<'created' | 'updated' | 'disabled'> {
+    const c = this.config;
+    if (!c) return 'disabled';
+    const body = loyaltyClass(c, d);
+    const created = await this.call('POST', '/loyaltyClass', body, [409]);
+    if (created !== 409) return 'created';
+    await this.call('PATCH', `/loyaltyClass/${body.id}`, body);
+    return 'updated';
+  }
+
   /** Pushes the card's current state; a 404 means the customer never saved it (nothing to update). */
   async sync(d: PassData): Promise<'patched' | 'not_saved' | 'disabled'> {
     const c = this.config;
@@ -168,6 +218,7 @@ export class GoogleWalletService {
     method: string,
     path: string,
     body: object,
+    accept: number[] = [404],
   ): Promise<number> {
     const res = await fetch(`${API}${path}`, {
       method,
@@ -177,8 +228,16 @@ export class GoogleWalletService {
       },
       body: JSON.stringify(body),
     });
-    if (res.ok || res.status === 404) return res.status;
-    throw new WalletHttpError(res.status, `Google ${method} ${res.status}`);
+    if (res.ok || accept.includes(res.status)) return res.status;
+    // Google's error text (no credentials in it) helps debugging; it never contains the key.
+    const detail = await res
+      .json()
+      .then((j: { error?: { message?: string } }) => j.error?.message ?? '')
+      .catch(() => '');
+    throw new WalletHttpError(
+      res.status,
+      `Google ${method} ${res.status}${detail ? `: ${detail.slice(0, 300)}` : ''}`,
+    );
   }
 
   private async accessToken(): Promise<string> {

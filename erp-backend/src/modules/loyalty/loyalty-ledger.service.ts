@@ -52,6 +52,8 @@ interface Movement extends Actor {
   kind: MovementKind;
   sourceRef: string;
   reason?: string | null;
+  /** v1.3: sha256 of the scanning browser's device cookie (QR credits only). */
+  deviceHash?: string | null;
 }
 
 /**
@@ -106,6 +108,55 @@ export class LoyaltyLedgerService {
       if (!card) return { status: 'ignored', reason: 'NO_CARD' };
       return this.apply(m, card, { ...i, kind: 'credit' }, 'credited', () =>
         pointsFor(program, i.amountCents),
+      );
+    });
+  }
+
+  /**
+   * v1.3 printed-QR scan: always 1 point. Anti-photo under locks, so concurrent scans cannot slip past:
+   * one QR credit per card per cooldown, and one card per device per cooldown. The device lock is
+   * always taken before the card lock (no other path takes it), so lock order stays deadlock-free.
+   */
+  async qrCredit(i: {
+    tenantId: string;
+    cardId: string;
+    deviceHash: string;
+    sourceRef: string;
+  }): Promise<LedgerResult> {
+    await this.assertAccess(i.tenantId);
+    return this.ds.transaction(async (m) => {
+      const program = await m.findOneOrFail(LoyaltyProgram, {
+        where: { tenantId: i.tenantId },
+      });
+      await m.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+        `loyalty-device:${i.tenantId}:${i.deviceHash}`,
+      ]);
+      const card = await this.lockCard(m, i.tenantId, { cardId: i.cardId });
+      if (!card) throw new NotFoundException('Cartão não encontrado');
+      const window = `${program.cooldownHours} hours`;
+      const [last] = await m.query<{ cardId: string; nextAt: Date }[]>(
+        `SELECT "cardId", "createdAt" + $4::interval AS "nextAt" FROM loyalty_movements
+         WHERE "tenantId" = $1 AND kind = 'credit' AND origin = 'qr'
+           AND ("cardId" = $2 OR "deviceHash" = $3) AND "createdAt" > now() - $4::interval
+         ORDER BY ("cardId" = $2) DESC, "createdAt" DESC LIMIT 1`,
+        [i.tenantId, card.id, i.deviceHash, window],
+      );
+      if (last) {
+        const same = last.cardId === card.id;
+        throw new ConflictException({
+          code: same ? 'COOLDOWN' : 'DEVICE_LIMIT',
+          nextAt: last.nextAt,
+          message: same
+            ? 'Você já pontuou agora há pouco. Volte mais tarde!'
+            : 'Este celular já pontuou outro cartão agora há pouco.',
+        });
+      }
+      return this.apply(
+        m,
+        card,
+        { ...i, kind: 'credit', origin: 'qr' },
+        'credited',
+        () => 1,
       );
     });
   }
@@ -282,8 +333,8 @@ export class LoyaltyLedgerService {
     const balance = card.points + d;
     const inserted = await m.query<unknown[]>(
       `INSERT INTO loyalty_movements
-         ("tenantId","cardId",kind,origin,points,"balanceAfter","sourceRef",reason,"actorUserId")
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         ("tenantId","cardId",kind,origin,points,"balanceAfter","sourceRef",reason,"actorUserId","deviceHash")
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
        ON CONFLICT ("tenantId","sourceRef",kind) DO NOTHING RETURNING id`,
       [
         mv.tenantId,
@@ -295,6 +346,7 @@ export class LoyaltyLedgerService {
         mv.sourceRef,
         mv.reason ?? null,
         mv.actorUserId ?? null,
+        mv.deviceHash ?? null,
       ],
     );
     if (!inserted.length)

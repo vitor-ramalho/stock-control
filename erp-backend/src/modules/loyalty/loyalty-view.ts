@@ -54,5 +54,7 @@ export function publicProgram(p: LoyaltyProgram) {
     ruleText: ruleText(p),
     termsText: p.termsText,
     contactText: p.contactText,
+    /** v1.3: the scan page asks for the browser position before crediting. */
+    locationRequired: p.locationCheck && p.lat != null && p.lng != null,
   };
 }

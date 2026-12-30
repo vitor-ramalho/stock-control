@@ -79,9 +79,14 @@ export class LoyaltyService {
         lat: dto.lat ?? null,
         lng: dto.lng ?? null,
         radiusM: dto.radiusM ?? current?.radiusM ?? 100,
-        relevantText: dto.relevantText ?? null,
-        contactText: dto.contactText ?? null,
-        termsText: dto.termsText ?? null,
+        cooldownHours: dto.cooldownHours ?? current?.cooldownHours ?? 12,
+        locationCheck: dto.locationCheck ?? current?.locationCheck ?? true,
+        // The backoffice body (CONTRACT v1.3) has no texts: omitted keeps them, null clears them.
+        relevantText: keep(dto.relevantText, current?.relevantText),
+        contactText: keep(dto.contactText, current?.contactText),
+        termsText: keep(dto.termsText, current?.termsText),
+        // v1.3: the first save creates the printed-QR secret.
+        ...(current ? {} : { qrKey: newCardToken(), qrRotatedAt: new Date() }),
       });
       // Look, goal or location changed: every pass in the Wallet is re-pushed.
       await m.query(
@@ -96,6 +101,26 @@ export class LoyaltyService {
       );
       return saved;
     });
+  }
+
+  /** v1.3: a new printed-QR secret; the old QR stops working at once. */
+  async rotateQr(tenantId: string): Promise<{ rotatedAt: Date }> {
+    const [rows] = await this.ds.query<[{ qrRotatedAt: Date }[], number]>(
+      `UPDATE loyalty_programs SET "qrKey" = $2, "qrRotatedAt" = now()
+       WHERE "tenantId" = $1 RETURNING "qrRotatedAt"`,
+      [tenantId, newCardToken()],
+    );
+    if (!rows.length) throw programNotConfigured();
+    return { rotatedAt: rows[0].qrRotatedAt };
+  }
+
+  /** The program with its qrKey (select:false elsewhere), for the QR image and the scan check. */
+  programWithQrKey(tenantId: string) {
+    return this.ds.manager
+      .createQueryBuilder(LoyaltyProgram, 'p')
+      .addSelect('p.qrKey')
+      .where('p.tenantId = :tenantId', { tenantId })
+      .getOne();
   }
 
   /** Digits search the phone, anything else the name. Deleted (anonymized) cards never show. */
@@ -157,6 +182,16 @@ export class LoyaltyService {
     };
   }
 
+  async tenantInfo(
+    tenantId: string,
+  ): Promise<{ name: string; slug: string | null } | null> {
+    const [t] = await this.ds.query<{ name: string; slug: string | null }[]>(
+      `SELECT name, slug FROM tenants WHERE id = $1`,
+      [tenantId],
+    );
+    return t ?? null;
+  }
+
   async tenantSlug(tenantId: string): Promise<string | null> {
     const [t] = await this.ds.query<{ slug: string | null }[]>(
       `SELECT slug FROM tenants WHERE id = $1`,
@@ -174,16 +209,28 @@ export class LoyaltyService {
     return t;
   }
 
+  /** Active card id for a phone (v1.3 scan without the card cookie). */
+  async cardIdByPhone(tenantId: string, raw: string): Promise<string | null> {
+    const phone = brMobileE164(raw);
+    if (!phone) {
+      throw new BadRequestException({
+        code: 'INVALID_PHONE',
+        message: 'Informe um celular válido com DDD',
+      });
+    }
+    const card = await this.ds.manager.findOne(LoyaltyCard, {
+      where: { tenantId, phoneE164: phone, status: 'active' },
+      select: { id: true },
+    });
+    return card?.id ?? null;
+  }
+
   /** R7 + R10: the only way a card is born. Same phone in the same tenant → the existing card. */
   async enroll(slug: string, dto: EnrollDto) {
     const tenant = await this.tenantBySlug(slug);
     await this.ledger.assertAccess(tenant.id);
     const program = await this.getProgram(tenant.id);
-    if (!program)
-      throw new NotFoundException({
-        code: 'PROGRAM_NOT_CONFIGURED',
-        message: 'Programa não configurado',
-      });
+    if (!program) throw programNotConfigured();
     const phone = brMobileE164(dto.phone);
     if (!phone) {
       throw new BadRequestException({
@@ -291,16 +338,30 @@ export class LoyaltyService {
       tenantName: tenant.name,
       program,
       card,
-      cardUrl: webCardUrl(tenant.slug, card.authToken),
+      cardUrl: webCardUrl(tenant.slug),
     };
   }
 }
 
-export function webCardUrl(slug: string, token: string) {
+export const programNotConfigured = () =>
+  new NotFoundException({
+    code: 'PROGRAM_NOT_CONFIGURED',
+    message: 'Programa não configurado',
+  });
+
+const keep = <T>(v: T | null | undefined, current: T | null | undefined) =>
+  v !== undefined ? v : (current ?? null);
+
+/**
+ * Web card link. Without the token it opens the card of the browser's httpOnly cookie, which is what a
+ * Wallet pass links to: a pass saved from the minimal view must not carry the card token (Ômega).
+ */
+export function webCardUrl(slug: string, token?: string) {
   const base = (
     process.env.LOYALTY_PUBLIC_WEB_URL ||
     process.env.FRONTEND_URL ||
     'http://localhost:3001'
   ).replace(/\/$/, '');
-  return `${base}/f/cartao?e=${encodeURIComponent(slug)}&t=${encodeURIComponent(token)}`;
+  const t = token ? `&t=${encodeURIComponent(token)}` : '';
+  return `${base}/f/cartao?e=${encodeURIComponent(slug)}${t}`;
 }

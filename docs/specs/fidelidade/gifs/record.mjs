@@ -10,7 +10,9 @@ import { execSync } from 'child_process';
 const { GIFEncoder, quantize, applyPalette } = gifenc;
 const OUT = process.argv[2];
 const ONLY = process.argv.slice(3);
-const WEB = 'http://localhost:3101';
+const WEB = process.env.WEB || 'http://localhost:3111';
+const API = process.env.API || 'http://localhost:3110/api';
+const IA = API.replace(/\/api$/, '') + '/internal/admin/v1';
 const PSQL = 'psql postgresql://postgres:postgres@localhost:55432/erp_fidelidade_dev -tAc';
 const sql = (q) => execSync(`${PSQL} "${q.replace(/"/g, '\\"')}"`).toString().trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -49,7 +51,87 @@ async function typeSlow(rec, locator, text) {
   await rec.snap(700);
 }
 
+// Dev-only internal token, read from the backend .env (never printed).
+const envFile = process.env.BACKEND_ENV;
+const iaToken = envFile ? /^ADMIN_INTERNAL_TOKEN=(.+)$/m.exec(fs.readFileSync(envFile, 'utf8'))?.[1] : null;
+const ia = (p) => fetch(`${IA}${p}`, { headers: { Authorization: `Bearer ${iaToken}`, 'X-Admin-Actor': 'gif@softv.test' } });
+const SHOP = { latitude: -19.9245, longitude: -43.9352 };
+const card = (html) => `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;font-family:-apple-system,Helvetica,Arial;background:#f8fafc">${html}</body></html>`;
+
 const flows = {
+  // CONTRACT v1.3: printed QR + customer card; the shop runs no UI.
+  async '06-v13-qr-impresso'(ctx, browser) {
+    const slug = 'cafe-fidelidade';
+    const tid = sql(`SELECT id FROM tenants WHERE slug='${slug}'`);
+    const plan = sql(`SELECT p.slug FROM tenant_subscriptions s JOIN plans p ON p.id=s."planId" WHERE s."tenantId"='${tid}'`);
+    const prog = await (await ia(`/tenants/${tid}/loyalty/program`)).json();
+    const pdf = Buffer.from(await (await ia(`/tenants/${tid}/loyalty/program/qr.pdf`)).arrayBuffer());
+    fs.writeFileSync(path.join(OUT, 'qr-cafe.pdf'), pdf);
+    execSync(`sips -s format png ${path.join(OUT, 'qr-cafe.pdf')} --out ${path.join(OUT, 'qr-cafe.png')}`, { stdio: 'ignore' });
+    const qrKey = sql(`SELECT "qrKey" FROM loyalty_programs WHERE "tenantId"='${tid}'`);
+    const scanUrl = `${WEB}/f?e=${slug}&q=${qrKey}`;
+
+    // 1) the company: Fidelidade-only plan, program configured by softV in the backoffice API.
+    const page0 = await ctx.newPage();
+    const r = new Rec(page0, '06-v13-qr-impresso');
+    const p = prog.program;
+    await page0.setContent(card(`<div style="padding:22px"><p style="color:#64748b;margin:0">softV backoffice → Caixa</p>
+      <h2 style="margin:6px 0 14px">Café da Praça</h2>
+      <p>Plano: <b>${plan}</b> (só Fidelidade, sem caixa nem PDV)</p>
+      <p style="color:#64748b">GET …/tenants/:id/loyalty/program</p>
+      <pre style="background:#0f172a;color:#e2e8f0;padding:12px;border-radius:8px;font-size:12px;white-space:pre-wrap">${JSON.stringify({ name: p.name, goal: p.goal, rewardDescription: p.rewardDescription, lat: p.lat, lng: p.lng, radiusM: p.radiusM, cooldownHours: p.cooldownHours, locationCheck: p.locationCheck }, null, 1)}</pre>
+      <p style="color:#64748b;font-size:13px">O estabelecimento não opera tela nenhuma: recebe só o QR impresso.</p></div>`));
+    await r.snap(3500);
+    // 2) the printed QR (qr.pdf from the backoffice API).
+    const img = fs.readFileSync(path.join(OUT, 'qr-cafe.png')).toString('base64');
+    await page0.setContent(card(`<div style="padding:16px;text-align:center"><p style="color:#64748b;margin:4px">QR impresso no balcão (qr.pdf)</p>
+      <img src="data:image/png;base64,${img}" style="width:350px;box-shadow:0 4px 18px #0003"/></div>`));
+    await r.snap(3500);
+
+    // 3) the customer scans, enrolls and scores (geolocation mocked at the shop).
+    const phone = await browser.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, locale: 'pt-BR', geolocation: SHOP, permissions: ['geolocation'] });
+    await hideDevOverlay(phone);
+    const pg = await phone.newPage();
+    r.page = pg;
+    await pg.goto(scanUrl);
+    await pg.getByLabel('Seu celular').waitFor(); await r.snap(1500);
+    await typeSlow(r, pg.getByLabel('Seu celular'), '31966660007');
+    await pg.getByRole('button', { name: 'Pontuar' }).click();
+    await pg.getByLabel('Nome', { exact: true }).waitFor(); await r.snap(1500);
+    await typeSlow(r, pg.getByLabel('Nome', { exact: true }), 'Clara Dias');
+    await pg.locator('input[type=checkbox]').check(); await r.snap(700);
+    await pg.getByRole('button', { name: 'Criar cartão e pontuar' }).click();
+    await pg.getByText('+1 ponto!').waitFor(); await sleep(600); await r.snap(3000);
+    // 4) a second scan right away: cooldown.
+    await pg.goto(scanUrl);
+    await pg.getByText('Você já pontuou agora há pouco').waitFor(); await r.snap(3000);
+    await phone.close();
+
+    // 5) a photo of the QR sent to someone far away: location check blocks.
+    const far = await browser.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, locale: 'pt-BR', geolocation: { latitude: -19.97, longitude: -43.95 }, permissions: ['geolocation'] });
+    await hideDevOverlay(far);
+    const fp = await far.newPage(); r.page = fp;
+    await fp.goto(scanUrl);
+    await fp.getByText('Você parece longe da loja').waitFor(); await r.snap(3000);
+    await far.close();
+
+    // 6) self-redeem with the receipt, from Bruno's phone (his card cookie; 10/10 points).
+    const ana = await browser.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, locale: 'pt-BR' });
+    await hideDevOverlay(ana);
+    const token = sql(`SELECT "authToken" FROM loyalty_cards WHERE "tenantId"='${tid}' AND "customerName"='Bruno Alves' AND status='active'`);
+    await ana.addCookies([{ name: `lfc_${slug}`, value: token, url: API.replace(/\/api$/, ''), httpOnly: true, sameSite: 'Lax' }]);
+    const ap = await ana.newPage(); r.page = ap;
+    await ap.goto(`${WEB}/f/cartao?e=${slug}`);
+    await ap.getByRole('button', { name: 'Resgatar agora' }).waitFor(); await r.snap(2200);
+    await ap.getByRole('button', { name: 'Resgatar agora' }).click(); await sleep(500); await r.snap(1800);
+    await ap.getByRole('alertdialog').getByRole('button', { name: 'Resgatar' }).click();
+    await ap.getByText('RESGATADO').waitFor();
+    for (let i = 0; i < 4; i++) await r.snap(700);
+    await r.snap(1500);
+    await ana.close();
+    r.save(); await page0.close();
+  },
+
   // Fidelidade-only company: login lands on /fidelidade, no PDV; tour of the tabs.
   async '01-empresa-so-fidelidade'(ctx) {
     const page = await ctx.newPage();
@@ -142,6 +224,12 @@ const flows = {
   },
 };
 
+async function hideDevOverlay(ctx) {
+  await ctx.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+    const st = document.createElement('style'); st.textContent = 'nextjs-portal{display:none!important}'; document.head.appendChild(st);
+  }));
+}
+
 const browser = await chromium.launch();
 try {
   fs.mkdirSync(OUT, { recursive: true });
@@ -152,10 +240,8 @@ try {
       mobile ? { viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, locale: 'pt-BR' }
              : { viewport: { width: 1280, height: 800 }, locale: 'pt-BR' },
     );
-    await ctx.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
-      const st = document.createElement('style'); st.textContent = 'nextjs-portal{display:none!important}'; document.head.appendChild(st);
-    }));
-    try { await fn(ctx); }
+    await hideDevOverlay(ctx);
+    try { await fn(ctx, browser); }
     catch (e) {
       const p = ctx.pages()[0];
       if (p) await p.screenshot({ path: path.join(OUT, `FAIL-${name}.png`) });

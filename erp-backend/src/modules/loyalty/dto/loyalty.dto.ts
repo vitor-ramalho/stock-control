@@ -1,3 +1,4 @@
+import { OmitType } from '@nestjs/mapped-types';
 import { Transform, Type } from 'class-transformer';
 import {
   Equals,
@@ -77,6 +78,17 @@ export class UpsertProgramDto {
   @Max(1000)
   radiusM?: number;
 
+  /** v1.3: one QR credit per card per cooldown (default 12 h). */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(720)
+  cooldownHours?: number;
+
+  /** v1.3: scans must come from within radius + 200 m (effective only with lat/lng). */
+  @IsOptional() @IsBoolean() locationCheck?: boolean;
+
   @Transform(emptyToNull)
   @IsOptional()
   @IsString()
@@ -137,4 +149,45 @@ export class EnrollDto {
   @IsBoolean()
   @Equals(true, { message: 'É preciso aceitar o uso dos dados' })
   consent: boolean;
+}
+
+/** Backoffice body (CONTRACT backoffice v1.3): the program fields without the panel texts. */
+export class InternalProgramDto extends OmitType(UpsertProgramDto, [
+  'relevantText',
+  'contactText',
+  'termsText',
+] as const) {}
+
+/** v1.3 printed-QR scan. Identity: card cookie, else phone (+ name/consent to enroll). */
+export class ScanDto {
+  @IsString() @MinLength(16) @MaxLength(64) qrKey: string;
+
+  @IsOptional() @IsString() @MaxLength(30) phone?: string;
+
+  @Transform(trim)
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(80)
+  name?: string;
+
+  @IsOptional() @IsBoolean() consent?: boolean;
+
+  @ValidateIf((o: ScanDto) => o.lat != null || o.lng != null)
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  lat?: number;
+
+  @ValidateIf((o: ScanDto) => o.lat != null || o.lng != null)
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  lng?: number;
+}
+
+export class SelfRedeemDto {
+  @IsUUID() requestId: string;
 }

@@ -1,7 +1,7 @@
 export type RuleType = 'per_visit' | 'per_amount';
 export type RedeemMode = 'reset' | 'subtract';
 export type MovementKind = 'credit' | 'reversal' | 'redeem' | 'adjust';
-export type MovementOrigin = 'manual' | 'caixa' | 'agendador';
+export type MovementOrigin = 'manual' | 'caixa' | 'agendador' | 'qr' | 'web';
 
 export interface PointsRule {
   ruleType: RuleType;
@@ -41,4 +41,21 @@ export function progressText(points: number, goal: number): string {
   return left > 0
     ? `${points}/${goal} — faltam ${left} pro prêmio`
     : `${points}/${goal} — prêmio liberado!`;
+}
+
+/** v1.3 location check: a scan counts within the program radius plus 200 m of GPS slack. */
+export const LOCATION_SLACK_M = 200;
+
+/** Great-circle distance in metres (haversine). */
+export function distanceM(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number },
+): number {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
 }

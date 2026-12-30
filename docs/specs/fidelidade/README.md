@@ -1,20 +1,37 @@
 # Cartão Fidelidade Digital (`fidelidade`)
 
-Cartão de pontos na carteira do celular (Google Wallet / Apple Wallet) ou num link web, sem app.
-O balcão credita por busca (celular ou nome) ou lendo o QR do cartão. Funciona sozinho (plano
-`fidelidade`) ou junto do Caixa: a venda do PDV ligada a um cliente credita, e o cancelamento estorna.
+**1ª versão comercial (CONTRACT emenda v1.3):**
+- O estabelecimento recebe só um **QR impresso e fixo**. Ele não opera tela nenhuma.
+- O cliente aponta a câmera, pontua e guarda o cartão:
+  - no **Google Wallet** (Android);
+  - ou no **cartão web**, com a dica "adicione à tela inicial" (iPhone e o resto).
+- A softV configura o programa e baixa o QR pelo backoffice.
+- Quem também tem Caixa ou Agendador pontua pelos ganchos: uma venda ligada a um cliente credita e o cancelamento estorna; o Agendador manda `loyalty-events`.
 
-Documentos: [PRD](./PRD.md) · [Tech plan](./TECHPLAN.md) · [Contrato de UI](./UI-CONTRACT.md) ·
-contrato entre produtos: `softv-admin-fidelidade/docs/specs/fidelidade/CONTRACT.md` §1–3 (v1.3).
+Documentos: [PRD](./PRD.md) (delta v1.3 no fim) · [Tech plan](./TECHPLAN.md) · [Contrato de UI](./UI-CONTRACT.md) (§4–5 = v1.3) · contratos em `softv-admin-fidelidade/docs/specs/fidelidade/CONTRACT.md` e `…/backoffice-unificado/CONTRACT.md` (emenda v1.3).
 
 ## Demonstração (dados semeados no banco local)
 
+**Fluxo v1.3:**
+1. a empresa só-Fidelidade;
+2. o QR impresso;
+3. o cliente escaneia, faz a adesão e pontua;
+4. a 2ª leitura é bloqueada pelo cooldown;
+5. uma leitura "longe" é bloqueada (geolocalização mockada no Playwright);
+6. o resgate pelo cliente, com o comprovante.
+
+![](./gifs/06-v13-qr-impresso.gif)
+
+Exemplo do QR impresso (`qr.pdf` renderizado): [qr-impresso-exemplo.png](./gifs/qr-impresso-exemplo.png)
+
+O painel do estabelecimento e os ganchos continuam no código. Não são requisito da v1:
+
 | | |
 |---|---|
-| Empresa só com Fidelidade: o login abre direto em `/fidelidade`, e o menu não tem PDV, Painel nem Relatórios | ![](./gifs/01-empresa-so-fidelidade.gif) |
-| Adesão pelo QR do balcão (`/f?e=<slug>`) até o cartão web | ![](./gifs/02-adesao.gif) |
-| Crédito manual por busca, desfazer (janela de 15 min) e resgate do prêmio | ![](./gifs/03-credito-desfazer-resgate.gif) |
-| Venda no PDV ligada à cliente credita R$ 62,50 = 6 pontos; o cancelamento da venda zera de novo | ![](./gifs/04-pdv-venda-e-cancelamento.gif) |
+| Empresa só com Fidelidade: o login abre em `/fidelidade`, e o menu não tem PDV | ![](./gifs/01-empresa-so-fidelidade.gif) |
+| Adesão pela página pública | ![](./gifs/02-adesao.gif) |
+| Painel: crédito manual por busca, desfazer e resgate | ![](./gifs/03-credito-desfazer-resgate.gif) |
+| Venda no PDV ligada à cliente credita (R$ 62,50 = 6 pontos); o cancelamento estorna | ![](./gifs/04-pdv-venda-e-cancelamento.gif) |
 | Módulo desligado: o painel e a página pública bloqueiam | ![](./gifs/05-modulo-desligado.gif) |
 
 Para reproduzir:
@@ -23,110 +40,129 @@ Para reproduzir:
    ```bash
    cd erp-backend && npm run seed:fidelidade
    ```
-2. Suba a API em `:3100` e o front em `:3101` com `NEXT_PUBLIC_API_URL=http://localhost:3100/api`.
+2. Suba a API (`PORT`) e o front com `NEXT_PUBLIC_API_URL=<API>/api`.
 3. Rode o gravador `gifs/record.mjs` (precisa de `playwright-core`, `gifenc` e `pngjs` numa pasta à parte):
    ```bash
-   node record.mjs <pasta-de-saída>
+   BACKEND_ENV=erp-backend/.env node record.mjs <saída>
    ```
+   - Grave o 06 sozinho, logo depois de um seed.
+   - Espere 1 min entre as gravações, por causa do rate limit de 10 escritas/min.
 
-O seed é só de desenvolvimento: recusa `NODE_ENV=production` e recria os tenants a cada execução. Login de todos os usuários: `<user>@<slug>.test` / `Demo@123`.
+O seed é só de desenvolvimento: recusa `NODE_ENV=production` e recria os tenants a cada execução. Login: `<user>@<slug>.test` / `Demo@123`.
 
-- `cafe-fidelidade` ("Café da Praça"):
-  - plano `fidelidade`;
-  - usuários `admin@` e `caixa@`;
-  - 3 cartões: Maria com 8 pontos, João com 3 e Ana com 10, pronta para resgatar.
-- `padaria-fidelidade` ("Padaria Pão Quente"):
-  - plano Essencial, com override `fidelidade` ligado;
-  - regra de R$ 10 por ponto;
-  - caixa aberto e cliente Carla Mendes, que tem cartão.
+- `cafe-fidelidade`:
+  - plano `fidelidade`, com lat/long e verificação de localização;
+  - cartões: Maria (8 pontos), João (3), Ana e Bruno (10, prontos para resgatar).
+- `padaria-fidelidade`:
+  - plano Essencial + override `fidelidade`, R$ 10 por ponto;
+  - caixa aberto e cliente Carla, que tem cartão.
 
-## Ligar para um cliente (backoffice)
+## Como funciona a leitura (v1.3)
 
-- **Só Fidelidade:** assine o plano `fidelidade`. Ele é semeado pela migration, com o módulo `{fidelidade}`, 3 usuários e nenhum caixa aberto. A empresa entra direto em `/fidelidade`.
-- **Junto do Caixa:** ligue o override do módulo `fidelidade` no tenant. Ligar ou desligar invalida o cache de entitlements, que dura 30 s.
-- **Módulo desligado:** a API responde 403 `MODULE_DISABLED`; a página pública mostra "indisponível"; o worker de carteira pausa os envios; os ganchos do PDV e do Agendador ignoram com `MODULE_DISABLED` e nunca bloqueiam a venda.
-- **Visão interna:** `GET /internal/admin/v1/loyalty/overview` e `GET /internal/admin/v1/tenants/:id/loyalty/summary` (CONTRACT §3).
+O QR impresso aponta para `/f?e=<slug>&q=<qrKey>`. A `qrKey` tem 256 bits, nunca sai da API e é girável. A página chama `POST /api/public/loyalty/:slug/scan`:
+
+1. **Chave e programa:** chave errada ou girada → `QR_INVALID`; módulo desligado → `MODULE_DISABLED`.
+2. **Localização:** quando o programa tem lat/long e `locationCheck` (ligado por padrão), o navegador manda a posição só nesse momento, e ela não é guardada. A leitura só vale até `raio + 200 m`. Sem permissão: `LOCATION_REQUIRED`; longe: `TOO_FAR`.
+3. **Quem é o cliente:** o cookie httpOnly `lfc_<slug>`, gravado na adesão. Sem ele, a página pede o celular:
+   - celular com cartão: credita e mostra só a inicial e os pontos;
+   - celular sem cartão: nome + consentimento criam o cartão, creditam o 1º ponto e gravam o cookie.
+4. **Antifoto, sob lock:**
+   - 1 crédito por cartão a cada `cooldownHours` (padrão 12 h);
+   - 1 cartão por dispositivo (cookie `lf_dev`, guardado como hash) por cooldown;
+   - 10 escritas/min por IP.
+5. **Crédito:** a leitura vale sempre +1, com `sourceRef` `qr:<uuid>` e origem `qr`.
+
+**Resgate:**
+- Com a meta atingida, o cartão web mostra "Resgatar agora", só no navegador que tem o cookie.
+- O cliente confirma na frente do atendente e a tela vira o comprovante: "RESGATADO", o prêmio, hora e data, e um relógio correndo para distinguir um print antigo.
+- A origem é `web`.
+
+**Exclusão LGPD pelo cliente:** só com o cookie. Fora dele, o cliente pede no estabelecimento, e o `DELETE` do painel cobre esse caso.
+
+## Backoffice (softV)
+
+Base `/internal/admin/v1`, com o token interno e o `X-Admin-Actor`.
+
+| Rota | Faz |
+|---|---|
+| `GET /tenants/:id/loyalty/program` | `{ program \| null, slug }` (sem `qrKey`) |
+| `PUT /tenants/:id/loyalty/program` | cria ou atualiza; o 1º PUT gera a `qrKey`; body inválido → 400 `VALIDATION_ERROR` |
+| `POST /tenants/:id/loyalty/program/rotate-qr` | `{ rotatedAt }`; o QR impresso anterior para de valer |
+| `GET …/qr.png` | só o QR, 1200 px (attachment) |
+| `GET …/qr.pdf` | cartaz A5: cor e nome do programa, QR vetorial, "Aponte a câmera e ganhe pontos" (attachment) |
+| `GET /loyalty/overview`, `GET /tenants/:id/loyalty/summary` | adoção e últimos eventos (CONTRACT §3) |
+
+Para ligar o módulo:
+- **Só-Fidelidade:** plano `fidelidade`.
+- **Junto do Caixa:** `PUT /tenants/:id/modules/fidelidade`.
 
 ## Variáveis de ambiente
 
-Todas são opcionais. Sem as credenciais Google ou Apple, o cartão funciona só pelo link web e o botão da carteira correspondente não aparece. As chaves vêm só por env: nunca commite e nunca use valores inventados.
+Todas são opcionais. As chaves vêm só por env ou por arquivo fora do repositório: nunca commite e nunca imprima.
 
 | Variável | Para quê |
 |---|---|
-| `LOYALTY_PUBLIC_WEB_URL` | Base do link do cartão web e do QR de adesão. Na falta dela, usa `FRONTEND_URL` |
-| `LOYALTY_PUBLIC_API_URL` | URL pública da API. O `webServiceUrl` do passe Apple é esta URL + `/passkit` |
-| `LOYALTY_OUTBOX_DISABLED` | `true` desliga o worker de atualização das carteiras |
-| `LOYALTY_OUTBOX_INTERVAL_MS` | Intervalo do worker. Padrão: 15000 |
+| `LOYALTY_PUBLIC_WEB_URL` | Base do QR impresso e do cartão web. Na falta dela, usa `FRONTEND_URL` |
+| `LOYALTY_PUBLIC_API_URL` | URL pública da API (usada pelo PassKit, Apple) |
+| `LOYALTY_OUTBOX_DISABLED`, `LOYALTY_OUTBOX_INTERVAL_MS` | Worker que atualiza as carteiras (padrão: 15 s) |
 | `LOYALTY_GOOGLE_ISSUER_ID` | Issuer ID do Google Wallet |
-| `LOYALTY_GOOGLE_SA_EMAIL` | E-mail da service account com acesso ao issuer |
-| `LOYALTY_GOOGLE_SA_PRIVATE_KEY` | Chave PEM da service account. Aceita `\n` literal |
-| `LOYALTY_GOOGLE_DEFAULT_LOGO_URL` | Logo https usado quando o programa não tem um |
-| `LOYALTY_GOOGLE_ORIGINS` | Origens do JWT "Salvar no Google", separadas por vírgula. Padrão: `FRONTEND_URL` |
-| `LOYALTY_APPLE_ENABLED` | `true` liga o passe Apple e o PassKit Web Service. Desligado, `/api/passkit/*` responde 404 |
-| `LOYALTY_APPLE_PASS_TYPE_ID`, `LOYALTY_APPLE_TEAM_ID` | Pass Type ID (`pass.com.…`) e Team ID |
-| `LOYALTY_APPLE_CERT_PEM`, `LOYALTY_APPLE_KEY_PEM`, `LOYALTY_APPLE_KEY_PASSPHRASE` | Certificado do Pass Type ID e sua chave, em PEM |
-| `LOYALTY_APPLE_WWDR_PEM` | Certificado intermediário Apple WWDR (G4) |
-| `LOYALTY_APPLE_APNS_HOST` | Host do APNs. Padrão: `https://api.push.apple.com` |
+| `LOYALTY_GOOGLE_SA_KEY_FILE` | **Caminho** do JSON da service account, lido no runtime. Alternativa: `LOYALTY_GOOGLE_SA_EMAIL` + `LOYALTY_GOOGLE_SA_PRIVATE_KEY` |
+| `LOYALTY_GOOGLE_DEFAULT_LOGO_URL` | Logo https usado quando o programa não tem um. **Obrigatório** para o Google ficar ativo |
+| `LOYALTY_GOOGLE_ORIGINS` | Origens do JWT "Salvar", separadas por vírgula. Padrão: `FRONTEND_URL` |
+| `LOYALTY_APPLE_*` | Próxima fase (ver abaixo); desligado por padrão |
 
-## Apple Wallet: certificados
+Os cookies são `SameSite=Lax` e `Secure` em produção. A API e o front precisam ser **same-site** (por exemplo `caixa.softv…` e `api.softv…`) e o front faz `fetch` com `credentials: 'include'`; o CORS já usa `credentials: true` com `FRONTEND_URL`.
 
-1. Na conta Apple Developer, crie um Pass Type ID em Identifiers → Pass Type IDs.
-2. Gere o certificado desse ID a partir de um CSR e baixe o `.cer`.
-3. Converta para PEM:
-   ```bash
-   openssl x509 -inform der -in pass.cer -out cert.pem
-   ```
-4. Exporte a chave do Keychain como `.p12` e extraia o PEM:
-   ```bash
-   openssl pkcs12 -in key.p12 -nocerts -out key.pem
-   ```
-5. Baixe o WWDR G4 em apple.com/certificateauthority e converta para PEM.
-6. Preencha as variáveis `LOYALTY_APPLE_*`. `LOYALTY_PUBLIC_API_URL` precisa ser **https e acessível pela internet**, porque o iPhone chama `…/passkit/v1/devices/...` para se registrar e baixar atualizações. O APNs usa o próprio certificado do passe, sem chave `.p8`.
+## Google Wallet
 
-Para validar o `.pkpass` sem um iPhone:
+- **Emissor:** `3388000000023285366`, em **Demo Mode**. Só as contas de teste do console salvam o passe. Peça o acesso de publicação antes de vender.
+- **Smoke real:**
+  ```bash
+  LOYALTY_GOOGLE_DEFAULT_LOGO_URL=<https-logo> npm run smoke:google-wallet -- <slug>
+  ```
+  Cria (ou atualiza) a LoyaltyClass do tenant e imprime um link "Save".
+- **Atualização:** a classe e o objeto também nascem no 1º "Salvar", pelo JWT. Depois, o worker do outbox faz PATCH; um 404 quer dizer "ainda não salvo".
+- **Proximidade (Nearby Passes notifications, desde 14/10/2025):**
+  - `merchantLocations` vai na classe e no objeto, a partir de lat/long da loja (até 10 por classe e por objeto). O `locations` antigo está deprecado e não dispara nada;
+  - **o aviso só aparece para quem tem as notificações da Wallet ativas e deu ao app Google Wallet a localização precisa "sempre"**;
+  - o raio, o tempo de permanência e o texto são do Google.
+- **Link do passe:** aponta para `/f/cartao?e=<slug>`, sem token, e abre pelo cookie. Assim, um passe salvo a partir da versão mínima não carrega o token.
 
-```bash
-unzip -t pass.pkpass
-```
+## Apple Wallet: próxima fase
 
-```bash
-openssl smime -verify -inform DER -in signature -content manifest.json -noverify
-```
+Ainda não há conta Apple Developer. Nesta versão, o iPhone usa o cartão web e não há botão Apple. O passe `.pkpass` e o PassKit Web Service já existem no código, atrás de `LOYALTY_APPLE_ENABLED`, que fica desligado.
 
-Os dois passaram nos testes, com um certificado autoassinado.
-
-## Google Wallet: conta e Demo Mode
-
-1. No Google Pay & Wallet Console, crie o emissor e anote o Issuer ID.
-2. No Google Cloud, crie uma service account, habilite a Google Wallet API e adicione o e-mail da conta como usuário do emissor.
-3. Contas novas ficam em **Demo Mode**: só usuários de teste cadastrados no console conseguem salvar o passe. Peça o acesso de publicação ao Google antes de vender para clientes reais.
-4. A classe e o objeto são criados no "Salvar" via JWT. Depois disso, o worker faz PATCH na classe e no objeto, e um 404 significa que o cliente ainda não salvou.
+Para ligar será preciso:
+1. **Conta e certificado:** conta Apple Developer (US$ 99/ano), um Pass Type ID e o seu certificado (`.cer` → PEM) com a chave, mais o WWDR G4.
+2. **Variáveis:** `LOYALTY_APPLE_PASS_TYPE_ID`, `_TEAM_ID`, `_CERT_PEM`, `_KEY_PEM` e `_WWDR_PEM`.
+3. **API pública:** `LOYALTY_PUBLIC_API_URL` precisa ser https e acessível pela internet, porque o iPhone registra o aparelho e busca as atualizações.
+4. **Validação:** teste num iPhone real (adicionar, atualizar via APNs, aviso de proximidade pelos `locations` do passe). A validação local já está nos testes (`openssl smime -verify`).
 
 ## Testar num celular de verdade
 
-- Exponha o front e a API por https, por exemplo com um túnel. Aponte `LOYALTY_PUBLIC_WEB_URL` e `LOYALTY_PUBLIC_API_URL` para eles.
-- Abra `/f?e=<slug>` no celular, faça a adesão e salve na carteira.
-- Credite no balcão: o passe atualiza em segundos, pelo APNs ou pelo PATCH do Google, conforme o intervalo do worker.
-- No iPhone, o Safari não tem `BarcodeDetector`, então "Ler QR" não funciona lá. O operador de iPhone usa a busca. No Android e no desktop com Chrome a leitura funciona.
+1. Exponha o front e a API por https, por exemplo com um túnel. Os dois precisam ser same-site por causa do cookie.
+2. Aponte `LOYALTY_PUBLIC_WEB_URL` para o front.
+3. Baixe o `qr.pdf` pelo backoffice e escaneie com a câmera.
+4. Para a localização, configure lat/long da loja e teste perto e longe.
+5. No Android com conta de teste do emissor, toque em "Adicionar ao Google Wallet".
 
 ## Limitações conhecidas (v1)
 
-- **Proximidade:**
-  - a Apple garante o aviso na tela de bloqueio pelos `locations` e `relevantText` do passe, no raio configurado;
-  - o Google recebe os `locations`, mas não garante uma notificação por geolocalização (decisão Q4).
-- **Nova adesão com um celular já cadastrado** devolve o cartão existente:
-  - quem souber o celular de alguém consegue abrir o cartão dessa pessoa e ver o primeiro nome, os pontos e o celular mascarado;
-  - mitigações: rate limit por IP (10 escritas/min, 60 leituras/min) e dados mascarados;
-  - aceito para a v1.
-- **LGPD:**
-  - "Excluir dados", feito no balcão por gerente ou pelo próprio cliente no cartão web, anonimiza nome e celular;
-  - o link web para de funcionar e o passe Apple vira "anulado";
-  - uma nova adesão com o mesmo celular cria um cartão novo.
+- **Quem sabe o celular de alguém vê a inicial e os pontos dessa pessoa:**
+  - isso vale tanto na adesão quanto na leitura sem cookie;
+  - na leitura, além disso, credita 1 ponto ao dono do celular, dentro das regras de cooldown, localização e dispositivo;
+  - não dá para resgatar, excluir nem obter o token: é o limite aceito pelo Ômega.
+- **Antifoto é melhor esforço:**
+  - quem limpa os cookies passa pelo limite por dispositivo;
+  - quem falsifica a localização passa pelo raio;
+  - o cooldown por cartão continua valendo. Fraude residual fica com o estabelecimento (contrato).
+- **Cookie preso ao navegador:** trocar de celular ou de navegador perde o resgate e a exclusão pelo cliente. Os pontos ficam, e a exclusão sai pelo estabelecimento.
+- **QR para imprimir:**
+  - o `qr.png` sai sem texto (não há biblioteca de imagem no backend);
+  - o `qr.pdf` sai sem logo; a centralização do texto usa largura média da Helvetica;
+  - para a v2, uma biblioteca de imagem.
 - **Domínio:**
-  - o módulo não tem FK para venda, OS ou produto. A referência é só `sourceRef`, por exemplo `caixa:sale:<id>`;
-  - um evento sem cartão para o celular é ignorado com `NO_CARD` (decisão 7).
-- **Cancelamento de venda** (`POST /api/sales/:id/cancel`):
-  - devolve o estoque e lança uma saída no mesmo caixa;
-  - é bloqueado com NFC-e ativa ou com o caixa fechado;
-  - não cancela a NFC-e no fiscal.
-- **Leitor de QR** sem dependência nova: usa só o `BarcodeDetector` nativo.
+  - o módulo não tem FK para venda, OS ou produto; só `sourceRef`;
+  - um evento sem cartão para o celular é ignorado com `NO_CARD`.
+- **Cancelamento de venda** (`POST /api/sales/:id/cancel`): não cancela a NFC-e no fiscal.
+- **Rate limit:** é por processo (memória). Com mais de uma instância da API, use um store compartilhado.

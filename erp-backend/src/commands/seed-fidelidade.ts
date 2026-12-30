@@ -103,6 +103,7 @@ async function main() {
       ['Maria Souza', '(31) 99999-0001', 8],
       ['João Lima', '(31) 99999-0002', 3],
       ['Ana Costa', '(31) 99999-0003', 10],
+      ['Bruno Alves', '(31) 99999-0004', 10],
     ];
     for (const [name, phone, n] of cards) {
       const { card } = await loyalty.enroll('cafe-fidelidade', {
