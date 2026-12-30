@@ -67,6 +67,7 @@ export interface PublicProgram {
   name: string;
   logoUrl: string | null;
   color: string;
+  ruleType: RuleType;
   goal: number;
   rewardDescription: string;
   ruleText: string;

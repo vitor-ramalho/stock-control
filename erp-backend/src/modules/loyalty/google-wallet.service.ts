@@ -1,7 +1,14 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { createSign } from 'crypto';
 import { readFileSync } from 'fs';
-import { firstName, PassData, passProgress, ruleText } from './loyalty-view';
+import {
+  firstName,
+  isStampCard,
+  PassData,
+  passProgress,
+  ruleText,
+  stampFilled,
+} from './loyalty-view';
 
 export interface GoogleWalletConfig {
   issuerId: string;
@@ -9,6 +16,8 @@ export interface GoogleWalletConfig {
   privateKeyPem: string;
   origins: string[];
   defaultLogoUrl: string;
+  /** Public API base (ends in /api) for the stamp hero image; Google fetches it, so https only. */
+  apiUrl: string | null;
 }
 
 const SCOPE = 'https://www.googleapis.com/auth/wallet_object.issuer';
@@ -69,6 +78,9 @@ export function googleConfigFromEnv(
       .map((s) => s.trim())
       .filter(Boolean),
     defaultLogoUrl,
+    apiUrl: env.LOYALTY_PUBLIC_API_URL?.startsWith('https://')
+      ? env.LOYALTY_PUBLIC_API_URL.replace(/\/$/, '')
+      : null,
   };
 }
 
@@ -118,18 +130,43 @@ export function loyaltyClass(c: GoogleWalletConfig, d: PassData) {
   };
 }
 
+/** Visit counter and stamp grid image; the URL carries the count, so each visit changes it. */
+function stampFields(c: GoogleWalletConfig, d: PassData, points: number) {
+  const { goal, color } = d.program;
+  const filled = stampFilled(points, goal);
+  return {
+    loyaltyPoints: {
+      label: 'Visitas',
+      balance: { string: `${filled}/${goal}` },
+    },
+    heroImage: c.apiUrl
+      ? {
+          sourceUri: {
+            uri: `${c.apiUrl}/public/loyalty/stamps/${goal}/${filled}.png?c=${color.slice(1)}`,
+          },
+          contentDescription: {
+            defaultValue: {
+              language: 'pt-BR',
+              value: `${filled} de ${goal} visitas`,
+            },
+          },
+        }
+      : undefined,
+  };
+}
+
 export function loyaltyObject(c: GoogleWalletConfig, d: PassData) {
   const active = d.card.status === 'active';
+  const points = active ? d.card.points : 0;
   return {
     id: objectId(c, d.card.serial),
     classId: classId(c, d.program.tenantId),
     state: active ? 'ACTIVE' : 'INACTIVE',
     accountId: d.card.serial,
     accountName: active ? firstName(d.card.customerName) : 'Cartão excluído',
-    loyaltyPoints: {
-      label: 'Pontos',
-      balance: { int: active ? d.card.points : 0 },
-    },
+    ...(isStampCard(d.program)
+      ? stampFields(c, d, points)
+      : { loyaltyPoints: { label: 'Pontos', balance: { int: points } } }),
     barcode: { type: 'QR_CODE', value: d.card.serial },
     textModulesData: [
       { id: 'meta', header: 'Meta', body: passProgress(d) },
@@ -225,10 +262,23 @@ export class GoogleWalletService implements OnModuleInit {
       loyaltyClass(c, d),
     );
     if (cls === 404) return 'not_saved';
+    const next = loyaltyObject(c, d);
+    // PATCH merges: explicit nulls drop what the other mode left behind (int/string balance, hero).
     const obj = await this.call(
       'PATCH',
       `/loyaltyObject/${objectId(c, d.card.serial)}`,
-      loyaltyObject(c, d),
+      {
+        heroImage: null,
+        ...next,
+        loyaltyPoints: {
+          ...next.loyaltyPoints,
+          balance: {
+            int: null,
+            string: null,
+            ...next.loyaltyPoints.balance,
+          },
+        },
+      },
     );
     return obj === 404 ? 'not_saved' : 'patched';
   }

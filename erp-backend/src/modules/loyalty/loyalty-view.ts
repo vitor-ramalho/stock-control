@@ -35,6 +35,13 @@ export function ruleText(
   return `1 ponto a cada ${brl}`;
 }
 
+/** Stamp card ("cartela"): visit programs small enough to draw one box per visit. */
+export const isStampCard = (p: Pick<LoyaltyProgram, 'ruleType' | 'goal'>) =>
+  p.ruleType === 'per_visit' && p.goal <= 12;
+
+export const stampFilled = (points: number, goal: number) =>
+  Math.min(points, goal);
+
 export const passProgress = (d: PassData) =>
   progressText(d.card.points, d.program.goal);
 
@@ -49,6 +56,7 @@ export function publicProgram(p: LoyaltyProgram) {
     name: p.name,
     logoUrl: p.logoUrl,
     color: p.color,
+    ruleType: p.ruleType,
     goal: p.goal,
     rewardDescription: p.rewardDescription,
     ruleText: ruleText(p),

@@ -103,13 +103,14 @@ Todas são opcionais. As chaves vêm só por env ou por arquivo fora do reposit�
 | Variável | Para quê |
 |---|---|
 | `LOYALTY_PUBLIC_WEB_URL` | Base do QR impresso e do cartão web. Na falta dela, usa `FRONTEND_URL` |
-| `LOYALTY_PUBLIC_API_URL` | URL pública da API (usada pelo PassKit, Apple) |
+| `LOYALTY_PUBLIC_API_URL` | URL pública da API, com `/api`. Usada pela imagem da cartela no Google Wallet (só https; sem ela o passe sai sem imagem) e pelo PassKit (Apple). Em produção o padrão é `https://${API_DOMAIN}/api` |
 | `LOYALTY_OUTBOX_DISABLED`, `LOYALTY_OUTBOX_INTERVAL_MS` | Worker que atualiza as carteiras (padrão: 15 s) |
 | `LOYALTY_GOOGLE_ISSUER_ID` | Issuer ID do Google Wallet |
 | `LOYALTY_GOOGLE_SA_KEY_FILE` | **Caminho** do JSON da service account, lido no runtime. Alternativa: `LOYALTY_GOOGLE_SA_EMAIL` + `LOYALTY_GOOGLE_SA_PRIVATE_KEY` |
 | `LOYALTY_GOOGLE_DEFAULT_LOGO_URL` | Logo https usado quando o programa não tem um. **Obrigatório** para o Google ficar ativo |
 | `LOYALTY_GOOGLE_ORIGINS` | Origens do JWT "Salvar", separadas por vírgula. Padrão: `FRONTEND_URL` |
 | `LOYALTY_APPLE_*` | Próxima fase (ver abaixo); desligado por padrão |
+| (cartela) | Regra por visita com meta até 12: o cartão web e o Google Wallet mostram uma cartela de checks. Imagem pública `GET /api/public/loyalty/stamps/:goal/:filled.png?c=<hex>` |
 | (produção) | `deploy/docker-compose.prod.yml` repassa as `LOYALTY_*` acima com padrão vazio (vazio = desligado) e monta `/opt/softv-secrets` do VPS, somente leitura, em `/run/softv-secrets`. Para ligar o Google: copie o JSON para lá e defina `LOYALTY_GOOGLE_SA_KEY_FILE=/run/softv-secrets/<arquivo>.json`, o Issuer ID e o logo no `deploy/.env` |
 | `DB_DATABASE_E2E` | Banco próprio da suíte e2e (local: `erp_fidelidade_e2e`, migrado com `DB_DATABASE=erp_fidelidade_e2e npm run migration:run`). Assim os tenants de teste não aparecem no banco de dev |
 
