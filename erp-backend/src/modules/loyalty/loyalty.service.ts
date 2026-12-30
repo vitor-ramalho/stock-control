@@ -85,6 +85,10 @@ export class LoyaltyService {
       });
       // Look, goal or location changed: every pass in the Wallet is re-pushed.
       await m.query(
+        `UPDATE loyalty_cards SET "updatedAt" = now() WHERE "tenantId" = $1 AND status = 'active'`,
+        [tenantId],
+      );
+      await m.query(
         `INSERT INTO loyalty_wallet_outbox ("tenantId","cardId")
          SELECT "tenantId", id FROM loyalty_cards WHERE "tenantId" = $1 AND status = 'active'
          ON CONFLICT ("cardId") WHERE "doneAt" IS NULL DO UPDATE SET "nextAt" = now(), attempts = 0`,
@@ -214,7 +218,11 @@ export class LoyaltyService {
     }
   }
 
-  /** LGPD exclusion: name and phone erased, link rotated; movements stay (no personal data) for metrics. */
+  /**
+   * LGPD exclusion: name and phone erased; movements stay (no personal data) for metrics. The web link
+   * dies because only active cards are served; the token is kept so a saved Apple pass can still fetch
+   * its voided version.
+   */
   async deleteCard(
     tenantId: string,
     where: { id: string } | { authToken: string },
@@ -224,9 +232,9 @@ export class LoyaltyService {
     return this.ds.transaction(async (m) => {
       const [rows] = await m.query<[{ id: string }[], number]>(
         `UPDATE loyalty_cards SET "customerName" = NULL, "phoneE164" = NULL, status = 'deleted',
-           "deletedAt" = now(), "authToken" = $3, "updatedAt" = now()
+           "deletedAt" = now(), "updatedAt" = now()
          WHERE "tenantId" = $1 AND ${col} = $2 AND status = 'active' RETURNING id`,
-        [tenantId, value, newCardToken()],
+        [tenantId, value],
       );
       if (!rows.length) throw new NotFoundException('Cartão não encontrado');
       await enqueueWalletUpdate(m, tenantId, rows[0].id);

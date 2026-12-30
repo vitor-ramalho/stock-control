@@ -469,9 +469,7 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
     });
 
     it('LGPD delete from the web card: link dies; re-enrolling makes a new card', async () => {
-      await http()
-        .delete(`${pub}/${slugs.a}/cards/${tokens.ana}`)
-        .expect(200);
+      await http().delete(`${pub}/${slugs.a}/cards/${tokens.ana}`).expect(200);
       await http().get(`${pub}/${slugs.a}/cards/${tokens.ana}`).expect(404);
       const again = await http()
         .post(`${pub}/${slugs.a}/enroll`)
@@ -493,6 +491,141 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
         );
       }
       expect(codes).toContain(429);
+    });
+  });
+
+  describe('Apple PassKit Web Service (etapa 4)', () => {
+    const PT = 'pass.test.softv';
+    let serial: string;
+    let token: string;
+    let auth: { Authorization: string };
+    const dev = 'device-lib-1';
+    const pk = '/passkit/v1';
+
+    beforeAll(async () => {
+      const r = await enroll(slugs.b, '31966660001', 'Joana');
+      [{ serial }] = await ds.query(
+        `SELECT serial FROM loyalty_cards WHERE id = $1`,
+        [r.card.id],
+      );
+      token = r.card.authToken;
+      auth = { Authorization: `ApplePass ${token}` };
+    });
+    afterEach(() => delete process.env.LOYALTY_APPLE_ENABLED);
+
+    it('is 404 while LOYALTY_APPLE_ENABLED is off; the web card offers no Apple link', async () => {
+      await http().get(`${pk}/passes/${PT}/${serial}`).set(auth).expect(404);
+      const card = await http()
+        .get(`/public/loyalty/${slugs.b}/cards/${token}`)
+        .expect(200);
+      expect(card.body.wallet.apple).toBeNull();
+    });
+
+    describe('enabled (self-signed test certificate)', () => {
+      beforeEach(() => {
+        const forge = require('node-forge'); // eslint-disable-line
+        const keys = forge.pki.rsa.generateKeyPair(1024);
+        const cert = forge.pki.createCertificate();
+        cert.publicKey = keys.publicKey;
+        cert.serialNumber = '01';
+        cert.validity.notAfter = new Date(Date.now() + 86_400_000);
+        cert.setSubject([{ name: 'commonName', value: 'test' }]);
+        cert.setIssuer([{ name: 'commonName', value: 'test' }]);
+        cert.sign(keys.privateKey, forge.md.sha256.create());
+        const certPem = forge.pki.certificateToPem(cert);
+        Object.assign(process.env, {
+          LOYALTY_APPLE_ENABLED: 'true',
+          LOYALTY_APPLE_PASS_TYPE_ID: PT,
+          LOYALTY_APPLE_TEAM_ID: 'TEAM123456',
+          LOYALTY_APPLE_CERT_PEM: certPem,
+          LOYALTY_APPLE_KEY_PEM: forge.pki.privateKeyToPem(keys.privateKey),
+          LOYALTY_APPLE_WWDR_PEM: certPem,
+          LOYALTY_PUBLIC_API_URL: 'https://caixa.softv.test/api',
+        });
+      });
+
+      it('register: 401 bad token, 201 new, 200 again; list updated serials; 204 when none newer', async () => {
+        const url = `${pk}/devices/${dev}/registrations/${PT}/${serial}`;
+        await http()
+          .post(url)
+          .set({ Authorization: 'ApplePass wrong' })
+          .send({ pushToken: 'ab'.repeat(32) })
+          .expect(401);
+        await http()
+          .post(url)
+          .set(auth)
+          .send({ pushToken: 'ab'.repeat(32) })
+          .expect(201);
+        await http()
+          .post(url)
+          .set(auth)
+          .send({ pushToken: 'cd'.repeat(32) })
+          .expect(200);
+        const list = await http()
+          .get(`${pk}/devices/${dev}/registrations/${PT}`)
+          .expect(200);
+        expect(list.body.serialNumbers).toEqual([serial]);
+        await http()
+          .get(
+            `${pk}/devices/${dev}/registrations/${PT}?passesUpdatedSince=${list.body.lastUpdated}`,
+          )
+          .expect(204);
+      });
+
+      it('pass: signed pkpass with Last-Modified; 304 with If-Modified-Since; a credit makes it newer', async () => {
+        const url = `${pk}/passes/${PT}/${serial}`;
+        const r = await http()
+          .get(url)
+          .set(auth)
+          .buffer(true)
+          .parse((res, cb) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (c: Buffer) => chunks.push(c));
+            res.on('end', () => cb(null, Buffer.concat(chunks)));
+          })
+          .expect(200);
+        expect(r.headers['content-type']).toBe('application/vnd.apple.pkpass');
+        expect((r.body as Buffer).readUInt32LE(0)).toBe(0x04034b50);
+        await http()
+          .get(url)
+          .set({ ...auth, 'If-Modified-Since': r.headers['last-modified'] })
+          .expect(304);
+        const list = await http()
+          .get(`${pk}/devices/${dev}/registrations/${PT}`)
+          .expect(200);
+        await new Promise((res) => setTimeout(res, 5));
+        const [card] = await ds.query(
+          `SELECT id FROM loyalty_cards WHERE serial = $1`,
+          [serial],
+        );
+        await credit(tok.b, card.id).expect(200);
+        const after = await http()
+          .get(
+            `${pk}/devices/${dev}/registrations/${PT}?passesUpdatedSince=${list.body.lastUpdated}`,
+          )
+          .expect(200);
+        expect(after.body.serialNumbers).toEqual([serial]);
+        const web = await http()
+          .get(`/public/loyalty/${slugs.b}/cards/${token}`)
+          .expect(200);
+        expect(web.body.wallet.apple).toBe(
+          `https://caixa.softv.test/api/public/loyalty/${slugs.b}/cards/${token}/pass.pkpass`,
+        );
+      });
+
+      it('unregister and log', async () => {
+        await http()
+          .delete(`${pk}/devices/${dev}/registrations/${PT}/${serial}`)
+          .set(auth)
+          .expect(200);
+        await http()
+          .get(`${pk}/devices/${dev}/registrations/${PT}`)
+          .expect(204);
+        await http()
+          .post(`${pk}/log`)
+          .send({ logs: ['x'] })
+          .expect(200);
+      });
     });
   });
 

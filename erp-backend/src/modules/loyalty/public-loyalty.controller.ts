@@ -15,6 +15,7 @@ import type { Request, Response } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
 import { createRateLimiter } from '../../common/rate-limit';
 import { EnrollDto } from './dto/loyalty.dto';
+import { ApplePassService } from './apple-pass.service';
 import { GoogleWalletService } from './google-wallet.service';
 import {
   firstName,
@@ -23,6 +24,9 @@ import {
   publicProgram,
 } from './loyalty-view';
 import { LoyaltyService } from './loyalty.service';
+
+const appleUrl = (slug: string, token: string) =>
+  `${(process.env.LOYALTY_PUBLIC_API_URL ?? '').replace(/\/$/, '')}/public/loyalty/${encodeURIComponent(slug)}/cards/${encodeURIComponent(token)}/pass.pkpass`;
 
 const viewLimited = createRateLimiter(60);
 // Ômega: enrollment is rate limited per IP (phone → existing card, so this also slows enumeration).
@@ -45,7 +49,18 @@ export class PublicLoyaltyController {
   constructor(
     private readonly loyalty: LoyaltyService,
     private readonly google: GoogleWalletService,
+    private readonly apple: ApplePassService,
   ) {}
+
+  private async cardData(slug: string, token: string) {
+    const tenant = await this.loyalty.tenantBySlug(slug);
+    const d = await this.loyalty.passData({
+      tenantId: tenant.id,
+      authToken: token,
+    });
+    if (!d) throw new NotFoundException('Cartão não encontrado');
+    return { tenant, d };
+  }
 
   @Get(':slug')
   async program(
@@ -109,9 +124,30 @@ export class PublicLoyaltyController {
       // Decision 4: while paused no new pass is handed out; the existing one stays in the Wallet.
       wallet: {
         google: available ? this.google.saveUrl(d) : null,
-        apple: null as string | null,
+        apple: available && this.apple.config ? appleUrl(slug, token) : null,
       },
     };
+  }
+
+  /** Signed .pkpass (Apple, behind LOYALTY_APPLE_ENABLED); 404 while Apple is off or the program paused. */
+  @Get(':slug/cards/:token/pass.pkpass')
+  async pkpass(
+    @Param('slug') slug: string,
+    @Param('token') token: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    guard(req, res, viewLimited);
+    const { tenant, d } = await this.cardData(slug, token);
+    if (!this.apple.config || !(await this.loyalty.available(tenant.id))) {
+      throw new NotFoundException('Apple Wallet indisponível');
+    }
+    res
+      .set({
+        'Content-Type': 'application/vnd.apple.pkpass',
+        'Content-Disposition': 'attachment; filename="cartao.pkpass"',
+      })
+      .send(await this.apple.build(d));
   }
 
   /** LGPD: exclusion at the customer's request, from the web card. */
