@@ -14,6 +14,7 @@ import {
   enqueueWalletUpdate,
   LoyaltyLedgerService,
 } from './loyalty-ledger.service';
+import { PassData } from './loyalty-view';
 
 export interface LoyaltyStats {
   tenantId: string;
@@ -152,6 +153,14 @@ export class LoyaltyService {
     };
   }
 
+  async tenantSlug(tenantId: string): Promise<string | null> {
+    const [t] = await this.ds.query<{ slug: string | null }[]>(
+      `SELECT slug FROM tenants WHERE id = $1`,
+      [tenantId],
+    );
+    return t?.slug ?? null;
+  }
+
   async tenantBySlug(slug: string) {
     const [t] = await this.ds.query<{ id: string; name: string }[]>(
       `SELECT id, name FROM tenants WHERE slug = $1`,
@@ -224,4 +233,66 @@ export class LoyaltyService {
       return { deleted: true };
     });
   }
+
+  /** Is the program open right now? Never throws (public pages show "indisponível"). */
+  async available(tenantId: string): Promise<boolean> {
+    try {
+      await this.ledger.assertAccess(tenantId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Everything a pass or the web card needs, by card id, or by (slug tenant, token). */
+  async passData(
+    where: { cardId: string } | { tenantId: string; authToken: string },
+  ): Promise<PassData | null> {
+    const card = await this.ds.manager.findOne(LoyaltyCard, {
+      where:
+        'cardId' in where
+          ? { id: where.cardId }
+          : {
+              tenantId: where.tenantId,
+              authToken: where.authToken,
+              status: 'active',
+            },
+      select: {
+        id: true,
+        tenantId: true,
+        serial: true,
+        customerName: true,
+        phoneE164: true,
+        points: true,
+        status: true,
+        authToken: true,
+        updatedAt: true,
+      },
+    });
+    if (!card) return null;
+    const [program, [tenant]] = await Promise.all([
+      this.ds.manager.findOneOrFail(LoyaltyProgram, {
+        where: { tenantId: card.tenantId },
+      }),
+      this.ds.query<{ name: string; slug: string }[]>(
+        `SELECT name, slug FROM tenants WHERE id = $1`,
+        [card.tenantId],
+      ),
+    ]);
+    return {
+      tenantName: tenant.name,
+      program,
+      card,
+      cardUrl: webCardUrl(tenant.slug, card.authToken),
+    };
+  }
+}
+
+export function webCardUrl(slug: string, token: string) {
+  const base = (
+    process.env.LOYALTY_PUBLIC_WEB_URL ||
+    process.env.FRONTEND_URL ||
+    'http://localhost:3001'
+  ).replace(/\/$/, '');
+  return `${base}/f/cartao?e=${encodeURIComponent(slug)}&t=${encodeURIComponent(token)}`;
 }

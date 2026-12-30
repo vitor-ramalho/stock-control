@@ -62,7 +62,11 @@ export class LoyaltyController {
   @Get('program')
   @Roles(...STAFF)
   async program(@TenantId() tenantId: string) {
-    return { program: await this.loyalty.getProgram(tenantId) };
+    const [program, slug] = await Promise.all([
+      this.loyalty.getProgram(tenantId),
+      this.loyalty.tenantSlug(tenantId),
+    ]);
+    return { program, slug };
   }
 
   @Put('program')

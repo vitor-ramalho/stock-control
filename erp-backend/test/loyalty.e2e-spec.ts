@@ -23,6 +23,7 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
   };
   const ids: Record<string, string> = {};
   const tok: Record<string, string> = {};
+  const tokens: Record<string, string> = {};
   const http = () => request(app.getHttpServer());
   const as = (t: string) => ({ Authorization: `Bearer ${t}` });
 
@@ -388,6 +389,111 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
     expect(again.card.id).not.toBe(ids.cardA);
     const m = await http().get('/loyalty/metrics').set(as(tok.a)).expect(200);
     expect(m.body).toMatchObject({ cardsIssued: 2, rewardsRedeemed: 1 });
+  });
+
+  describe('public enrollment and web card (etapa 3)', () => {
+    const pub = `/public/loyalty`;
+
+    it('program view: unknown slug 404; configured → available; module off → unavailable', async () => {
+      await http().get(`${pub}/nao-existe-${suffix}`).expect(404);
+      const ok = await http().get(`${pub}/${slugs.a}`).expect(200);
+      expect(ok.headers['cache-control']).toBe('no-store');
+      expect(ok.body).toMatchObject({
+        available: true,
+        program: {
+          name: 'Clube do Pão',
+          ruleText: '1 ponto por compra ou atendimento',
+        },
+      });
+      await http()
+        .put(`${IA}/tenants/${ids.a}/modules/fidelidade`)
+        .set(iaAuth)
+        .send({ enabled: false })
+        .expect(200);
+      const off = await http().get(`${pub}/${slugs.a}`).expect(200);
+      expect(off.body).toEqual({ available: false, tenantName: slugs.a });
+      const refused = await http()
+        .post(`${pub}/${slugs.a}/enroll`)
+        .send({ name: 'Ana', phone: '31988887777', consent: true })
+        .expect(403);
+      expect(refused.body.code).toBe('MODULE_DISABLED');
+      await http()
+        .put(`${IA}/tenants/${ids.a}/modules/fidelidade`)
+        .set(iaAuth)
+        .send({ enabled: true })
+        .expect(200);
+    });
+
+    it('enroll: consent and a valid mobile are required; same phone returns the same token', async () => {
+      await http()
+        .post(`${pub}/${slugs.a}/enroll`)
+        .send({ name: 'Ana', phone: '31988887777', consent: false })
+        .expect(400);
+      await http()
+        .post(`${pub}/${slugs.a}/enroll`)
+        .send({ name: 'Ana', phone: '3133334444', consent: true })
+        .expect(400);
+      const r1 = await http()
+        .post(`${pub}/${slugs.a}/enroll`)
+        .send({ name: 'Ana Lima', phone: '31988887777', consent: true })
+        .expect(200);
+      const r2 = await http()
+        .post(`${pub}/${slugs.a}/enroll`)
+        .send({ name: 'Ana', phone: '(31) 98888-7777', consent: true })
+        .expect(200);
+      expect(r1.body.created).toBe(true);
+      expect(r2.body).toEqual({ token: r1.body.token, created: false });
+      tokens.ana = r1.body.token;
+    });
+
+    it('web card: first name, masked phone, progress, no Wallet link without Google env; wrong tenant 404', async () => {
+      const r = await http()
+        .get(`${pub}/${slugs.a}/cards/${tokens.ana}`)
+        .expect(200);
+      expect(r.body).toMatchObject({
+        available: true,
+        card: {
+          firstName: 'Ana',
+          phoneMasked: '(31) 9••••-7777',
+          points: 0,
+          goal: 3,
+          progressText: '0/3 — faltam 3 pro prêmio',
+        },
+        wallet: { google: null, apple: null },
+      });
+      expect(JSON.stringify(r.body)).not.toContain('98888');
+      await http().get(`${pub}/${slugs.b}/cards/${tokens.ana}`).expect(404);
+      await http()
+        .get(`${pub}/${slugs.a}/cards/${'x'.repeat(43)}`)
+        .expect(404);
+    });
+
+    it('LGPD delete from the web card: link dies; re-enrolling makes a new card', async () => {
+      await http()
+        .delete(`${pub}/${slugs.a}/cards/${tokens.ana}`)
+        .expect(200);
+      await http().get(`${pub}/${slugs.a}/cards/${tokens.ana}`).expect(404);
+      const again = await http()
+        .post(`${pub}/${slugs.a}/enroll`)
+        .send({ name: 'Ana', phone: '31988887777', consent: true })
+        .expect(200);
+      expect(again.body.created).toBe(true);
+      expect(again.body.token).not.toBe(tokens.ana);
+    });
+
+    it('enroll is rate limited per IP (10/min)', async () => {
+      const codes: number[] = [];
+      for (let i = 0; i < 12; i++) {
+        codes.push(
+          (
+            await http()
+              .post(`${pub}/${slugs.b}/enroll`)
+              .send({ name: 'Xu', phone: `3197777000${i}`, consent: true })
+          ).status,
+        );
+      }
+      expect(codes).toContain(429);
+    });
   });
 
   it('every movement queues one pending Wallet update per card', async () => {
