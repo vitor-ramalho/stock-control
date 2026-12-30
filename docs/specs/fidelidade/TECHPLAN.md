@@ -154,3 +154,11 @@ customers.
 - A assinatura e o push da Apple só são validados de ponta a ponta com uma conta real. Aqui ficam
   validados por estrutura e por criptografia com um cert autoassinado.
 - A geolocalização do Google tem efeito limitado (Q4).
+
+## Ponto de retomada (30/12/2026)
+Etapas 1–8 concluídas em `feat/fidelidade`. Entrega "Feito": GIFs em `gifs/` (gravados com Playwright sobre
+`npm run seed:fidelidade`), README da funcionalidade em `./README.md`.
+Verificação final: unit 53 suítes / 301 ✅ · e2e 19 suítes / 277 ✅ · tsc back e front ✅ · `next build` ✅ ·
+`lib/loyalty.test.ts` 3/3 ✅.
+Aguardando do Ômega: confirmação do `@RequiresModule([integracao_agendador, fidelidade])` na tela de chaves de
+integração e do risco aceito de "nova adesão com celular já cadastrado devolve o cartão existente".
