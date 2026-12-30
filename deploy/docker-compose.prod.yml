@@ -37,8 +37,18 @@ services:
       # softv-admin internal API (/internal/admin/v1). Unset/empty = those routes answer 503 (fail closed).
       ADMIN_INTERNAL_TOKEN: ${ADMIN_INTERNAL_TOKEN:-}
       APP_VERSION: ${IMAGE_TAG:-latest}
+      # Fidelidade: all optional. Empty = Google Wallet off (the customer uses the web card). Public card/QR
+      # URLs fall back to FRONTEND_URL. Key file: put the JSON in /opt/softv-secrets on the VPS and set
+      # LOYALTY_GOOGLE_SA_KEY_FILE=/run/softv-secrets/<file>.json; a missing file only logs a warning.
+      LOYALTY_PUBLIC_WEB_URL: ${LOYALTY_PUBLIC_WEB_URL:-}
+      LOYALTY_GOOGLE_ISSUER_ID: ${LOYALTY_GOOGLE_ISSUER_ID:-}
+      LOYALTY_GOOGLE_SA_KEY_FILE: ${LOYALTY_GOOGLE_SA_KEY_FILE:-}
+      LOYALTY_GOOGLE_DEFAULT_LOGO_URL: ${LOYALTY_GOOGLE_DEFAULT_LOGO_URL:-}
+      LOYALTY_GOOGLE_ORIGINS: ${LOYALTY_GOOGLE_ORIGINS:-}
     volumes:
       - securefiles:/data/secure-files
+      # Optional: Docker creates an empty host dir if it does not exist, so the boot never depends on it.
+      - /opt/softv-secrets:/run/softv-secrets:ro
     networks:
       default:
       # Caddy and softv-admin reach the API as caixa-api (the bare name "api" is ambiguous on edge).

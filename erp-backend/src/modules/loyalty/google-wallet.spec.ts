@@ -82,6 +82,26 @@ describe('GoogleWalletService', () => {
     expect(new GoogleWalletService().saveUrl(data())).toBeNull();
   });
 
+  it('compose-style empty vars ("") count as unset: off when all empty; empty ORIGINS falls back to FRONTEND_URL', () => {
+    const empty = {
+      LOYALTY_GOOGLE_ISSUER_ID: '',
+      LOYALTY_GOOGLE_SA_KEY_FILE: '',
+      LOYALTY_GOOGLE_DEFAULT_LOGO_URL: '',
+      LOYALTY_GOOGLE_ORIGINS: '',
+    };
+    expect(googleConfigFromEnv(empty)).toBeNull();
+    expect(
+      googleConfigFromEnv({
+        ...empty,
+        LOYALTY_GOOGLE_ISSUER_ID: '1',
+        LOYALTY_GOOGLE_SA_EMAIL: 'sa@x.iam.gserviceaccount.com',
+        LOYALTY_GOOGLE_SA_PRIVATE_KEY: 'PEM',
+        LOYALTY_GOOGLE_DEFAULT_LOGO_URL: 'https://softv.test/l.png',
+        FRONTEND_URL: 'https://erp.softv.test',
+      })?.origins,
+    ).toEqual(['https://erp.softv.test']);
+  });
+
   it('reads email + key from LOYALTY_GOOGLE_SA_KEY_FILE (JSON) at runtime; bad file → not configured', () => {
     const dir = mkdtempSync(join(tmpdir(), 'gw-'));
     const file = join(dir, 'sa.json');

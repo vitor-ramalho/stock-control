@@ -64,7 +64,7 @@ export function googleConfigFromEnv(
     issuerId,
     serviceAccountEmail,
     privateKeyPem: key.replace(/\\n/g, '\n'),
-    origins: (env.LOYALTY_GOOGLE_ORIGINS ?? env.FRONTEND_URL ?? '')
+    origins: (env.LOYALTY_GOOGLE_ORIGINS || env.FRONTEND_URL || '') // compose passes unset vars as ""
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean),

@@ -3,8 +3,7 @@
 Branch `feat/fidelidade` (worktree `stock-control-fidelidade`), sem push. Etapas 1–8 + emenda v1.3 feitas;
 delta v1.3 aprovado pelo Ômega (inclusive `origin` qr/web no summary e QR/PDF sem logo na v1).
 Ponta a ponta do Davi (softv-admin → Caixa) passou nos 7 passos em 30/12/2026, e o da Iara (Agendador →
-Caixa: credited / reversed / credited ciclo 2 / duplicate / NO_CARD) também. **Pronto para o sign-off do dono**
-(sem push nem deploy).
+Caixa: credited / reversed / credited ciclo 2 / duplicate / NO_CARD) também. **Deploy em produção autorizado pelo dono** (30/12/2026, via Ômega); vai sem a chave Google (cartão web).
 
 Retomada:
 - Caixa dev: API `:3110` (`/api`, `/internal/admin/v1`), front `:3111`, banco `erp_fidelidade_dev` (Postgres `:55432`).

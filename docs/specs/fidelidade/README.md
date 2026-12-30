@@ -110,6 +110,7 @@ Todas são opcionais. As chaves vêm só por env ou por arquivo fora do reposit�
 | `LOYALTY_GOOGLE_DEFAULT_LOGO_URL` | Logo https usado quando o programa não tem um. **Obrigatório** para o Google ficar ativo |
 | `LOYALTY_GOOGLE_ORIGINS` | Origens do JWT "Salvar", separadas por vírgula. Padrão: `FRONTEND_URL` |
 | `LOYALTY_APPLE_*` | Próxima fase (ver abaixo); desligado por padrão |
+| (produção) | `deploy/docker-compose.prod.yml` repassa as `LOYALTY_*` acima com padrão vazio (vazio = desligado) e monta `/opt/softv-secrets` do VPS, somente leitura, em `/run/softv-secrets`. Para ligar o Google: copie o JSON para lá e defina `LOYALTY_GOOGLE_SA_KEY_FILE=/run/softv-secrets/<arquivo>.json`, o Issuer ID e o logo no `deploy/.env` |
 | `DB_DATABASE_E2E` | Banco próprio da suíte e2e (local: `erp_fidelidade_e2e`, migrado com `DB_DATABASE=erp_fidelidade_e2e npm run migration:run`). Assim os tenants de teste não aparecem no banco de dev |
 
 Os cookies `lfc_<slug>` (cartão) e `lf_dev` (dispositivo) são httpOnly, valem **1 ano**, têm `Path=/api/public/loyalty` (só as rotas públicas do Fidelidade os recebem) e são `SameSite=Lax`, `Secure` em produção. O path sai da URL da requisição, então segue o prefixo `/api`; isso supõe um proxy sem reescrita de path, como o Caddy de hoje. A API e o front precisam ser **same-site** (por exemplo `caixa.softv…` e `api.softv…`) e o front faz `fetch` com `credentials: 'include'`; o CORS já usa `credentials: true` com `FRONTEND_URL`.
