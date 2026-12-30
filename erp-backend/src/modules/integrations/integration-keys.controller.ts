@@ -23,7 +23,8 @@ import { IntegrationKeysService } from './integration-keys.service';
 
 @Controller('integrations/keys')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
-@RequiresModule(ModuleKey.INTEGRACAO_AGENDADOR)
+// Agendador → Caixa OS, and/or Agendador → Fidelidade points (CONTRACT §2): same key.
+@RequiresModule([ModuleKey.INTEGRACAO_AGENDADOR, ModuleKey.FIDELIDADE])
 @Roles(UserRole.ADMIN)
 export class IntegrationKeysController {
   constructor(private readonly keys: IntegrationKeysService) {}

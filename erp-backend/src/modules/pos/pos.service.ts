@@ -63,6 +63,7 @@ import {
   FiscalEnvironment,
 } from '../fiscal-config/enums/fiscal.enums';
 import { FiscalDocumentsService } from '../fiscal-documents/fiscal-documents.service';
+import { LoyaltyHooksService } from '../loyalty/loyalty-hooks.service';
 
 /** Sale responses carry only the customer's id and name (no document/contact data). */
 const CUSTOMER_SUMMARY: FindOptionsSelect<Sale> = {
@@ -90,6 +91,7 @@ export class PosService {
     private financialEntryService: FinancialEntryService,
     private readonly fiscalDocumentsService: FiscalDocumentsService,
     private dataSource: DataSource,
+    private readonly loyalty: LoyaltyHooksService,
   ) {}
 
   /**
@@ -258,6 +260,12 @@ export class PosService {
     );
 
     await this.triggerAutoFiscalEmission(closedSale.id, tenantId, sale.userId);
+    await this.loyalty.onSaleClosed(
+      tenantId,
+      closedSale.id,
+      Number(sale.total),
+      sale.customerId,
+    );
 
     return closedSale;
   }
@@ -368,7 +376,7 @@ export class PosService {
       total: requestedTotal,
     } = checkoutDto;
 
-    return this.dataSource.transaction(async (manager) => {
+    const result = await this.dataSource.transaction(async (manager) => {
       const cashRegister = await manager.findOne(CashRegister, {
         where: {
           userId,
@@ -561,6 +569,13 @@ export class PosService {
 
       return checkoutResult;
     });
+    await this.loyalty.onSaleClosed(
+      tenantId,
+      result.saleId,
+      result.total,
+      result.customerId,
+    );
+    return result;
   }
 
   /**
@@ -659,6 +674,7 @@ export class PosService {
       return manager.save(sale);
     });
     this.logger.log(`sale ${saleRef(saleId)} cancelled by user ${userId}`);
+    await this.loyalty.onSaleCancelled(tenantId, saleId, userId);
     return cancelled;
   }
 

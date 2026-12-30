@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { EntitlementsModule } from '../entitlements/entitlements.module';
 import { LoyaltyCard } from './entities/loyalty-card.entity';
 import { LoyaltyProgram } from './entities/loyalty-program.entity';
+import { LoyaltyHooksService } from './loyalty-hooks.service';
 import { LoyaltyLedgerService } from './loyalty-ledger.service';
 import { ApplePassService } from './apple-pass.service';
 import { GoogleWalletService } from './google-wallet.service';
@@ -24,7 +25,8 @@ import { LoyaltyService } from './loyalty.service';
     GoogleWalletService,
     ApplePassService,
     WalletOutboxWorker,
+    LoyaltyHooksService,
   ],
-  exports: [LoyaltyService, LoyaltyLedgerService],
+  exports: [LoyaltyService, LoyaltyLedgerService, LoyaltyHooksService],
 })
 export class LoyaltyModule {}

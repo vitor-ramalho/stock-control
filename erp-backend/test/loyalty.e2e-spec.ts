@@ -10,6 +10,8 @@ import { GoogleWalletService } from '../src/modules/loyalty/google-wallet.servic
 import { ApplePassService } from '../src/modules/loyalty/apple-pass.service';
 import { WalletOutboxWorker } from '../src/modules/loyalty/wallet-outbox.worker';
 import { enableInternalAdmin, IA, iaAuth } from './internal-admin-auth';
+import { sign } from '../src/modules/integrations/signature';
+import { LoyaltyLedgerService } from '../src/modules/loyalty/loyalty-ledger.service';
 
 // Needs a migrated Postgres (see .env). Creates its own tenants/users, cleans up after.
 jest.setTimeout(30_000);
@@ -23,6 +25,8 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
     a: `fid-a-${suffix}`,
     b: `fid-b-${suffix}`,
     p: `fid-p-${suffix}`,
+    c: `fid-c-${suffix}`,
+    i: `fid-i-${suffix}`,
   };
   const ids: Record<string, string> = {};
   const tok: Record<string, string> = {};
@@ -105,7 +109,19 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
       `DELETE FROM backoffice_audit_log WHERE "tenantId" = ANY($1)`,
       [t],
     );
-    await ds.query(`DELETE FROM users WHERE "tenantId" = ANY($1)`, [t]);
+    for (const table of [
+      'financial_entries',
+      'sale_items',
+      'sales',
+      'customers',
+      'stock_movements',
+      'cash_registers',
+      'products',
+      'integration_keys',
+      'users',
+    ]) {
+      await ds.query(`DELETE FROM ${table} WHERE "tenantId" = ANY($1)`, [t]);
+    }
     await ds.query(`DELETE FROM tenants WHERE id = ANY($1)`, [t]);
     await app.close();
   });
@@ -735,6 +751,276 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
         .set(iaAuth)
         .send({ enabled: true })
         .expect(200);
+    });
+  });
+
+  describe('PDV hooks (etapa 7)', () => {
+    let productId: string;
+    const as2 = () => as(tok.c);
+    const checkout = (customerId?: string, total = 25) =>
+      http()
+        .post('/pos/checkout')
+        .set(as2())
+        .send({
+          items: [{ productId, quantity: total / 12.5, unitPrice: 12.5 }],
+          paymentMethod: 'pix',
+          total,
+          ...(customerId ? { customerId } : {}),
+        });
+    const customer = async (phone: string | null) =>
+      (
+        await http()
+          .post('/customers')
+          .set(as2())
+          .send({ name: 'Cli', ...(phone ? { phone } : {}) })
+          .expect(201)
+      ).body.id as string;
+
+    beforeAll(async () => {
+      ids.c = await mkTenant(slugs.c, [
+        'pdv',
+        'caixa',
+        'estoque',
+        'fidelidade',
+      ]);
+      tok.c = await login(ids.c, slugs.c, 'admin');
+      await http()
+        .put('/loyalty/program')
+        .set(as2())
+        .send({
+          ...PROGRAM,
+          ruleType: 'per_amount',
+          amountPerPointCents: 1000,
+          goal: 10,
+        })
+        .expect(200);
+      await http()
+        .post('/cash/open')
+        .set(as2())
+        .send({ initialBalance: 0 })
+        .expect(201);
+      productId = (
+        await http()
+          .post('/products')
+          .set(as2())
+          .send({ name: 'Bolo', sku: `B-${suffix}`, price: 12.5, cost: 5 })
+          .expect(201)
+      ).body.id;
+      await http()
+        .post('/stock/in')
+        .set(as2())
+        .send({ productId, quantity: 100, origin: 'F' })
+        .expect(201);
+      const r = await enroll(slugs.c, '31955550001', 'Carla');
+      ids.cardC = r.card.id;
+    });
+
+    it('sale with a carded customer credits floor(total / X) as origin caixa; cancel reverses', async () => {
+      const cust = await customer('(31) 95555-0001');
+      const sale = await checkout(cust, 25).expect(201);
+      expect(await points(ids.cardC)).toBe(2);
+      const [mv] = await ds.query(
+        `SELECT origin, "sourceRef", points FROM loyalty_movements WHERE "cardId" = $1 AND kind = 'credit'`,
+        [ids.cardC],
+      );
+      expect(mv).toEqual({
+        origin: 'caixa',
+        sourceRef: `caixa:sale:${sale.body.saleId}`,
+        points: 2,
+      });
+      await http()
+        .post(`/sales/${sale.body.saleId}/cancel`)
+        .set(as2())
+        .send({})
+        .expect(200);
+      expect(await points(ids.cardC)).toBe(0);
+      const hist = await http()
+        .get(`/loyalty/cards/${ids.cardC}/movements`)
+        .set(as2())
+        .expect(200);
+      expect(hist.body[0]).toMatchObject({
+        kind: 'reversal',
+        origin: 'caixa',
+        points: -2,
+      });
+    });
+
+    it('no customer, no phone or no card: the sale passes and nothing is credited (NO_CARD)', async () => {
+      await checkout(undefined).expect(201);
+      await checkout(await customer(null)).expect(201);
+      await checkout(await customer('31944440000')).expect(201);
+      expect(await points(ids.cardC)).toBe(0);
+    });
+
+    it('a loyalty failure never fails the sale or the cancellation', async () => {
+      const ledger = app.get(LoyaltyLedgerService);
+      const c1 = jest
+        .spyOn(ledger, 'credit')
+        .mockRejectedValue(new Error('db down'));
+      const r1 = jest
+        .spyOn(ledger, 'reverse')
+        .mockRejectedValue(new Error('db down'));
+      const sale = await checkout(await customer('31955550001')).expect(201);
+      await http()
+        .post(`/sales/${sale.body.saleId}/cancel`)
+        .set(as2())
+        .send({})
+        .expect(200);
+      expect(c1).toHaveBeenCalled();
+      expect(r1).toHaveBeenCalled();
+      c1.mockRestore();
+      r1.mockRestore();
+    });
+
+    it('module off: the sale passes and nothing is credited', async () => {
+      await http()
+        .put(`${IA}/tenants/${ids.c}/modules/fidelidade`)
+        .set(iaAuth)
+        .send({ enabled: false })
+        .expect(200);
+      await checkout(await customer('31955550001')).expect(201);
+      await http()
+        .put(`${IA}/tenants/${ids.c}/modules/fidelidade`)
+        .set(iaAuth)
+        .send({ enabled: true })
+        .expect(200);
+      expect(await points(ids.cardC)).toBe(0);
+    });
+  });
+
+  describe('Agendador inbound loyalty-events (etapa 7, CONTRACT §2)', () => {
+    let key: string;
+    const event = (
+      body: object,
+      opts: { k?: string; ts?: number; badSig?: boolean } = {},
+    ) => {
+      const raw = JSON.stringify(body);
+      const k = opts.k ?? key;
+      const ts = String(opts.ts ?? Math.floor(Date.now() / 1000));
+      return http()
+        .post('/integrations/inbound/loyalty-events')
+        .set({
+          Authorization: `Bearer ${k}`,
+          'X-Softv-Timestamp': ts,
+          'X-Softv-Signature': opts.badSig ? 'f'.repeat(64) : sign(k, ts, raw),
+          'Content-Type': 'application/json',
+        })
+        .send(raw);
+    };
+    const ev = (
+      ref: string,
+      type: 'credit' | 'reversal',
+      phone = '+5531933330001',
+      amountCents?: number,
+    ) => ({
+      externalRef: `agendador:appointment:${ref}-${suffix}`,
+      type,
+      occurredAt: '2027-01-10T14:00:00-03:00',
+      customer: { name: 'Maria', phone },
+      ...(amountCents !== undefined ? { amountCents } : {}),
+    });
+
+    beforeAll(async () => {
+      // Fidelidade only (no servicos / integracao_agendador): the key screen and the route still work.
+      ids.i = await mkTenant(slugs.i, ['fidelidade']);
+      tok.i = await login(ids.i, slugs.i, 'admin');
+      key = (
+        await http()
+          .post('/integrations/keys')
+          .set(as(tok.i))
+          .send({ name: 'Agendador' })
+          .expect(201)
+      ).body.key;
+    });
+
+    it('PROGRAM_NOT_CONFIGURED before setup, then NO_CARD for a phone without a card', async () => {
+      expect((await event(ev('0', 'credit')).expect(200)).body).toEqual({
+        status: 'ignored',
+        reason: 'PROGRAM_NOT_CONFIGURED',
+      });
+      await http()
+        .put('/loyalty/program')
+        .set(as(tok.i))
+        .send(PROGRAM)
+        .expect(200);
+      expect((await event(ev('1', 'credit')).expect(200)).body).toEqual({
+        status: 'ignored',
+        reason: 'NO_CARD',
+      });
+    });
+
+    it('credit / duplicate / reversal / duplicate / reversal without credit', async () => {
+      const { card } = await enroll(slugs.i, '31933330001', 'Maria');
+      const c = await event(ev('2', 'credit')).expect(200);
+      expect(c.body).toEqual({
+        status: 'credited',
+        cardId: card.id,
+        points: 1,
+      });
+      expect((await event(ev('2', 'credit')).expect(200)).body).toMatchObject({
+        status: 'duplicate',
+        points: 1,
+      });
+      expect((await event(ev('2', 'reversal')).expect(200)).body).toEqual({
+        status: 'reversed',
+        cardId: card.id,
+        points: 0,
+      });
+      expect((await event(ev('2', 'reversal')).expect(200)).body.status).toBe(
+        'duplicate',
+      );
+      expect((await event(ev('3', 'reversal')).expect(200)).body).toEqual({
+        status: 'ignored',
+        reason: 'NOT_CREDITED',
+      });
+      const hist = await http()
+        .get(`/loyalty/cards/${card.id}/movements`)
+        .set(as(tok.i))
+        .expect(200);
+      expect(hist.body.map((m: { origin: string }) => m.origin)).toEqual([
+        'agendador',
+        'agendador',
+      ]);
+    });
+
+    it('400 invalid body, 401 bad signature / stale timestamp / unknown key', async () => {
+      await event({
+        ...ev('4', 'credit'),
+        customer: { name: 'M', phone: '31933330001' },
+      }).expect(400);
+      await event({ ...ev('4', 'credit'), type: 'refund' }).expect(400);
+      await event(ev('4', 'credit'), { badSig: true }).expect(401);
+      await event(ev('4', 'credit'), {
+        ts: Math.floor(Date.now() / 1000) - 301,
+      }).expect(401);
+      await event(ev('4', 'credit'), { k: `sk_live_${'x'.repeat(43)}` }).expect(
+        401,
+      );
+    });
+
+    it('403 MODULE_DISABLED with the module off; 403 TENANT_INACTIVE when suspended', async () => {
+      await http()
+        .put(`${IA}/tenants/${ids.i}/modules/fidelidade`)
+        .set(iaAuth)
+        .send({ enabled: false })
+        .expect(200);
+      expect((await event(ev('5', 'credit')).expect(403)).body.code).toBe(
+        'MODULE_DISABLED',
+      );
+      await http()
+        .put(`${IA}/tenants/${ids.i}/modules/fidelidade`)
+        .set(iaAuth)
+        .send({ enabled: true })
+        .expect(200);
+      await ds.query(`UPDATE tenants SET "isActive" = false WHERE id = $1`, [
+        ids.i,
+      ]);
+      expect((await event(ev('5', 'credit')).expect(403)).body.code).toBe(
+        'TENANT_INACTIVE',
+      );
+      await ds.query(`UPDATE tenants SET "isActive" = true WHERE id = $1`, [
+        ids.i,
+      ]);
     });
   });
 
