@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { createSign } from 'crypto';
 import { readFileSync } from 'fs';
 import { firstName, PassData, passProgress, ruleText } from './loyalty-view';
@@ -156,9 +156,28 @@ export class WalletHttpError extends Error {
 }
 
 @Injectable()
-export class GoogleWalletService {
+export class GoogleWalletService implements OnModuleInit {
   private readonly log = new Logger('GoogleWallet');
   private token: { value: string; exp: number } | null = null;
+
+  /** One boot line for the deploy smoke: names of missing variables only, never values. */
+  onModuleInit() {
+    if (this.config) {
+      this.log.log('Google Wallet enabled');
+      return;
+    }
+    const env = process.env;
+    const missing = [
+      !env.LOYALTY_GOOGLE_ISSUER_ID && 'LOYALTY_GOOGLE_ISSUER_ID',
+      !env.LOYALTY_GOOGLE_SA_KEY_FILE &&
+        !(env.LOYALTY_GOOGLE_SA_EMAIL && env.LOYALTY_GOOGLE_SA_PRIVATE_KEY) &&
+        'LOYALTY_GOOGLE_SA_KEY_FILE',
+      !env.LOYALTY_GOOGLE_DEFAULT_LOGO_URL && 'LOYALTY_GOOGLE_DEFAULT_LOGO_URL',
+    ].filter(Boolean);
+    this.log.log(
+      `Google Wallet disabled (web card only)${missing.length ? `: missing ${missing.join(', ')}` : ': key file unreadable'}`,
+    );
+  }
 
   get config(): GoogleWalletConfig | null {
     return googleConfigFromEnv();
