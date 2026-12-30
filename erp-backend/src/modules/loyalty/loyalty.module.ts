@@ -7,6 +7,7 @@ import { LoyaltyLedgerService } from './loyalty-ledger.service';
 import { ApplePassService } from './apple-pass.service';
 import { GoogleWalletService } from './google-wallet.service';
 import { LoyaltyController } from './loyalty.controller';
+import { WalletOutboxWorker } from './wallet-outbox.worker';
 import { PassKitController } from './passkit.controller';
 import { PublicLoyaltyController } from './public-loyalty.controller';
 import { LoyaltyService } from './loyalty.service';
@@ -22,6 +23,7 @@ import { LoyaltyService } from './loyalty.service';
     LoyaltyLedgerService,
     GoogleWalletService,
     ApplePassService,
+    WalletOutboxWorker,
   ],
   exports: [LoyaltyService, LoyaltyLedgerService],
 })

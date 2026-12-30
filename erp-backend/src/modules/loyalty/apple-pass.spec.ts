@@ -5,7 +5,10 @@ import { LoyaltyProgram } from './entities/loyalty-program.entity';
 import { PassData } from './loyalty-view';
 
 // Self-signed stand-ins for the Apple WWDR CA and a Pass Type ID certificate: never real credentials.
-function makeCert(cn: string, issuer?: { cert: forge.pki.Certificate; key: forge.pki.PrivateKey }) {
+function makeCert(
+  cn: string,
+  issuer?: { cert: forge.pki.Certificate; key: forge.pki.PrivateKey },
+) {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const keyPem = privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
   const key = forge.pki.privateKeyFromPem(keyPem);
@@ -84,38 +87,83 @@ describe('ApplePassService', () => {
   afterEach(() => (process.env = { ...saved }));
 
   it('stays off without LOYALTY_APPLE_ENABLED=true or without every secret', () => {
-    expect(appleConfigFromEnv({ ...ENV, LOYALTY_APPLE_ENABLED: 'false' })).toBeNull();
-    expect(appleConfigFromEnv({ ...ENV, LOYALTY_APPLE_WWDR_PEM: '' })).toBeNull();
-    expect(appleConfigFromEnv(ENV)).toMatchObject({ webServiceUrl: 'https://caixa.softv.test/api/passkit' });
+    expect(
+      appleConfigFromEnv({ ...ENV, LOYALTY_APPLE_ENABLED: 'false' }),
+    ).toBeNull();
+    expect(
+      appleConfigFromEnv({ ...ENV, LOYALTY_APPLE_WWDR_PEM: '' }),
+    ).toBeNull();
+    expect(appleConfigFromEnv(ENV)).toMatchObject({
+      webServiceUrl: 'https://caixa.softv.test/api/passkit',
+    });
   });
 
   it('builds a .pkpass: pass.json, icons, manifest SHA-1s and a valid detached PKCS#7 signature', async () => {
     const zip = await new ApplePassService().build(data(), null);
     const files = unzip(zip);
-    expect([...files.keys()]).toEqual(['pass.json', 'icon.png', 'icon@2x.png', 'manifest.json', 'signature']);
+    expect([...files.keys()]).toEqual([
+      'pass.json',
+      'icon.png',
+      'icon@2x.png',
+      'manifest.json',
+      'signature',
+    ]);
 
     const manifest = JSON.parse(files.get('manifest.json')!.toString());
     for (const name of ['pass.json', 'icon.png', 'icon@2x.png']) {
-      expect(manifest[name]).toBe(createHash('sha1').update(files.get(name)!).digest('hex'));
+      expect(manifest[name]).toBe(
+        createHash('sha1').update(files.get(name)!).digest('hex'),
+      );
     }
     expect(files.get('icon.png')!.subarray(1, 4).toString()).toBe('PNG');
 
     // Signature: messageDigest attr = sha256(manifest) and RSA over the signed attributes verifies.
-    const msg = forge.pkcs7.messageFromAsn1(forge.asn1.fromDer(files.get('signature')!.toString('binary')));
-    const certs = msg.certificates.map((c: forge.pki.Certificate) => c.subject.getField('CN').value);
+    const msg = forge.pkcs7.messageFromAsn1(
+      forge.asn1.fromDer(files.get('signature')!.toString('binary')),
+    );
+    const certs = msg.certificates.map(
+      (c: forge.pki.Certificate) => c.subject.getField('CN').value,
+    );
     expect(certs).toEqual(['Pass Type ID: pass.test.softv', 'Test WWDR']);
     const attrs = msg.rawCapture.authenticatedAttributes;
-    const digestAttr = attrs.find((a: forge.asn1.Asn1) => forge.asn1.derToOid((a.value as forge.asn1.Asn1[])[0].value as string) === forge.pki.oids.messageDigest);
-    const digest = ((digestAttr.value as forge.asn1.Asn1[])[1].value as forge.asn1.Asn1[])[0].value as string;
-    expect(Buffer.from(digest, 'binary')).toEqual(createHash('sha256').update(files.get('manifest.json')!).digest());
-    const signedAttrs = forge.asn1.toDer(forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.SET, true, attrs)).getBytes();
+    const digestAttr = attrs.find(
+      (a: forge.asn1.Asn1) =>
+        forge.asn1.derToOid(
+          (a.value as forge.asn1.Asn1[])[0].value as string,
+        ) === forge.pki.oids.messageDigest,
+    );
+    const digest = (
+      (digestAttr.value as forge.asn1.Asn1[])[1].value as forge.asn1.Asn1[]
+    )[0].value as string;
+    expect(Buffer.from(digest, 'binary')).toEqual(
+      createHash('sha256').update(files.get('manifest.json')!).digest(),
+    );
+    const signedAttrs = forge.asn1
+      .toDer(
+        forge.asn1.create(
+          forge.asn1.Class.UNIVERSAL,
+          forge.asn1.Type.SET,
+          true,
+          attrs,
+        ),
+      )
+      .getBytes();
     expect(
-      verify('sha256', Buffer.from(signedAttrs, 'binary'), passCert.certPem, Buffer.from(msg.rawCapture.signature, 'binary')),
+      verify(
+        'sha256',
+        Buffer.from(signedAttrs, 'binary'),
+        passCert.certPem,
+        Buffer.from(msg.rawCapture.signature, 'binary'),
+      ),
     ).toBe(true);
   });
 
   it('pass.json: storeCard with points/goal, QR of the serial, web service, proximity', async () => {
-    const pass = JSON.parse(unzip(await new ApplePassService().build(data(), null)).get('pass.json')!.toString());
+    const pass = JSON.parse(
+      unzip(await new ApplePassService().build(data(), null))
+        .get('pass.json')!
+        .toString(),
+    );
     expect(pass).toMatchObject({
       formatVersion: 1,
       passTypeIdentifier: 'pass.test.softv',
@@ -125,8 +173,19 @@ describe('ApplePassService', () => {
       authenticationToken: 'A'.repeat(43),
       backgroundColor: 'rgb(29,78,216)',
       voided: false,
-      barcodes: [{ format: 'PKBarcodeFormatQR', message: '22222222-2222-4222-8222-222222222222' }],
-      locations: [{ latitude: -19.9, longitude: -43.9, relevantText: 'Passe aqui e ganhe ponto!' }],
+      barcodes: [
+        {
+          format: 'PKBarcodeFormatQR',
+          message: '22222222-2222-4222-8222-222222222222',
+        },
+      ],
+      locations: [
+        {
+          latitude: -19.9,
+          longitude: -43.9,
+          relevantText: 'Passe aqui e ganhe ponto!',
+        },
+      ],
       maxDistance: 100,
       storeCard: {
         primaryFields: [{ key: 'points', value: 8 }],
@@ -134,19 +193,35 @@ describe('ApplePassService', () => {
         auxiliaryFields: [{ value: 'Maria' }],
       },
     });
-    expect(pass.storeCard.backFields.map((f: { key: string }) => f.key)).toEqual(['premio', 'regra', 'regras', 'link']);
+    expect(
+      pass.storeCard.backFields.map((f: { key: string }) => f.key),
+    ).toEqual(['premio', 'regra', 'regras', 'link']);
   });
 
   it('a deleted card becomes a voided pass with no name', async () => {
-    const pass = JSON.parse(unzip(await new ApplePassService().build(data('deleted'), null)).get('pass.json')!.toString());
-    expect(pass).toMatchObject({ voided: true, storeCard: { auxiliaryFields: [{ value: '—' }], primaryFields: [{ value: 0 }] } });
+    const pass = JSON.parse(
+      unzip(await new ApplePassService().build(data('deleted'), null))
+        .get('pass.json')!
+        .toString(),
+    );
+    expect(pass).toMatchObject({
+      voided: true,
+      storeCard: {
+        auxiliaryFields: [{ value: '—' }],
+        primaryFields: [{ value: 0 }],
+      },
+    });
     expect(JSON.stringify(pass)).not.toContain('Maria');
   });
 
   it('without a location the pass has no locations', async () => {
     const d = data();
     d.program.lat = null;
-    const pass = JSON.parse(unzip(await new ApplePassService().build(d, null)).get('pass.json')!.toString());
+    const pass = JSON.parse(
+      unzip(await new ApplePassService().build(d, null))
+        .get('pass.json')!
+        .toString(),
+    );
     expect(pass.locations).toBeUndefined();
   });
 });

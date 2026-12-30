@@ -6,6 +6,9 @@ import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { LoyaltyService } from '../src/modules/loyalty/loyalty.service';
+import { GoogleWalletService } from '../src/modules/loyalty/google-wallet.service';
+import { ApplePassService } from '../src/modules/loyalty/apple-pass.service';
+import { WalletOutboxWorker } from '../src/modules/loyalty/wallet-outbox.worker';
 import { enableInternalAdmin, IA, iaAuth } from './internal-admin-auth';
 
 // Needs a migrated Postgres (see .env). Creates its own tenants/users, cleans up after.
@@ -629,7 +632,115 @@ describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
     });
   });
 
+  describe('Wallet outbox worker (etapa 5)', () => {
+    let worker: WalletOutboxWorker;
+    let google: GoogleWalletService;
+    let apple: ApplePassService;
+    const row = async () =>
+      (
+        await ds.query(
+          `SELECT attempts, "lastError", "doneAt", "nextAt" > now() + interval '20 seconds' AS later
+           FROM loyalty_wallet_outbox WHERE "cardId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
+          [ids.cardB],
+        )
+      )[0];
+    beforeAll(() => {
+      worker = app.get(WalletOutboxWorker);
+      google = app.get(GoogleWalletService);
+      apple = app.get(ApplePassService);
+    });
+    beforeEach(async () => {
+      // Only tenant B's row is due, so other suites' rows don't interfere.
+      await ds.query(
+        `UPDATE loyalty_wallet_outbox SET "doneAt" = now() WHERE "doneAt" IS NULL`,
+      );
+      await credit(tok.b, ids.cardB).expect(200);
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('pushes the current state to Google and APNs, then marks done', async () => {
+      const sync = jest.spyOn(google, 'sync').mockResolvedValue('patched');
+      jest
+        .spyOn(apple, 'config', 'get')
+        .mockReturnValue({ passTypeId: 'p' } as never);
+      await ds.query(
+        `INSERT INTO loyalty_apple_devices ("tenantId","cardId","deviceLibraryId","pushToken") VALUES ($1,$2,'d1','aa'),($1,$2,'d2','bb')`,
+        [ids.b, ids.cardB],
+      );
+      const push = jest
+        .spyOn(apple, 'push')
+        .mockResolvedValue({ sent: 1, gone: ['bb'] });
+      expect(await worker.processDue()).toBe(1);
+      expect(sync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          card: expect.objectContaining({
+            id: ids.cardB,
+            points: await points(ids.cardB),
+          }),
+        }),
+      );
+      expect(push.mock.calls[0][0].sort()).toEqual(['aa', 'bb']);
+      expect((await row()).doneAt).not.toBeNull();
+      const left = await ds.query(
+        `SELECT "pushToken" FROM loyalty_apple_devices WHERE "cardId" = $1`,
+        [ids.cardB],
+      );
+      expect(left).toEqual([{ pushToken: 'aa' }]); // APNs 410 → registration dropped
+    });
+
+    it('a Wallet failure never touches the credit: retried with backoff', async () => {
+      jest
+        .spyOn(google, 'sync')
+        .mockRejectedValue(new Error('Google PATCH 503'));
+      const before = await points(ids.cardB);
+      await worker.processDue();
+      expect(await row()).toMatchObject({
+        attempts: 1,
+        lastError: 'Google PATCH 503',
+        doneAt: null,
+        later: true,
+      });
+      expect(await points(ids.cardB)).toBe(before);
+      expect(await worker.processDue()).toBe(0); // not due yet
+    });
+
+    it('a newer movement during the push is not lost', async () => {
+      jest.spyOn(google, 'sync').mockImplementation(async () => {
+        await credit(tok.b, ids.cardB).expect(200); // re-arms the same pending row
+        return 'patched';
+      });
+      await worker.processDue();
+      expect((await row()).doneAt).toBeNull();
+      jest.spyOn(google, 'sync').mockResolvedValue('patched');
+      expect(await worker.processDue()).toBe(1);
+      expect((await row()).doneAt).not.toBeNull();
+    });
+
+    it('module off: nothing is pushed, the row waits (decision 4)', async () => {
+      const sync = jest.spyOn(google, 'sync').mockResolvedValue('patched');
+      await http()
+        .put(`${IA}/tenants/${ids.b}/modules/fidelidade`)
+        .set(iaAuth)
+        .send({ enabled: false })
+        .expect(200);
+      await worker.processDue();
+      expect(sync).not.toHaveBeenCalled();
+      expect(await row()).toMatchObject({
+        doneAt: null,
+        attempts: 0,
+        later: true,
+      });
+      await http()
+        .put(`${IA}/tenants/${ids.b}/modules/fidelidade`)
+        .set(iaAuth)
+        .send({ enabled: true })
+        .expect(200);
+    });
+  });
+
   it('every movement queues one pending Wallet update per card', async () => {
+    await credit(tok.b, ids.cardB).expect(200);
+    await credit(tok.b, ids.cardB).expect(200);
     const [{ n }] = await ds.query(
       `SELECT count(*)::int AS n FROM loyalty_wallet_outbox WHERE "cardId" = $1 AND "doneAt" IS NULL`,
       [ids.cardB],
