@@ -1,0 +1,227 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { randomBytes } from 'crypto';
+import { DataSource, EntityManager } from 'typeorm';
+import { brMobileE164 } from '../../common/phone';
+import { EnrollDto, UpsertProgramDto } from './dto/loyalty.dto';
+import { LoyaltyCard } from './entities/loyalty-card.entity';
+import { LoyaltyProgram } from './entities/loyalty-program.entity';
+import {
+  enqueueWalletUpdate,
+  LoyaltyLedgerService,
+} from './loyalty-ledger.service';
+
+export interface LoyaltyStats {
+  tenantId: string;
+  cardsIssued: number;
+  cardsActive30d: number;
+  rewardsRedeemed: number;
+  lastActivityAt: Date | null;
+}
+
+const CARD_COLUMNS = `c.id, c.serial, c."customerName", c."phoneE164", c.points, c."lastActivityAt", c."createdAt"`;
+
+export const newCardToken = () => randomBytes(32).toString('base64url'); // 256 bits
+
+/** Per-tenant counters, shared by the panel metrics and the internal admin API (CONTRACT §3). */
+export async function loyaltyStats(
+  ds: DataSource | EntityManager,
+  tenantIds: string[],
+): Promise<Map<string, LoyaltyStats>> {
+  const rows = await ds.query<LoyaltyStats[]>(
+    `SELECT c."tenantId",
+       count(*)::int AS "cardsIssued",
+       (count(*) FILTER (WHERE c.status = 'active'
+          AND c."lastActivityAt" >= now() - interval '30 days'))::int AS "cardsActive30d",
+       (SELECT count(*)::int FROM loyalty_movements m
+          WHERE m."tenantId" = c."tenantId" AND m.kind = 'redeem') AS "rewardsRedeemed",
+       (SELECT max(m."createdAt") FROM loyalty_movements m
+          WHERE m."tenantId" = c."tenantId") AS "lastActivityAt"
+     FROM loyalty_cards c WHERE c."tenantId" = ANY($1) GROUP BY c."tenantId"`,
+    [tenantIds],
+  );
+  return new Map(rows.map((r) => [r.tenantId, r]));
+}
+
+@Injectable()
+export class LoyaltyService {
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource,
+    private readonly ledger: LoyaltyLedgerService,
+  ) {}
+
+  getProgram(tenantId: string) {
+    return this.ds.manager.findOne(LoyaltyProgram, { where: { tenantId } });
+  }
+
+  async upsertProgram(tenantId: string, dto: UpsertProgramDto) {
+    return this.ds.transaction(async (m) => {
+      const current = await m.findOne(LoyaltyProgram, { where: { tenantId } });
+      const saved = await m.save(LoyaltyProgram, {
+        ...(current ?? {}),
+        tenantId,
+        name: dto.name,
+        logoUrl: dto.logoUrl ?? null,
+        color: dto.color.toLowerCase(),
+        ruleType: dto.ruleType,
+        amountPerPointCents:
+          dto.ruleType === 'per_amount'
+            ? (dto.amountPerPointCents ?? null)
+            : null,
+        goal: dto.goal,
+        rewardDescription: dto.rewardDescription,
+        redeemMode: dto.redeemMode,
+        lat: dto.lat ?? null,
+        lng: dto.lng ?? null,
+        radiusM: dto.radiusM ?? current?.radiusM ?? 100,
+        relevantText: dto.relevantText ?? null,
+        contactText: dto.contactText ?? null,
+        termsText: dto.termsText ?? null,
+      });
+      // Look, goal or location changed: every pass in the Wallet is re-pushed.
+      await m.query(
+        `INSERT INTO loyalty_wallet_outbox ("tenantId","cardId")
+         SELECT "tenantId", id FROM loyalty_cards WHERE "tenantId" = $1 AND status = 'active'
+         ON CONFLICT ("cardId") WHERE "doneAt" IS NULL DO UPDATE SET "nextAt" = now(), attempts = 0`,
+        [tenantId],
+      );
+      return saved;
+    });
+  }
+
+  /** Digits search the phone, anything else the name. Deleted (anonymized) cards never show. */
+  searchCards(tenantId: string, q: string | undefined, limit: number) {
+    const params: unknown[] = [tenantId, limit];
+    let where = '';
+    const digits = q?.replace(/\D/g, '') ?? '';
+    if (q && /^[\d\s()+\-.]+$/.test(q) && digits.length >= 3) {
+      params.push(`%${digits}%`);
+      where = `AND c."phoneE164" LIKE $3`;
+    } else if (q) {
+      params.push(`%${q.replace(/[\\%_]/g, '\\$&')}%`);
+      where = `AND c."customerName" ILIKE $3`;
+    }
+    return this.ds.query(
+      `SELECT ${CARD_COLUMNS} FROM loyalty_cards c
+       WHERE c."tenantId" = $1 AND c.status = 'active' ${where}
+       ORDER BY c."lastActivityAt" DESC NULLS LAST, c."createdAt" DESC LIMIT $2`,
+      params,
+    );
+  }
+
+  async getCard(tenantId: string, by: { id: string } | { serial: string }) {
+    const [card] = await this.ds.query<Record<string, unknown>[]>(
+      `SELECT ${CARD_COLUMNS} FROM loyalty_cards c
+       WHERE c."tenantId" = $1 AND c.status = 'active' AND ${'id' in by ? 'c.id' : 'c.serial'} = $2`,
+      [tenantId, 'id' in by ? by.id : by.serial],
+    );
+    if (!card) throw new NotFoundException('Cartão não encontrado');
+    return card;
+  }
+
+  movements(tenantId: string, opts: { cardId?: string; limit: number }) {
+    const params: unknown[] = [tenantId, opts.limit];
+    if (opts.cardId) params.push(opts.cardId);
+    return this.ds.query(
+      `SELECT m.id, m."cardId", m.kind, m.origin, m.points, m."balanceAfter", m.reason, m."createdAt",
+              c."customerName", c.status AS "cardStatus"
+       FROM loyalty_movements m JOIN loyalty_cards c ON c.id = m."cardId"
+       WHERE m."tenantId" = $1 ${opts.cardId ? 'AND m."cardId" = $3' : ''}
+       ORDER BY m."createdAt" DESC LIMIT $2`,
+      params,
+    );
+  }
+
+  async metrics(tenantId: string) {
+    const stats = (await loyaltyStats(this.ds, [tenantId])).get(tenantId);
+    return {
+      cardsIssued: stats?.cardsIssued ?? 0,
+      cardsActive30d: stats?.cardsActive30d ?? 0,
+      rewardsRedeemed: stats?.rewardsRedeemed ?? 0,
+      lastActivityAt: stats?.lastActivityAt ?? null,
+      recentCredits: await this.ds.query<unknown[]>(
+        `SELECT m.id, m.origin, m.points, m."createdAt", c."customerName"
+         FROM loyalty_movements m JOIN loyalty_cards c ON c.id = m."cardId"
+         WHERE m."tenantId" = $1 AND m.kind = 'credit' ORDER BY m."createdAt" DESC LIMIT 10`,
+        [tenantId],
+      ),
+    };
+  }
+
+  async tenantBySlug(slug: string) {
+    const [t] = await this.ds.query<{ id: string; name: string }[]>(
+      `SELECT id, name FROM tenants WHERE slug = $1`,
+      [slug],
+    );
+    if (!t) throw new NotFoundException('Programa não encontrado');
+    return t;
+  }
+
+  /** R7 + R10: the only way a card is born. Same phone in the same tenant → the existing card. */
+  async enroll(slug: string, dto: EnrollDto) {
+    const tenant = await this.tenantBySlug(slug);
+    await this.ledger.assertAccess(tenant.id);
+    const program = await this.getProgram(tenant.id);
+    if (!program)
+      throw new NotFoundException({
+        code: 'PROGRAM_NOT_CONFIGURED',
+        message: 'Programa não configurado',
+      });
+    const phone = brMobileE164(dto.phone);
+    if (!phone) {
+      throw new BadRequestException({
+        code: 'INVALID_PHONE',
+        message: 'Informe um celular válido com DDD',
+      });
+    }
+    const find = () =>
+      this.ds.manager.findOne(LoyaltyCard, {
+        where: { tenantId: tenant.id, phoneE164: phone, status: 'active' },
+        select: { id: true, serial: true, authToken: true },
+      });
+    const existing = await find();
+    if (existing) return { card: existing, created: false };
+    try {
+      const [row] = await this.ds.query<{ id: string }[]>(
+        `INSERT INTO loyalty_cards ("tenantId","programId","authToken","customerName","phoneE164","consentAt")
+         VALUES ($1,$2,$3,$4,$5,now()) RETURNING id`,
+        [tenant.id, program.id, newCardToken(), dto.name, phone],
+      );
+      const card = await this.ds.manager.findOneOrFail(LoyaltyCard, {
+        where: { id: row.id },
+        select: { id: true, serial: true, authToken: true },
+      });
+      return { card, created: true };
+    } catch (e) {
+      // Two taps at once: the partial unique index lets one insert win; the other reads it.
+      const again =
+        (e as { code?: string }).code === '23505' ? await find() : null;
+      if (again) return { card: again, created: false };
+      throw e;
+    }
+  }
+
+  /** LGPD exclusion: name and phone erased, link rotated; movements stay (no personal data) for metrics. */
+  async deleteCard(
+    tenantId: string,
+    where: { id: string } | { authToken: string },
+  ) {
+    const col = 'id' in where ? 'id' : '"authToken"';
+    const value = 'id' in where ? where.id : where.authToken;
+    return this.ds.transaction(async (m) => {
+      const [rows] = await m.query<[{ id: string }[], number]>(
+        `UPDATE loyalty_cards SET "customerName" = NULL, "phoneE164" = NULL, status = 'deleted',
+           "deletedAt" = now(), "authToken" = $3, "updatedAt" = now()
+         WHERE "tenantId" = $1 AND ${col} = $2 AND status = 'active' RETURNING id`,
+        [tenantId, value, newCardToken()],
+      );
+      if (!rows.length) throw new NotFoundException('Cartão não encontrado');
+      await enqueueWalletUpdate(m, tenantId, rows[0].id);
+      return { deleted: true };
+    });
+  }
+}

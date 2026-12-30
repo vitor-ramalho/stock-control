@@ -1,0 +1,400 @@
+import { Test } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import * as request from 'supertest';
+import * as bcrypt from 'bcrypt';
+import { randomUUID } from 'crypto';
+import { DataSource } from 'typeorm';
+import { AppModule } from '../src/app.module';
+import { LoyaltyService } from '../src/modules/loyalty/loyalty.service';
+import { enableInternalAdmin, IA, iaAuth } from './internal-admin-auth';
+
+// Needs a migrated Postgres (see .env). Creates its own tenants/users, cleans up after.
+jest.setTimeout(30_000);
+
+describe('Fidelidade E2E (etapa 1: dados, regras, acesso)', () => {
+  let app: INestApplication;
+  let ds: DataSource;
+  let loyalty: LoyaltyService;
+  const suffix = Date.now().toString(36);
+  const slugs = {
+    a: `fid-a-${suffix}`,
+    b: `fid-b-${suffix}`,
+    p: `fid-p-${suffix}`,
+  };
+  const ids: Record<string, string> = {};
+  const tok: Record<string, string> = {};
+  const http = () => request(app.getHttpServer());
+  const as = (t: string) => ({ Authorization: `Bearer ${t}` });
+
+  const PROGRAM = {
+    name: 'Clube do Pão',
+    color: '#aa3300',
+    ruleType: 'per_visit',
+    goal: 3,
+    rewardDescription: 'Um café grátis',
+    redeemMode: 'reset',
+  };
+
+  async function mkTenant(slug: string, modules: string[], isActive = true) {
+    const [row] = await ds.query(
+      `INSERT INTO tenants (name, slug, "isActive") VALUES ($1,$2,$3) RETURNING id`,
+      [slug, slug, isActive],
+    );
+    for (const m of modules) {
+      await ds.query(
+        `INSERT INTO tenant_modules ("tenantId", module, enabled) VALUES ($1,$2,true)`,
+        [row.id, m],
+      );
+    }
+    return row.id as string;
+  }
+  async function login(tenantId: string, slug: string, role: string) {
+    const email = `${role}-${slug}@t.test`;
+    await ds.query(
+      `INSERT INTO users ("tenantId", email, name, role, "isActive", password) VALUES ($1,$2,'T',$3,true,$4)`,
+      [tenantId, email, role, await bcrypt.hash('Passw0rd!', 4)],
+    );
+    const res = await http()
+      .post('/auth/login')
+      .send({ email, password: 'Passw0rd!', tenantSlug: slug })
+      .expect(201);
+    return res.body.access_token as string;
+  }
+  const credit = (t: string, cardId: string, requestId = randomUUID()) =>
+    http()
+      .post(`/loyalty/cards/${cardId}/credit`)
+      .set(as(t))
+      .send({ requestId });
+  const enroll = (slug: string, phone: string, name = 'Maria') =>
+    loyalty.enroll(slug, { name, phone, consent: true });
+  const points = async (cardId: string) =>
+    (
+      await ds.query(`SELECT points FROM loyalty_cards WHERE id = $1`, [cardId])
+    )[0].points as number;
+
+  beforeAll(async () => {
+    enableInternalAdmin();
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = moduleRef.createNestApplication({ rawBody: true });
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.init();
+    ds = app.get(DataSource);
+    loyalty = app.get(LoyaltyService);
+    ids.a = await mkTenant(slugs.a, ['fidelidade']);
+    ids.b = await mkTenant(slugs.b, ['fidelidade']);
+    tok.a = await login(ids.a, slugs.a, 'admin');
+    tok.aCashier = await login(ids.a, slugs.a, 'cashier');
+    tok.b = await login(ids.b, slugs.b, 'admin');
+  });
+
+  afterAll(async () => {
+    const t = Object.values(ids);
+    await ds.query(
+      `DELETE FROM backoffice_audit_log WHERE "tenantId" = ANY($1)`,
+      [t],
+    );
+    await ds.query(`DELETE FROM users WHERE "tenantId" = ANY($1)`, [t]);
+    await ds.query(`DELETE FROM tenants WHERE id = ANY($1)`, [t]);
+    await app.close();
+  });
+
+  it('Q3: approving with the seeded "fidelidade" plan yields a Fidelidade-only tenant', async () => {
+    ids.p = await mkTenant(slugs.p, [], false);
+    const [plan] = await ds.query(
+      `SELECT id, modules FROM plans WHERE slug = 'fidelidade'`,
+    );
+    expect(plan.modules).toEqual(['fidelidade']);
+    await http()
+      .post(`${IA}/tenants/${ids.p}/approve`)
+      .set(iaAuth)
+      .send({ planId: plan.id })
+      .expect(200);
+    const mods = await http()
+      .get(`${IA}/tenants/${ids.p}/modules`)
+      .set(iaAuth)
+      .expect(200);
+    expect(
+      mods.body
+        .filter((m: { enabled: boolean }) => m.enabled)
+        .map((m: { module: string }) => m.module),
+    ).toEqual(['fidelidade']);
+  });
+
+  it('program: cashier cannot configure; admin saves; https-only logo; per_amount needs X', async () => {
+    await http()
+      .put('/loyalty/program')
+      .set(as(tok.aCashier))
+      .send(PROGRAM)
+      .expect(403);
+    await http()
+      .put('/loyalty/program')
+      .set(as(tok.a))
+      .send({ ...PROGRAM, logoUrl: 'http://x.test/l.png' })
+      .expect(400);
+    await http()
+      .put('/loyalty/program')
+      .set(as(tok.a))
+      .send({ ...PROGRAM, ruleType: 'per_amount' })
+      .expect(400);
+    await http()
+      .put('/loyalty/program')
+      .set(as(tok.a))
+      .send({ ...PROGRAM, logoUrl: 'https://x.test/l.png' })
+      .expect(200);
+    const got = await http()
+      .get('/loyalty/program')
+      .set(as(tok.aCashier))
+      .expect(200);
+    expect(got.body.program).toMatchObject({
+      name: 'Clube do Pão',
+      goal: 3,
+      radiusM: 100,
+    });
+  });
+
+  it('enroll: invalid phone 400; same phone returns the same card; same phone in another tenant is another card', async () => {
+    await expect(enroll(slugs.a, '3133334444')).rejects.toMatchObject({
+      status: 400,
+    });
+    const first = await enroll(slugs.a, '(31) 99999-0001');
+    const again = await enroll(slugs.a, '+55 31 99999-0001');
+    expect(first.created).toBe(true);
+    expect(again).toMatchObject({
+      created: false,
+      card: { id: first.card.id },
+    });
+    expect(first.card.authToken).toMatch(/^[A-Za-z0-9_-]{43}$/); // 256 bits
+    await expect(enroll(slugs.b, '31999990001')).rejects.toMatchObject({
+      status: 404,
+    }); // b has no program yet
+    await http()
+      .put('/loyalty/program')
+      .set(as(tok.b))
+      .send(PROGRAM)
+      .expect(200);
+    const inB = await enroll(slugs.b, '31999990001');
+    expect(inB.card.id).not.toBe(first.card.id);
+    ids.cardA = first.card.id;
+    ids.cardB = inB.card.id;
+  });
+
+  it('manual credit: rule applies, same requestId credits once (also in parallel)', async () => {
+    const requestId = randomUUID();
+    const [r1, r2] = await Promise.all([
+      credit(tok.aCashier, ids.cardA, requestId),
+      credit(tok.aCashier, ids.cardA, requestId),
+    ]);
+    expect([r1.body.status, r2.body.status].sort()).toEqual([
+      'credited',
+      'duplicate',
+    ]);
+    expect(await points(ids.cardA)).toBe(1);
+    const hist = await http()
+      .get(`/loyalty/cards/${ids.cardA}/movements`)
+      .set(as(tok.a))
+      .expect(200);
+    expect(hist.body).toHaveLength(1);
+    expect(hist.body[0]).toMatchObject({
+      kind: 'credit',
+      origin: 'manual',
+      points: 1,
+      balanceAfter: 1,
+    });
+  });
+
+  it('multi-tenancy: tenant B cannot see or credit tenant A cards', async () => {
+    await http().get(`/loyalty/cards/${ids.cardA}`).set(as(tok.b)).expect(404);
+    await credit(tok.b, ids.cardA).expect(409);
+    const found = await http()
+      .get('/loyalty/cards?q=99999-0001')
+      .set(as(tok.b))
+      .expect(200);
+    expect(found.body.map((c: { id: string }) => c.id)).toEqual([ids.cardB]);
+    expect(await points(ids.cardA)).toBe(1);
+  });
+
+  it('undo: reverses the last manual credit once; then 409', async () => {
+    await credit(tok.aCashier, ids.cardA).expect(200);
+    expect(await points(ids.cardA)).toBe(2);
+    const u = await http()
+      .post(`/loyalty/cards/${ids.cardA}/undo`)
+      .set(as(tok.aCashier))
+      .expect(200);
+    expect(u.body).toMatchObject({ status: 'reversed', points: 1 });
+    await http()
+      .post(`/loyalty/cards/${ids.cardA}/undo`)
+      .set(as(tok.aCashier))
+      .expect(409);
+  });
+
+  it('undo outside the 15 min window is 409', async () => {
+    await credit(tok.aCashier, ids.cardA).expect(200);
+    await ds.query(
+      `UPDATE loyalty_movements SET "createdAt" = now() - interval '16 minutes' WHERE "cardId" = $1 AND kind = 'credit'`,
+      [ids.cardA],
+    );
+    await http()
+      .post(`/loyalty/cards/${ids.cardA}/undo`)
+      .set(as(tok.aCashier))
+      .expect(409);
+    expect(await points(ids.cardA)).toBe(2);
+  });
+
+  it('redeem: 409 GOAL_NOT_REACHED below goal; reset zeroes; retry is duplicate', async () => {
+    const no = await http()
+      .post(`/loyalty/cards/${ids.cardA}/redeem`)
+      .set(as(tok.aCashier))
+      .send({ requestId: randomUUID() })
+      .expect(409);
+    expect(no.body.code ?? no.body.message).toBeDefined();
+    await credit(tok.aCashier, ids.cardA).expect(200);
+    await credit(tok.aCashier, ids.cardA).expect(200); // 4 ≥ goal 3
+    const requestId = randomUUID();
+    const r = await http()
+      .post(`/loyalty/cards/${ids.cardA}/redeem`)
+      .set(as(tok.aCashier))
+      .send({ requestId })
+      .expect(200);
+    expect(r.body).toMatchObject({ status: 'redeemed', points: 0 });
+    const again = await http()
+      .post(`/loyalty/cards/${ids.cardA}/redeem`)
+      .set(as(tok.aCashier))
+      .send({ requestId })
+      .expect(200);
+    expect(again.body.status).toBe('duplicate');
+    const m = await http().get('/loyalty/metrics').set(as(tok.a)).expect(200);
+    expect(m.body).toMatchObject({
+      cardsIssued: 1,
+      cardsActive30d: 1,
+      rewardsRedeemed: 1,
+    });
+  });
+
+  it('redeem subtract mode takes only the goal', async () => {
+    await http()
+      .put('/loyalty/program')
+      .set(as(tok.b))
+      .send({ ...PROGRAM, redeemMode: 'subtract' })
+      .expect(200);
+    for (let i = 0; i < 4; i++) await credit(tok.b, ids.cardB).expect(200);
+    const r = await http()
+      .post(`/loyalty/cards/${ids.cardB}/redeem`)
+      .set(as(tok.b))
+      .send({ requestId: randomUUID() })
+      .expect(200);
+    expect(r.body.points).toBe(1);
+  });
+
+  it('adjust: needs a reason, is manager-only, never goes negative', async () => {
+    const url = `/loyalty/cards/${ids.cardB}/adjust`;
+    await http()
+      .post(url)
+      .set(as(tok.b))
+      .send({ requestId: randomUUID(), points: 2 })
+      .expect(400);
+    await http()
+      .post(url)
+      .set(as(tok.b))
+      .send({
+        requestId: randomUUID(),
+        points: -5,
+        reason: 'erro de digitação',
+      })
+      .expect(400);
+    const ok = await http()
+      .post(url)
+      .set(as(tok.b))
+      .send({
+        requestId: randomUUID(),
+        points: -1,
+        reason: 'erro de digitação',
+      })
+      .expect(200);
+    expect(ok.body).toMatchObject({ status: 'adjusted', points: 0 });
+    await http()
+      .post(`/loyalty/cards/${ids.cardA}/adjust`)
+      .set(as(tok.aCashier))
+      .send({ requestId: randomUUID(), points: 1, reason: 'teste' })
+      .expect(403);
+  });
+
+  it('module off: panel 403 MODULE_DISABLED, enrollment refused; back on: points and history intact', async () => {
+    const before = await points(ids.cardA);
+    await http()
+      .put(`${IA}/tenants/${ids.a}/modules/fidelidade`)
+      .set(iaAuth)
+      .send({ enabled: false })
+      .expect(200);
+    const off = await http().get('/loyalty/program').set(as(tok.a)).expect(403);
+    expect(off.body.code).toBe('MODULE_DISABLED');
+    await credit(tok.a, ids.cardA).expect(403);
+    await expect(enroll(slugs.a, '31999990009')).rejects.toMatchObject({
+      status: 403,
+    });
+    await http()
+      .put(`${IA}/tenants/${ids.a}/modules/fidelidade`)
+      .set(iaAuth)
+      .send({ enabled: true })
+      .expect(200);
+    expect(await points(ids.cardA)).toBe(before);
+    const hist = await http()
+      .get(`/loyalty/cards/${ids.cardA}/movements`)
+      .set(as(tok.a))
+      .expect(200);
+    expect(hist.body.length).toBeGreaterThan(5);
+  });
+
+  it('suspended tenant: the ledger refuses credits (TENANT_INACTIVE)', async () => {
+    await ds.query(`UPDATE tenants SET "isActive" = false WHERE id = $1`, [
+      ids.b,
+    ]);
+    await expect(enroll(slugs.b, '31999990002')).rejects.toMatchObject({
+      response: { code: 'TENANT_INACTIVE' },
+    });
+    await ds.query(`UPDATE tenants SET "isActive" = true WHERE id = $1`, [
+      ids.b,
+    ]);
+  });
+
+  it('LGPD delete: anonymizes name and phone; re-enrolling the phone creates a new card; metrics keep counting', async () => {
+    await http()
+      .delete(`/loyalty/cards/${ids.cardA}`)
+      .set(as(tok.aCashier))
+      .expect(403);
+    await http()
+      .delete(`/loyalty/cards/${ids.cardA}`)
+      .set(as(tok.a))
+      .expect(200);
+    const [row] = await ds.query(
+      `SELECT "customerName", "phoneE164", status FROM loyalty_cards WHERE id = $1`,
+      [ids.cardA],
+    );
+    expect(row).toEqual({
+      customerName: null,
+      phoneE164: null,
+      status: 'deleted',
+    });
+    await http().get(`/loyalty/cards/${ids.cardA}`).set(as(tok.a)).expect(404);
+    const again = await enroll(slugs.a, '31999990001');
+    expect(again.created).toBe(true);
+    expect(again.card.id).not.toBe(ids.cardA);
+    const m = await http().get('/loyalty/metrics').set(as(tok.a)).expect(200);
+    expect(m.body).toMatchObject({ cardsIssued: 2, rewardsRedeemed: 1 });
+  });
+
+  it('every movement queues one pending Wallet update per card', async () => {
+    const [{ n }] = await ds.query(
+      `SELECT count(*)::int AS n FROM loyalty_wallet_outbox WHERE "cardId" = $1 AND "doneAt" IS NULL`,
+      [ids.cardB],
+    );
+    expect(n).toBe(1);
+  });
+});
