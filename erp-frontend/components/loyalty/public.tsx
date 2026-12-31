@@ -128,9 +128,11 @@ export function GoogleWalletButton({ href }: { href: string | null }) {
   const android = useSyncExternalStore(noop, () => /android/i.test(navigator.userAgent), () => false);
   if (href && android) {
     return (
-      <Button asChild className="h-12 w-full">
-        <a href={href}>Adicionar ao Google Wallet</a>
-      </Button>
+      // Official Google badge (brand guidelines: no custom text, black only, 8 px clear space).
+      <a href={href} className="mx-auto block w-full max-w-[372px] p-2">
+        {/* eslint-disable-next-line @next/next/no-img-element -- static export, SVG as-is */}
+        <img src="/wallet/add-to-google-wallet-br.svg" alt="Adicionar à Carteira do Google" width={372} height={50} className="h-auto w-full" />
+      </a>
     );
   }
   return (

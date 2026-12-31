@@ -117,7 +117,7 @@ Fora do `(dashboard)`, sem login, com fetch direto (igual a `/pagar`), `referrer
 |---|---|
 | carregando / 404 | spinner / "Cartão não encontrado" |
 | ok | cartão visual: cor do programa, logo, nome do programa, primeiro nome, `progressText`, barra de progresso e o QR do `serial` (para o operador ler); verso: regras (`termsText`) e contato |
-| Wallet | os botões vêm em ordem por user agent: iOS mostra Apple primeiro, Android mostra Google primeiro. "Adicionar ao Google Wallet" (link `wallet.google`) e "Adicionar à Apple Wallet" (link `wallet.apple`) só aparecem quando a URL não é null. Sem nenhuma URL, o texto é "Guarde este link: ele é o seu cartão." |
+| Wallet | os botões vêm em ordem por user agent: iOS mostra Apple primeiro, Android mostra Google primeiro. o selo oficial "Adicionar à Carteira do Google" (SVG do Google em `public/wallet/`, link `wallet.google`) e "Adicionar à Apple Wallet" (link `wallet.apple`) só aparecem quando a URL não é null. Sem nenhuma URL, o texto é "Guarde este link: ele é o seu cartão." |
 | programa indisponível | o cartão aparece em cinza, com "Programa pausado: seus pontos estão guardados" |
 | exclusão | link discreto "Excluir meus dados", que abre um ConfirmDialog, chama `DELETE` e mostra a tela "Seus dados foram excluídos." |
 
