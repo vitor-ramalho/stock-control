@@ -147,7 +147,7 @@ Para ligar será preciso:
 2. Aponte `LOYALTY_PUBLIC_WEB_URL` para o front.
 3. Baixe o `qr.pdf` pelo backoffice e escaneie com a câmera.
 4. Para a localização, configure lat/long da loja e teste perto e longe.
-5. No Android com conta de teste do emissor, toque em "Adicionar ao Google Wallet".
+5. No Android com conta de teste do emissor, toque no selo oficial "Adicionar à Carteira do Google".
 
 ## Limitações conhecidas (v1)
 
